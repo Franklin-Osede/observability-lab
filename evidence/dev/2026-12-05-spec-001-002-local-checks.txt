@@ -1,0 +1,60 @@
+# SPEC-002 local verification — dev container (NOT the Multipass lab hardware)
+# date: 2026-12-05T20:42:39Z  commit-base: 16321b2  toolchain: go1.26.0 linux/amd64 (go.mod requires go 1.26)
+# cpu:  Intel(R) Xeon(R) Processor @ 2.10GHz x4
+
+$ make test
+--- PASS: TestSpinIsDeterministic (0.00s)
+--- PASS: TestIterationsScaleLinearly (0.00s)
+--- PASS: TestNewCPUBurnerRejectsZero (0.00s)
+--- PASS: TestBurnExecutesExactIterations (0.00s)
+--- PASS: TestBurnChecksumIsDeterministic (0.00s)
+--- PASS: TestCalibrateRejectsInvalidInput (0.00s)
+--- PASS: TestLoadConfig (0.00s)
+--- PASS: TestWorkEndpoint (0.01s)
+--- PASS: TestWorkEndpointValidation (0.01s)
+--- PASS: TestTraceparentIsHonoured (0.00s)
+--- PASS: TestMetricsExposeHistogramWithExemplars (0.02s)
+--- PASS: TestReadiness (0.00s)
+--- PASS: TestRouteLabelIsBounded (0.00s)
+ok  	github.com/Franklin-Osede/observability-lab/workload/incident-workload	1.065s
+
+$ make test-integration
+    integration_test.go:34: parallel=1 requested=50ms measured_cpu=49.9ms
+    integration_test.go:34: parallel=2 requested=50ms measured_cpu=49.4ms
+    integration_test.go:34: parallel=4 requested=50ms measured_cpu=49.9ms
+--- PASS: TestBurnConsumesRequestedCPU (0.15s)
+ok  	github.com/Franklin-Osede/observability-lab/workload/incident-workload	0.162s
+
+$ make bench
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkSpin-4                  	291020566	         4.074 ns/op	       0 B/op	       0 allocs/op
+BenchmarkBurn10ms/parallel=1-4   	     126	   9562034 ns/op	     115 B/op	       5 allocs/op
+BenchmarkBurn10ms/parallel=2-4   	     237	   5088685 ns/op	     313 B/op	       7 allocs/op
+BenchmarkBurn10ms/parallel=4-4   	     428	   2884013 ns/op	     401 B/op	      11 allocs/op
+BenchmarkWorkHandlerOverhead-4   	  239574	      5090 ns/op	    3089 B/op	      33 allocs/op
+ok  	github.com/Franklin-Osede/observability-lab/workload/incident-workload	6.101s
+
+$ make test-guard
+PASS  accepts the lab cluster
+PASS  accepts loopback API server
+PASS  accepts 10.x API server
+PASS  accepts explicitly allowed hostname
+PASS  refuses without lab.env
+PASS  refuses without LAB_KUBE_CONTEXT
+PASS  refuses without LAB_EXPECTED_NODES
+PASS  refuses unknown context
+PASS  refuses public API server
+PASS  refuses non-allowed hostname
+PASS  refuses 172.32 (outside RFC1918)
+PASS  refuses cloud providerID
+PASS  refuses extra node
+PASS  refuses missing node
+PASS  refuses when node list fails
+PASS  guard only issues read-only kubectl commands
+PASS  cluster calls pin --context
+guard tests: 17 passed, 0 failed
+
+$ bin/incident-workload calibrate (x3)
+WORK_ITERATIONS_PER_MS=358208  # clock=thread_cpu gomaxprocs=4
+WORK_ITERATIONS_PER_MS=394907  # clock=thread_cpu gomaxprocs=4
+WORK_ITERATIONS_PER_MS=358849  # clock=thread_cpu gomaxprocs=4
