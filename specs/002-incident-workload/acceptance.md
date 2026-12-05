@@ -11,7 +11,7 @@ this repository, and it predates the review fixes. It is kept unedited.
 | ID | Criterion | Verification | Status |
 |---|---|---|---|
 | AC-002-1 | `/work?ms=N&parallel=P` executes exactly N × calibration iterations for any P | `TestBurnExecutesExactWork` (iteration count plus independently computed checksum, P = 1, 3, 4, 7, 8), `TestNewCPUBurner` and `TestStartupRejectsOverflowingCalibration` (no accepted setting can wrap) | PASS |
-| AC-002-2 | Requesting N ms consumes N ms ± 25 % of thread CPU time, for P = 1, 2, 4 (Linux) | `make test-integration` on Linux | PENDING (not re-run on Linux since `e30b58c`) |
+| AC-002-2 | Requesting N ms consumes N ms ± 25 % of thread CPU time, for P = 1, 2, 4 (Linux) | `make test-integration` ×3 on Linux 6.8 aarch64 (isolated Colima VM, 2 vCPU, Go 1.26.5) at `b4a13d4`: 49.1–50.5 ms measured for 50 ms, all P, 3/3 runs pass ([evidence](../../evidence/dev/2026-12-05-ac-002-2-linux-colima.txt)) | PASS (Linux VM, not the lab nodes) |
 | AC-002-3 | Same on the workload node (arm64) | `make test-integration` on node01 | PENDING |
 | AC-002-4 | Invalid input returns 400; limits are configurable | `TestWorkEndpointValidation` (12 invalid incl. empty, repeated, bad percent-encoding; 6 valid), `TestLoadConfig` (all env vars effective) | PASS |
 | AC-002-5 | `/metrics` exposes the histogram with the agreed buckets, counter, `trace_id` exemplars, CPU-time histogram and gauges in OpenMetrics | `TestMetricsContract` (parsed registry: exact families, exact buckets, counts per label set incl. probes/404/405, exemplars, content type, `# EOF`) | PASS |

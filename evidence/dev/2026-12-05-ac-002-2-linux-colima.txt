@@ -1,0 +1,50 @@
+# AC-002-2 rerun on Linux (isolated Colima VM, not the lab nodes)
+# date: 2026-12-05T21:42:28Z
+# revision: b4a13d47c46f3c0cf577075f0df665fa5120beb3 (workload code identical to e30b58c: yes)
+# VM: colima 0.10.3 profile ac002, aarch64, 2 vCPU, 2GiB memory, runtime docker, host Apple M5
+# image: golang:1.26.5 (golang@sha256:705e964a93a2fd2e75c7d59bb7d781b57e30f12293ffde5175c69229e18fb678)
+# command (on the Mac):
+#   git archive b4a13d4 | docker --context colima-ac002 run --rm -i golang:1.26.5 bash -c 'mkdir /src && tar -x -C /src && cd /src && <env report> && make test-integration (x3)'
+
+$ uname -srm
+Linux 6.8.0-117-generic aarch64
+$ nproc; cgroup fs
+2
+cgroup2fs
+$ go version
+go version go1.26.5 linux/arm64
+$ (cd workload/incident-workload && go mod download)
+modules ok
+
+## run 1: $ make test-integration
+cd workload/incident-workload && go test -tags integration -count=1 -v -run Consumes ./...
+=== RUN   TestBurnConsumesRequestedCPU
+    integration_test.go:35: parallel=1 requested=50ms measured_cpu=49.1ms
+    integration_test.go:35: parallel=2 requested=50ms measured_cpu=49.6ms
+    integration_test.go:35: parallel=4 requested=50ms measured_cpu=49.5ms
+--- PASS: TestBurnConsumesRequestedCPU (0.14s)
+PASS
+ok  	github.com/Franklin-Osede/observability-lab/workload/incident-workload	0.145s
+exit=0
+
+## run 2: $ make test-integration
+cd workload/incident-workload && go test -tags integration -count=1 -v -run Consumes ./...
+=== RUN   TestBurnConsumesRequestedCPU
+    integration_test.go:35: parallel=1 requested=50ms measured_cpu=50.1ms
+    integration_test.go:35: parallel=2 requested=50ms measured_cpu=50.5ms
+    integration_test.go:35: parallel=4 requested=50ms measured_cpu=50.4ms
+--- PASS: TestBurnConsumesRequestedCPU (0.14s)
+PASS
+ok  	github.com/Franklin-Osede/observability-lab/workload/incident-workload	0.147s
+exit=0
+
+## run 3: $ make test-integration
+cd workload/incident-workload && go test -tags integration -count=1 -v -run Consumes ./...
+=== RUN   TestBurnConsumesRequestedCPU
+    integration_test.go:35: parallel=1 requested=50ms measured_cpu=49.6ms
+    integration_test.go:35: parallel=2 requested=50ms measured_cpu=50.1ms
+    integration_test.go:35: parallel=4 requested=50ms measured_cpu=50.1ms
+--- PASS: TestBurnConsumesRequestedCPU (0.15s)
+PASS
+ok  	github.com/Franklin-Osede/observability-lab/workload/incident-workload	0.151s
+exit=0
