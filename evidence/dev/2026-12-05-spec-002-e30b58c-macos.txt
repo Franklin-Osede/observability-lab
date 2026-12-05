@@ -1,0 +1,150 @@
+# SPEC-002 local verification, macOS host (NOT the Multipass lab nodes)
+# date: 2026-12-05T21:33:38Z
+# revision: e30b58c4a20fef13f10d4bfac0bfeb41f10e2935  (clean worktree: '0' changed files)
+# toolchain: go version go1.26.5 darwin/arm64
+# host: Apple M5, 10 cores (4 performance + 6 efficiency), macOS 27.2.1
+
+$ make check
+cd workload/incident-workload && go vet ./... && go vet -tags integration ./...
+cd workload/incident-workload && go test -race -count=1 ./...
+ok  	github.com/Franklin-Osede/observability-lab/workload/incident-workload	1.520s
+shellcheck: ok
+PASS  accepts the lab cluster
+PASS  accepts loopback API server
+PASS  accepts 10.x API server
+PASS  accepts explicitly allowed hostname
+PASS  refuses without lab.env
+PASS  refuses without LAB_KUBE_CONTEXT
+PASS  refuses without LAB_EXPECTED_NODES
+PASS  refuses unknown context
+PASS  refuses public API server
+PASS  refuses non-allowed hostname
+PASS  refuses 172.32 (outside RFC1918)
+PASS  refuses cloud providerID
+PASS  refuses extra node
+PASS  refuses missing node
+PASS  refuses when node list fails
+PASS  guard only issues read-only kubectl commands
+PASS  cluster calls pin --context
+guard tests: 17 passed, 0 failed
+
+$ make build build-arm64 && file bin/*
+bin/incident-workload:             Mach-O 64-bit executable arm64
+bin/incident-workload-linux-arm64: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, Go BuildID=bkdMRrNtOcMsH0KsNH4Y/HHhIagGpWDqB4P-IFrEy/03WWvPbdnv8y4gZgqZgZ/lTJEuJsw4P2MHGXg03LK, BuildID[sha1]=77ab526f10535cda04356642ede9382380144507, stripped
+
+$ bin/incident-workload calibrate   (x3)
+WORK_ITERATIONS_PER_MS=487030  # clock=thread_cpu gomaxprocs=10
+WORK_ITERATIONS_PER_MS=431328  # clock=thread_cpu gomaxprocs=10
+WORK_ITERATIONS_PER_MS=484615  # clock=thread_cpu gomaxprocs=10
+
+$ cd workload/incident-workload && go test -race -count=1 -v ./...   (per-test detail; make test omits -v)
+--- PASS: TestLoadConfig (0.00s)
+--- PASS: TestStartupRejectsOverflowingCalibration (0.00s)
+--- PASS: TestWorkEndpoint (0.00s)
+--- PASS: TestWorkEndpointReportsUnknownCPU (0.00s)
+--- PASS: TestWorkEndpointValidation (0.01s)
+--- PASS: TestTraceparent (0.01s)
+--- PASS: TestMetricsContract (0.01s)
+--- PASS: TestRouteLabelIsBounded (0.00s)
+--- PASS: TestReadinessLifecycle (0.00s)
+--- PASS: TestShutdownDrainsInFlight (0.00s)
+--- PASS: TestShutdownDeadlineIsEnforced (0.05s)
+--- PASS: TestSpinIsDeterministic (0.00s)
+--- PASS: TestNewCPUBurner (0.00s)
+--- PASS: TestIterations (0.00s)
+--- PASS: TestBurnExecutesExactWork (0.00s)
+--- PASS: TestBurnZeroWork (0.00s)
+--- PASS: TestBurnRejectsInvalidInput (0.00s)
+--- PASS: TestBurnInvalidatesCPUWhenAnyClockReadFails (0.00s)
+--- PASS: TestCalibrateRejectsInvalidInput (0.00s)
+--- PASS: TestCalibrateFailsWithoutThreadCPUClock (0.00s)
+--- PASS: TestCalibrateUsesCPUClock (0.00s)
+PASS
+ok  	github.com/Franklin-Osede/observability-lab/workload/incident-workload	1.301s
+
+$ make test-integration   (x3; macOS observation, not an acceptance platform)
+## run 1
+    integration_test.go:35: parallel=1 requested=50ms measured_cpu=37.7ms
+    integration_test.go:33: parallel=2: requested 50 ms CPU, measured 35.8 ms
+    integration_test.go:35: parallel=2 requested=50ms measured_cpu=35.8ms
+    integration_test.go:33: parallel=4: requested 50 ms CPU, measured 37.0 ms
+    integration_test.go:35: parallel=4 requested=50ms measured_cpu=37.0ms
+--- FAIL: TestBurnConsumesRequestedCPU (0.13s)
+FAIL
+FAIL	github.com/Franklin-Osede/observability-lab/workload/incident-workload	0.422s
+FAIL
+## run 2
+    integration_test.go:35: parallel=1 requested=50ms measured_cpu=41.1ms
+    integration_test.go:35: parallel=2 requested=50ms measured_cpu=40.0ms
+    integration_test.go:35: parallel=4 requested=50ms measured_cpu=41.4ms
+--- PASS: TestBurnConsumesRequestedCPU (0.13s)
+ok  	github.com/Franklin-Osede/observability-lab/workload/incident-workload	0.305s
+## run 3
+    integration_test.go:35: parallel=1 requested=50ms measured_cpu=40.9ms
+    integration_test.go:35: parallel=2 requested=50ms measured_cpu=39.9ms
+    integration_test.go:35: parallel=4 requested=50ms measured_cpu=41.7ms
+--- PASS: TestBurnConsumesRequestedCPU (0.13s)
+ok  	github.com/Franklin-Osede/observability-lab/workload/incident-workload	0.305s
+
+$ cd workload/incident-workload && go test -run ^$ -bench . -benchmem -count=5 ./...
+goos: darwin
+goarch: arm64
+pkg: github.com/Franklin-Osede/observability-lab/workload/incident-workload
+cpu: Apple M5
+BenchmarkSpin-10           	432280354	         2.540 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSpin-10           	467101536	         2.610 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSpin-10           	448920416	         2.687 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSpin-10           	443656270	         2.633 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSpin-10           	472646486	         2.488 ns/op	       0 B/op	       0 allocs/op
+BenchmarkBurn10ms/parallel=1-10         	     100	  10146086 ns/op	     124 B/op	       5 allocs/op
+BenchmarkBurn10ms/parallel=1-10         	     100	  10065669 ns/op	     126 B/op	       5 allocs/op
+BenchmarkBurn10ms/parallel=1-10         	     100	  11323118 ns/op	     120 B/op	       5 allocs/op
+BenchmarkBurn10ms/parallel=1-10         	     100	  10924993 ns/op	     126 B/op	       5 allocs/op
+BenchmarkBurn10ms/parallel=1-10         	     100	  10086771 ns/op	     120 B/op	       5 allocs/op
+BenchmarkBurn10ms/parallel=2-10         	     235	   5142966 ns/op	     259 B/op	       7 allocs/op
+BenchmarkBurn10ms/parallel=2-10         	     235	   5090628 ns/op	     201 B/op	       7 allocs/op
+BenchmarkBurn10ms/parallel=2-10         	     232	   5165960 ns/op	     198 B/op	       7 allocs/op
+BenchmarkBurn10ms/parallel=2-10         	     234	   5099295 ns/op	     227 B/op	       7 allocs/op
+BenchmarkBurn10ms/parallel=2-10         	     234	   5113470 ns/op	     196 B/op	       7 allocs/op
+BenchmarkBurn10ms/parallel=4-10         	     448	   2721837 ns/op	     369 B/op	      11 allocs/op
+BenchmarkBurn10ms/parallel=4-10         	     446	   2684919 ns/op	     316 B/op	      11 allocs/op
+BenchmarkBurn10ms/parallel=4-10         	     445	   2698500 ns/op	     347 B/op	      11 allocs/op
+BenchmarkBurn10ms/parallel=4-10         	     446	   2790937 ns/op	     315 B/op	      11 allocs/op
+BenchmarkBurn10ms/parallel=4-10         	     316	   3764338 ns/op	     312 B/op	      11 allocs/op
+BenchmarkWorkHandler/ms=0/control-10    	 1000000	      1175 ns/op	    1152 B/op	      11 allocs/op
+BenchmarkWorkHandler/ms=0/control-10    	 1000000	      1138 ns/op	    1152 B/op	      11 allocs/op
+BenchmarkWorkHandler/ms=0/control-10    	 1000000	      1087 ns/op	    1152 B/op	      11 allocs/op
+BenchmarkWorkHandler/ms=0/control-10    	 1000000	      1133 ns/op	    1152 B/op	      11 allocs/op
+BenchmarkWorkHandler/ms=0/control-10    	 1000000	      1073 ns/op	    1152 B/op	      11 allocs/op
+BenchmarkWorkHandler/ms=0/instrumented-10         	  456175	      2236 ns/op	    2289 B/op	      29 allocs/op
+BenchmarkWorkHandler/ms=0/instrumented-10         	  469764	      2317 ns/op	    2289 B/op	      29 allocs/op
+BenchmarkWorkHandler/ms=0/instrumented-10         	  488235	      2407 ns/op	    2289 B/op	      29 allocs/op
+BenchmarkWorkHandler/ms=0/instrumented-10         	  470376	      2326 ns/op	    2289 B/op	      29 allocs/op
+BenchmarkWorkHandler/ms=0/instrumented-10         	  628125	      2032 ns/op	    2289 B/op	      29 allocs/op
+BenchmarkWorkHandler/ms=1/control-10              	    1063	   1066285 ns/op	    1322 B/op	      17 allocs/op
+BenchmarkWorkHandler/ms=1/control-10              	    1143	    977561 ns/op	    1321 B/op	      17 allocs/op
+BenchmarkWorkHandler/ms=1/control-10              	    1287	    934900 ns/op	    1321 B/op	      17 allocs/op
+BenchmarkWorkHandler/ms=1/control-10              	    1282	    933405 ns/op	    1322 B/op	      17 allocs/op
+BenchmarkWorkHandler/ms=1/control-10              	    1287	    940816 ns/op	    1322 B/op	      17 allocs/op
+BenchmarkWorkHandler/ms=1/instrumented-10         	    1202	    963265 ns/op	    2457 B/op	      35 allocs/op
+BenchmarkWorkHandler/ms=1/instrumented-10         	    1262	   1099072 ns/op	    2457 B/op	      35 allocs/op
+BenchmarkWorkHandler/ms=1/instrumented-10         	    1016	   1360797 ns/op	    2457 B/op	      35 allocs/op
+BenchmarkWorkHandler/ms=1/instrumented-10         	    1071	   1117658 ns/op	    2458 B/op	      35 allocs/op
+BenchmarkWorkHandler/ms=1/instrumented-10         	    1035	   1177809 ns/op	    2459 B/op	      35 allocs/op
+PASS
+ok  	github.com/Franklin-Osede/observability-lab/workload/incident-workload	46.999s
+
+$ manual SIGTERM drain check (bin/incident-workload built at the revision above)
+# LISTEN_ADDR=127.0.0.1:18080 WORK_ITERATIONS_PER_MS=476000; start /work?ms=1500, SIGTERM 0.3 s later, new request 0.1 s after that
+readyz before SIGTERM: http 200
+SIGTERM sent
+new request during drain: http 000 (000 = connection refused)
+process exit code: 0
+{"requested_cpu_ms":1500,"parallel":1,"iterations":714000000,"cpu_ms":1532.4595,"wall_ms":1566.890333,"checksum":"20b70831cc50a7ee","trace_id":"0cc1393a569532f65ce3a0178271cdf3"}
+
+in-flight /work?ms=1500: http 200, total 1.568560s
+## server log
+{"time":"2026-12-05T22:34:49.171479+01:00","level":"INFO","msg":"calibrated","service":"incident-workload","version":"e30b58c","iterations_per_ms":476000,"clock":"configured","gomaxprocs":10,"numcpu":10}
+{"time":"2026-12-05T22:34:49.172774+01:00","level":"INFO","msg":"listening","service":"incident-workload","version":"e30b58c","addr":"127.0.0.1:18080"}
+{"time":"2026-12-05T22:34:49.979655+01:00","level":"INFO","msg":"shutting down","service":"incident-workload","version":"e30b58c","timeout":"10s"}
+{"time":"2026-12-05T22:34:51.56592+01:00","level":"INFO","msg":"shutdown complete","service":"incident-workload","version":"e30b58c"}

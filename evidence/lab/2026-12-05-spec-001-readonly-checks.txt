@@ -1,0 +1,33 @@
+# SPEC-001 live read-only checks against the Multipass lab cluster
+# date: 2026-12-05T21:34:51Z  revision: e30b58c4a20fef13f10d4bfac0bfeb41f10e2935  (scripts unchanged since 2fcb1e0)
+# lab.env (git-ignored) from the main checkout, passed via LAB_ENV_FILE
+
+$ make doctor
+Tools (required now)
+  [ok]   go
+  [ok]   git
+  [ok]   make
+  [ok]   jq
+  [ok]   curl
+  [ok]   kubectl
+Tools (needed by later specs)
+  [ok]   multipass
+  [ok]   helm
+  [warn] k6 not found
+  [ok]   docker
+  [ok]   shellcheck
+Lab cluster (read-only)
+lab-guard: OK (context=multipass-lab api=192.168.252.5 nodes=[controlplane node01 node02])
+  [ok]   lab guard passed
+  [ok]   all nodes Ready
+  [ok]   LAB_WORKLOAD_NODE=node01 exists
+  [ok]   LAB_PLATFORM_NODE=node02 exists
+  [ok]   node controlplane arch=arm64 cpu=2 memory=3027180Ki
+  [ok]   node node01 arch=arm64 cpu=2 memory=2002120Ki
+  [ok]   node node02 arch=arm64 cpu=2 memory=2002184Ki
+  [ok]   node01 uses cgroup v2 (cpu.max / cpu.stat available)
+exit=0
+
+$ make guard
+lab-guard: OK (context=multipass-lab api=192.168.252.5 nodes=[controlplane node01 node02])
+exit=0

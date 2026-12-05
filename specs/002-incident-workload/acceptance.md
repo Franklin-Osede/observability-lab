@@ -1,22 +1,37 @@
 # SPEC-002 — Acceptance
 
-Evidence: [`evidence/dev/2026-12-05-spec-001-002-local-checks.txt`](../../evidence/dev/2026-12-05-spec-001-002-local-checks.txt)
-(dev container, x86-64, not the lab hardware).
+Current evidence, re-run from a clean checkout of `e30b58c` on the macOS host
+(Apple M5, not the lab nodes):
+[`evidence/dev/2026-12-05-spec-002-e30b58c-macos.txt`](../../evidence/dev/2026-12-05-spec-002-e30b58c-macos.txt).
+
+The earlier file [`evidence/dev/2026-12-05-spec-001-002-local-checks.txt`](../../evidence/dev/2026-12-05-spec-001-002-local-checks.txt)
+is superseded: its header names revision `16321b2`, which does not exist in
+this repository, and it predates the review fixes. It is kept unedited.
 
 | ID | Criterion | Verification | Status |
 |---|---|---|---|
-| AC-002-1 | `/work?ms=N&parallel=P` executes exactly N × calibration iterations for any P | `TestBurnExecutesExactIterations`, `TestIterationsScaleLinearly` | PASS |
-| AC-002-2 | Requesting N ms consumes N ms ± 25 % of thread CPU time, for P = 1, 2, 4 | `make test-integration` (measured 49.4–49.9 ms for 50 ms) | PASS (dev container) |
-| AC-002-3 | Same on the workload node (arm64) | `make test-integration` on a lab node | PENDING |
-| AC-002-4 | Invalid input returns 400; limits are configurable | `TestWorkEndpointValidation`, `TestLoadConfig` | PASS |
-| AC-002-5 | `/metrics` exposes the histogram with the agreed buckets, counter, `trace_id` exemplars, CPU-time histogram and gauges in OpenMetrics | `TestMetricsExposeHistogramWithExemplars` | PASS |
-| AC-002-6 | One series per route/method/code regardless of query string | `TestRouteLabelIsBounded` | PASS |
-| AC-002-7 | Incoming `traceparent` trace id is reused | `TestTraceparentIsHonoured` | PASS |
-| AC-002-8 | Readiness is false until started and during shutdown | `TestReadiness`; shutdown log observed on SIGTERM in a manual run | PASS |
-| AC-002-9 | Builds for linux/arm64 and darwin/arm64 without cgo | `make build-arm64` (ELF aarch64, static) | PASS |
+| AC-002-1 | `/work?ms=N&parallel=P` executes exactly N × calibration iterations for any P | `TestBurnExecutesExactWork` (iteration count plus independently computed checksum, P = 1, 3, 4, 7, 8), `TestNewCPUBurner` and `TestStartupRejectsOverflowingCalibration` (no accepted setting can wrap) | PASS |
+| AC-002-2 | Requesting N ms consumes N ms ± 25 % of thread CPU time, for P = 1, 2, 4 (Linux) | `make test-integration` on Linux | PENDING (not re-run on Linux since `e30b58c`) |
+| AC-002-3 | Same on the workload node (arm64) | `make test-integration` on node01 | PENDING |
+| AC-002-4 | Invalid input returns 400; limits are configurable | `TestWorkEndpointValidation` (12 invalid incl. empty, repeated, bad percent-encoding; 6 valid), `TestLoadConfig` (all env vars effective) | PASS |
+| AC-002-5 | `/metrics` exposes the histogram with the agreed buckets, counter, `trace_id` exemplars, CPU-time histogram and gauges in OpenMetrics | `TestMetricsContract` (parsed registry: exact families, exact buckets, counts per label set incl. probes/404/405, exemplars, content type, `# EOF`) | PASS |
+| AC-002-6 | One series per route/method/code regardless of query string | `TestRouteLabelIsBounded` (only `/work` and `unmatched`; fails if family absent) | PASS |
+| AC-002-7 | Incoming `traceparent` trace id is reused | `TestTraceparent` (12 malformed headers; exemplar equals response header) | PASS |
+| AC-002-8 | Readiness is false until started and during shutdown | `TestReadinessLifecycle`, `TestShutdownDrainsInFlight`, `TestShutdownDeadlineIsEnforced`; manual SIGTERM run in the evidence file (1.5 s request returned 200, new connections refused, exit 0) | PASS |
+| AC-002-9 | Builds for linux/arm64 and darwin/arm64 without cgo | `make build` (Mach-O arm64) and `make build-arm64` (ELF aarch64, statically linked), `file` output in evidence | PASS |
 | AC-002-10 | Unit tests pass with the race detector and contain no wall-clock assertions | `make test` | PASS |
-| AC-002-11 | Instrumentation overhead is negligible compared with requested work | `BenchmarkWorkHandlerOverhead`: ~5 µs/request | PASS (dev container) |
+| AC-002-11 | Instrumentation overhead is negligible compared with requested work | `BenchmarkWorkHandler` control vs instrumented, `-count=5`: at ms=0, 1073–1175 ns vs 2032–2407 ns (≈ 1.2 µs difference); at ms=1 the difference is not resolvable (run-to-run spread ~ 0.4 ms). No threshold or comparison method agreed yet | TBC |
 | AC-002-12 | Service runs on the workload node and Prometheus scrapes it | Prometheus targets page | PENDING (T8) |
+
+## Observations (not acceptance criteria)
+
+- **macOS host, integration test.** `make test-integration` was run three
+  times on the M5 host (4 performance + 6 efficiency cores): run 1 failed
+  (35.8–37.7 ms measured for 50 ms requested), runs 2–3 passed
+  (39.9–41.7 ms). Likely cause: short calibration samples and the burn landing
+  on different core types. macOS is not an acceptance platform; this is
+  recorded because the Multipass vCPUs run on the same host cores, which
+  AC-002-3 will check.
 
 Project-level mapping: AC-002-5/12 → **AC-002 (Prometheus collects metrics)**;
 AC-002-1/2 → precondition for **AC-005/AC-006** in SPEC-003.
