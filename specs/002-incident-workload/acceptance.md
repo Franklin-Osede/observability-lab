@@ -28,8 +28,9 @@ this repository, and it predates the review fixes. It is kept unedited.
 - **macOS host, integration test.** `make test-integration` was run three
   times on the M5 host (4 performance + 6 efficiency cores): run 1 failed
   (35.8–37.7 ms measured for 50 ms requested), runs 2–3 passed
-  (39.9–41.7 ms). Likely cause: short calibration samples and the burn landing
-  on different core types. macOS is not an acceptance platform; this is
+  (39.9–41.7 ms). A possible explanation is scheduling across performance and
+  efficiency cores; the evidence does not identify which cores ran calibration
+  or the workload, so the cause is unconfirmed. macOS is not an acceptance platform; this is
   recorded because the Multipass vCPUs run on the same host cores, which
   AC-002-3 will check.
 
