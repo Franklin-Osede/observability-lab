@@ -12,7 +12,7 @@ this repository, and it predates the review fixes. It is kept unedited.
 |---|---|---|---|
 | AC-002-1 | `/work?ms=N&parallel=P` executes exactly N × calibration iterations for any P | `TestBurnExecutesExactWork` (iteration count plus independently computed checksum, P = 1, 3, 4, 7, 8), `TestNewCPUBurner` and `TestStartupRejectsOverflowingCalibration` (no accepted setting can wrap) | PASS |
 | AC-002-2 | Requesting N ms consumes N ms ± 25 % of thread CPU time, for P = 1, 2, 4 (Linux) | `make test-integration` ×3 on Linux 6.8 aarch64 (isolated Colima VM, 2 vCPU, Go 1.26.5) at `b4a13d4`: 49.1–50.5 ms measured for 50 ms, all P, 3/3 runs pass ([evidence](../../evidence/dev/2026-12-05-ac-002-2-linux-colima.txt)) | PASS (Linux VM, not the lab nodes) |
-| AC-002-3 | Same on the workload node (arm64) | `make test-integration` on node01 | PENDING |
+| AC-002-3 | Same on the workload node (arm64) | Integration test binary built at `98a8225` (sha256 `772176c8…eb2f`), run ×3 on node01's host (outside any pod), private temp dir, checksum verified before running: runs 2 and 3 pass (49.8–51.3 ms); run 1 fails at P=2 with 100.7 ms against the 62.5 ms maximum (P=1 49.0, P=4 53.3). 2 of 3 runs pass; cleanup verified ([evidence](../../evidence/lab/2026-12-05-ac-002-3-node01.txt)) | FAIL |
 | AC-002-4 | Invalid input returns 400; limits are configurable | `TestWorkEndpointValidation` (12 invalid incl. empty, repeated, bad percent-encoding; 6 valid), `TestLoadConfig` (all env vars effective) | PASS |
 | AC-002-5 | `/metrics` exposes the histogram with the agreed buckets, counter, `trace_id` exemplars, CPU-time histogram and gauges in OpenMetrics | `TestMetricsContract` (parsed registry: exact families, exact buckets, counts per label set incl. probes/404/405, exemplars, content type, `# EOF`) | PASS |
 | AC-002-6 | One series per route/method/code regardless of query string | `TestRouteLabelIsBounded` (only `/work` and `unmatched`; fails if family absent) | PASS |
@@ -33,6 +33,12 @@ this repository, and it predates the review fixes. It is kept unedited.
   or the workload, so the cause is unconfirmed. macOS is not an acceptance platform; this is
   recorded because the Multipass vCPUs run on the same host cores, which
   AC-002-3 will check.
+- **node01, AC-002-3.** The failing measurement is about twice the requested
+  CPU time for a fixed amount of work (iterations are counted, not timed).
+  Possible explanations, not confirmed by the evidence: the vCPU running on a
+  slower host core type, or host preemption charged to the guest thread. A
+  separate characterisation run (10 repetitions, steal counter recorded) is
+  in progress; it does not change this FAIL.
 
 Project-level mapping: AC-002-5/12 → **AC-002 (Prometheus collects metrics)**;
 AC-002-1/2 → precondition for **AC-005/AC-006** in SPEC-003.

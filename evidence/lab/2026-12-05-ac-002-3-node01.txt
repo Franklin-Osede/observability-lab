@@ -1,0 +1,68 @@
+lab-guard: OK (context=multipass-lab api=192.168.252.5 nodes=[controlplane node01 node02])
+/private/tmp/claude-501/s/804751546024/scratchpad/incident-workload-integration.test: OK
+
+# AC-002-3: integration test on the workload node
+# date: 2026-12-05T21:50:44Z
+# revision: 98a82250c035c5815d8703756633c3a1d66b1b96 (workload code identical to e30b58c)
+# binary: go test -c -tags integration -trimpath, CGO_ENABLED=0 GOOS=linux GOARCH=arm64, go1.26.5
+# binary sha256: 772176c89c92af7e6d93aac8c31109c6c01605efea0bc252f5ea2dfa6425eb2f
+# scope: runs on the node's host as the default multipass user, outside any pod or
+#        container cgroup. Pod-level behaviour is not measured here.
+
+## node identity
+$ labctl get node node01
+name=node01 kernel=6.8.0-151-generic arch=arm64 cpu=2
+machineID match (k8s node == VM /etc/machine-id): yes, sha256 prefix c27614931947 (raw id not recorded)
+$ multipass exec node01 -- identity
+hostname=node01
+Linux 6.8.0-151-generic aarch64
+nproc=2 cgroup=cgroup2fs
+CPU(s):                                  2
+Vendor ID:                               Apple
+Model name:                              -
+0.00 0.02 0.00 1/194 398412
+
+## private remote directory
+$ multipass exec node01 -- mktemp -d /tmp/ac-002-3.XXXXXXXX
+/tmp/ac-002-3.J2tIECJG
+
+## copy and verify
+$ multipass transfer /private/tmp/claude-501/s/804751546024/scratchpad/incident-workload-integration.test node01:/tmp/ac-002-3.J2tIECJG/incident-workload-integration.test
+remote sha256: 772176c89c92af7e6d93aac8c31109c6c01605efea0bc252f5ea2dfa6425eb2f
+remote checksum matches
+
+## run 1: $ multipass exec node01 -- /tmp/ac-002-3.J2tIECJG/incident-workload-integration.test -test.v -test.count=1 -test.run Consumes
+=== RUN   TestBurnConsumesRequestedCPU
+    integration_test.go:35: parallel=1 requested=50ms measured_cpu=49.0ms
+    integration_test.go:33: parallel=2: requested 50 ms CPU, measured 100.7 ms
+    integration_test.go:35: parallel=2 requested=50ms measured_cpu=100.7ms
+    integration_test.go:35: parallel=4 requested=50ms measured_cpu=53.3ms
+--- FAIL: TestBurnConsumesRequestedCPU (0.18s)
+FAIL
+exit=1
+
+## run 2: $ multipass exec node01 -- /tmp/ac-002-3.J2tIECJG/incident-workload-integration.test -test.v -test.count=1 -test.run Consumes
+=== RUN   TestBurnConsumesRequestedCPU
+    integration_test.go:35: parallel=1 requested=50ms measured_cpu=49.8ms
+    integration_test.go:35: parallel=2 requested=50ms measured_cpu=50.4ms
+    integration_test.go:35: parallel=4 requested=50ms measured_cpu=50.2ms
+--- PASS: TestBurnConsumesRequestedCPU (0.14s)
+PASS
+exit=0
+
+## run 3: $ multipass exec node01 -- /tmp/ac-002-3.J2tIECJG/incident-workload-integration.test -test.v -test.count=1 -test.run Consumes
+=== RUN   TestBurnConsumesRequestedCPU
+    integration_test.go:35: parallel=1 requested=50ms measured_cpu=50.0ms
+    integration_test.go:35: parallel=2 requested=50ms measured_cpu=51.3ms
+    integration_test.go:35: parallel=4 requested=50ms measured_cpu=51.2ms
+--- PASS: TestBurnConsumesRequestedCPU (0.15s)
+PASS
+exit=0
+
+## remove
+$ multipass exec node01 -- rm -rf -- /tmp/ac-002-3.J2tIECJG && test ! -e /tmp/ac-002-3.J2tIECJG
+removed: yes
+
+## summary
+run exit codes: 1 0 0  cleanup exit code: 0
+RESULT: FAIL

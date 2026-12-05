@@ -27,7 +27,7 @@ Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 | Spec | Scope | Status |
 |---|---|---|
 | [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile | Local part done; doctor and guard pass on the lab cluster; node labels and monitoring pending approval |
-| [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done and review fixes applied; Linux timing check passes in a VM; on-node timing check (node01), image, deploy and on-node calibration pending |
+| [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done and review fixes applied; Linux timing check passes in a VM; on-node timing check fails on node01 (2 of 3 runs pass, under investigation); image, deploy and on-node calibration pending |
 | 003 CPU throttling | EP01 scenario | Not started (needs approval) |
 | 004 Experimental evidence | Repetitions, mitigation comparison | Planned (V2) |
 | 005 Memory and OOMKilled | EP02 | Backlog |
