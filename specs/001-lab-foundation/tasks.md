@@ -32,7 +32,12 @@ the project owner before they run.
   lab guard again, validates every node before removing anything, and removes
   only the expected value, conditionally on the `resourceVersion` it read.
   Trade-off: any concurrent change to the Node object (for example a status
-  update) also makes the write fail; the run then stops safely and can be
-  repeated.
+  update) also makes the write fail. A conflict on the second node can leave
+  the first node's label applied (the test that reports
+  `added by this run: w1` shows this case). After a partial application,
+  first check the state of both nodes, then decide whether to complete the
+  assignment or undo the label that was added. Repeating the command
+  completes T6 if both labels are still absent or already have the expected
+  value; any other value stops it.
 - **Dependencies added:** none. Bash, kubectl, jq and curl only;
   `shellcheck` is optional for linting.
