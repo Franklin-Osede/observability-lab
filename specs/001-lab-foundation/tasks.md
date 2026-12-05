@@ -11,7 +11,7 @@ the project owner before they run.
 | T3 | `scripts/lib/guard.sh` + `scripts/guard.sh` (FR-003), read-only | spec-001 | Done |
 | T4 | `scripts/doctor.sh` / `make doctor` (FR-001, FR-002, FR-004 checks) | spec-001 | Done |
 | T5 | `tests/guard_test.sh`: safety tests with a fake `kubectl` | spec-001 | Done |
-| T6 | Label nodes `lab.io/pool` (FR-004, FR-006) — modifies cluster | — | Pending approval |
+| T6 | Label nodes `lab.io/pool` (FR-004, FR-006) — modifies cluster: `scripts/label-nodes.sh`, `make label-nodes`, `tests/label_nodes_test.sh` | spec-001 | Script and tests done; lab run pending approval |
 | T7 | kube-prometheus-stack values + install target on platform node (FR-005) — modifies cluster | — | Pending approval |
 
 ## Design notes
@@ -19,5 +19,20 @@ the project owner before they run.
 - **Why a node allowlist instead of a marker ConfigMap?** A marker would need a
   write to the cluster during foundation work; the exact node list is just as
   specific to this lab and keeps the guard 100 % read-only.
+- **Node labelling is validate-then-write.** `label-nodes.sh` reads both
+  nodes as JSON and checks whether the `lab.io/pool` key is present (an empty
+  value counts as present), keeps a correct value, stops on any other value,
+  and runs a server-side dry run of every write before the first real write.
+- **Ownership of a label is proven, not assumed.** Every write is conditional
+  on the `resourceVersion` read (`--resource-version`) and never uses
+  `--overwrite`. Without that, `kubectl label` succeeds when another process
+  has just added the same value, and the run would claim and offer to remove
+  a label it did not add. On a failed write the script prints
+  `label-nodes.sh --undo <nodes>` for the labels this run added; undo runs the
+  lab guard again, validates every node before removing anything, and removes
+  only the expected value, conditionally on the `resourceVersion` it read.
+  Trade-off: any concurrent change to the Node object (for example a status
+  update) also makes the write fail; the run then stops safely and can be
+  repeated.
 - **Dependencies added:** none. Bash, kubectl, jq and curl only;
   `shellcheck` is optional for linting.

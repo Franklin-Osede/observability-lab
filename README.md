@@ -26,7 +26,7 @@ Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 
 | Spec | Scope | Status |
 |---|---|---|
-| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile | Local part done; doctor and guard pass on the lab cluster; node labels and monitoring pending approval |
+| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile | Local part done; doctor and guard pass on the lab cluster; node-labelling script tested locally, lab run and monitoring pending approval |
 | [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done and review fixes applied; Linux timing check passes in a VM; on-node timing check fails on node01 (2 of 3 runs pass, under investigation); image, deploy and on-node calibration pending |
 | 003 CPU throttling | EP01 scenario | Not started (needs approval) |
 | 004 Experimental evidence | Repetitions, mitigation comparison | Planned (V2) |
@@ -44,7 +44,7 @@ Requirements: Go 1.26+, make, jq, curl; `shellcheck` optional.
 
 ```bash
 make help              # list targets
-make check             # gofmt, vet, unit tests (race), shellcheck, guard safety tests
+make check             # gofmt, vet, unit tests (race), shellcheck, guard and labelling tests
 make test-integration  # N ms requested == N ms of CPU (Linux; also runs on macOS but can fail there, see SPEC-002 acceptance)
 make bench
 make run               # service on :8080
@@ -59,6 +59,19 @@ cp lab.env.example lab.env   # set context, exact node list, node roles
 make doctor                  # tools + nodes Ready + roles + arch + cgroup v2
 make guard                   # the safety guard every cluster script runs first
 ```
+
+## Lab setup (modifies the cluster, guarded)
+
+```bash
+make label-nodes   # lab.io/pool=workload|platform on the nodes named in lab.env
+```
+
+Validates both nodes before writing to either, keeps correct labels, refuses
+any other value (including an empty one), and makes every write conditional on
+the node's `resourceVersion`, so it only reports labels it actually added. If a
+write fails it prints `scripts/label-nodes.sh --undo <nodes>`, which runs the
+lab guard again and removes only those labels. Tested with a fake `kubectl`
+(`make test-label-nodes`). Not yet run against the lab cluster.
 
 ## Layout
 

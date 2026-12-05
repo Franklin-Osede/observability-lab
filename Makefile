@@ -14,7 +14,7 @@ help: ## Show this help
 	@awk 'BEGIN{FS=":.*##"} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-zA-Z0-9_-]+:.*##/{printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 .PHONY: check
-check: fmt-check vet test lint test-guard ## Run every local check (no cluster needed)
+check: fmt-check vet test lint test-guard test-label-nodes ## Run every local check (no cluster needed)
 
 ##@ Lab foundation (SPEC-001) — read-only, never modifies the cluster
 .PHONY: doctor
@@ -29,10 +29,19 @@ guard: ## Run the lab safety guard against the configured cluster
 test-guard: ## Safety tests for the lab guard (fake kubectl)
 	@tests/guard_test.sh
 
+.PHONY: test-label-nodes
+test-label-nodes: ## Tests for the node-labelling script (fake kubectl)
+	@tests/label_nodes_test.sh
+
 .PHONY: lint
 lint: ## shellcheck all scripts (skipped with a warning if not installed)
 	@if command -v shellcheck >/dev/null; then shellcheck -x $(SHELL_SCRIPTS) && echo "shellcheck: ok"; \
 	else echo "shellcheck not installed: skipping (brew install shellcheck)"; fi
+
+##@ Lab setup (SPEC-001) — modifies the cluster, guarded
+.PHONY: label-nodes
+label-nodes: ## Label workload/platform nodes lab.io/pool (validates both, never overwrites)
+	@scripts/label-nodes.sh
 
 ##@ Incident workload (SPEC-002)
 .PHONY: fmt-check
