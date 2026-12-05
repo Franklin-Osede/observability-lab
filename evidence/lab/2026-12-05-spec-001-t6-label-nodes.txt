@@ -1,0 +1,60 @@
+# SPEC-001 T6: first run of make label-nodes against the lab
+# revision: 1392ce6f30e1d9780d6bb0471c6dd3947788fdeb  (working tree: 1 changed files)
+# roles from lab.env: workload=node01 platform=node02
+
+## preflight: $ make doctor
+Tools (required now)
+  [ok]   go
+  [ok]   git
+  [ok]   make
+  [ok]   jq
+  [ok]   curl
+  [ok]   kubectl
+Tools (needed by later specs)
+  [ok]   multipass
+  [ok]   helm
+  [warn] k6 not found
+  [ok]   docker
+  [ok]   shellcheck
+Lab cluster (read-only)
+lab-guard: OK (context=multipass-lab api=192.168.252.5 nodes=[controlplane node01 node02])
+  [ok]   lab guard passed
+  [ok]   all nodes Ready
+  [ok]   LAB_WORKLOAD_NODE=node01 exists
+  [ok]   LAB_PLATFORM_NODE=node02 exists
+  [ok]   node controlplane arch=arm64 cpu=2 memory=3027180Ki
+  [ok]   node node01 arch=arm64 cpu=2 memory=2002120Ki
+  [ok]   node node02 arch=arm64 cpu=2 memory=2002184Ki
+  [ok]   node01 uses cgroup v2 (cpu.max / cpu.stat available)
+
+## state before (2026-12-05T22:45:09Z)
+$ labctl get node node01 node02 -o json | jq (name, resourceVersion, lab.io/pool)
+node01 resourceVersion=2743671 lab.io/pool=<absent>
+node02 resourceVersion=2743844 lab.io/pool=<absent>
+$ labctl get nodes -L lab.io/pool
+NAME           STATUS   ROLES           AGE   VERSION   POOL
+controlplane   Ready    control-plane   27d   v1.37.2   
+node01         Ready    <none>          27d   v1.37.2   
+node02         Ready    <none>          27d   v1.37.2   
+
+## run: $ make label-nodes
+lab-guard: OK (context=multipass-lab api=192.168.252.5 nodes=[controlplane node01 node02])
+label-nodes: dry run ok: node01 lab.io/pool=workload
+label-nodes: dry run ok: node02 lab.io/pool=platform
+label-nodes: added node01 lab.io/pool=workload
+label-nodes: added node02 lab.io/pool=platform
+label-nodes: added by this run: node01 node02
+label-nodes: OK (node01: lab.io/pool=workload, node02: lab.io/pool=platform)
+exit=0
+
+## state after (2026-12-05T22:45:10Z)
+$ labctl get node node01 node02 -o json | jq (name, resourceVersion, lab.io/pool)
+node01 resourceVersion=2744096 lab.io/pool="workload"
+node02 resourceVersion=2744097 lab.io/pool="platform"
+$ labctl get nodes -L lab.io/pool
+NAME           STATUS   ROLES           AGE   VERSION   POOL
+controlplane   Ready    control-plane   27d   v1.37.2   
+node01         Ready    <none>          27d   v1.37.2   workload
+node02         Ready    <none>          27d   v1.37.2   platform
+
+RESULT: label-nodes succeeded

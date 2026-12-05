@@ -26,7 +26,7 @@ Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 
 | Spec | Scope | Status |
 |---|---|---|
-| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile | Local part done; doctor and guard pass on the lab cluster; node-labelling script tested locally, lab run and monitoring pending approval |
+| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile | Local part done; doctor and guard pass on the lab cluster; node roles applied and verified (`node01` workload, `node02` platform); monitoring deployment pending, AC-001-8 pending review of what Grafana will show |
 | [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done and review fixes applied; Linux timing check passes in a VM; on-node timing check fails on node01 (2 of 3 runs pass, under investigation); image, deploy and on-node calibration pending |
 | 003 CPU throttling | EP01 scenario | Not started (needs approval) |
 | 004 Experimental evidence | Repetitions, mitigation comparison | Planned (V2) |
@@ -34,8 +34,9 @@ Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 | 006 DNS degradation | EP03 | Backlog |
 | 007 Blind incident mode | Random fault, hidden cause | Backlog |
 
-Only read-only checks (`make doctor`, `make guard`) have been run against the
-lab cluster so far: [`evidence/lab/`](evidence/lab/). Local results are in
+Against the lab cluster so far: read-only checks (`make doctor`, `make guard`),
+the integration test on node01's host (AC-002-3, FAIL), and the node role
+labels. Evidence is in [`evidence/lab/`](evidence/lab/); local results are in
 [`evidence/dev/`](evidence/dev/). Nothing has been deployed yet.
 
 ## Quick start (local, no cluster)
@@ -71,7 +72,8 @@ any other value (including an empty one), and makes every write conditional on
 the node's `resourceVersion`, so it only reports labels it actually added. If a
 write fails it prints `scripts/label-nodes.sh --undo <nodes>`, which runs the
 lab guard again and removes only those labels. Tested with a fake `kubectl`
-(`make test-label-nodes`). Not yet run against the lab cluster.
+(`make test-label-nodes`). Applied and verified on the lab on 2026-12-05:
+[evidence](evidence/lab/2026-12-05-spec-001-t6-label-nodes.txt).
 
 ## Layout
 

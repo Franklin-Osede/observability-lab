@@ -11,8 +11,15 @@ the project owner before they run.
 | T3 | `scripts/lib/guard.sh` + `scripts/guard.sh` (FR-003), read-only | spec-001 | Done |
 | T4 | `scripts/doctor.sh` / `make doctor` (FR-001, FR-002, FR-004 checks) | spec-001 | Done |
 | T5 | `tests/guard_test.sh`: safety tests with a fake `kubectl` | spec-001 | Done |
-| T6 | Label nodes `lab.io/pool` (FR-004, FR-006) — modifies cluster: `scripts/label-nodes.sh`, `make label-nodes`, `tests/label_nodes_test.sh` | spec-001 | Script and tests done; lab run pending approval |
+| T6 | Label nodes `lab.io/pool` (FR-004, FR-006) — modifies cluster: `scripts/label-nodes.sh`, `make label-nodes`, `tests/label_nodes_test.sh` | spec-001 | Done: applied and verified on the lab 2026-12-05 from `1392ce6` ([evidence](../../evidence/lab/2026-12-05-spec-001-t6-label-nodes.txt)) |
 | T7 | kube-prometheus-stack values + install target on platform node (FR-005) — modifies cluster | — | Pending approval |
+
+T6 lab run: `node01` → `lab.io/pool=workload`, `node02` → `lab.io/pool=platform`,
+both absent before and added by this run (writes conditional on the
+`resourceVersion` read). The evidence header shows "working tree: 1 changed
+files": the only extra file `git status` counted was the evidence capture
+itself, reserved before the run started. The code executed corresponds to
+`1392ce6`.
 
 ## Design notes
 
