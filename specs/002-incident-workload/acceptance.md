@@ -36,9 +36,19 @@ this repository, and it predates the review fixes. It is kept unedited.
 - **node01, AC-002-3.** The failing measurement is about twice the requested
   CPU time for a fixed amount of work (iterations are counted, not timed).
   Possible explanations, not confirmed by the evidence: the vCPU running on a
-  slower host core type, or host preemption charged to the guest thread. A
-  separate characterisation run (10 repetitions, steal counter recorded) is
-  in progress; it does not change this FAIL.
+  slower host core type, or host preemption charged to the guest thread.
+- **node01, characterisation (10 runs, same binary, node and configuration).**
+  9 of 10 runs passed; run 9 failed at P=2 with 77.2 ms against the 62.5 ms
+  maximum. Passing measurements ranged 48.3–58.4 ms. Cleanup verified
+  ([evidence](../../evidence/lab/2026-12-05-ac-002-3-node01-characterisation-10runs.txt)).
+  AC-002-3 stays FAIL; the original result is unchanged.
+- **Observed on node01 (both files).** 2 of 13 runs and 2 of 39 measurements
+  were out of tolerance. Both measurements were at P=2: 77.2 ms and 100.7 ms
+  for 50 ms requested. The steal counter in `/proc/stat` stayed at zero
+  during the characterisation. The cause is unconfirmed.
+- **Proposal for EP01 (not decided).** Use the cgroup `cpu.stat` counters as
+  the throttling signal, together with latency and offered load. How those
+  counters behave under a CPU limit in this VM has not been checked yet.
 
 Project-level mapping: AC-002-5/12 → **AC-002 (Prometheus collects metrics)**;
 AC-002-1/2 → precondition for **AC-005/AC-006** in SPEC-003.
