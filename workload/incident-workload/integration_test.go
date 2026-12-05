@@ -13,20 +13,21 @@ import (
 // however the work is split. It is timing-dependent, so it is excluded from
 // the unit suite and runs with `make test-integration`.
 func TestBurnConsumesRequestedCPU(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("thread CPU time is only measurable on Linux")
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("thread CPU time is only measurable on Linux and macOS")
 	}
-	iters, clock, err := Calibrate(2_000_000, 9)
+	iters, err := Calibrate(2_000_000, 9)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if clock != "thread_cpu" {
-		t.Fatalf("expected thread_cpu clock on linux, got %s", clock)
-	}
-	b, _ := NewCPUBurner(iters)
+	b, _ := NewCPUBurner(iters, 50)
 	for _, parallel := range []int{1, 2, 4} {
 		const ms = 50
-		got := float64(b.Burn(ms, parallel).CPU) / float64(time.Millisecond)
+		res, err := b.Burn(ms, parallel)
+		if err != nil || !res.CPUValid {
+			t.Fatalf("parallel=%d: burn failed or CPU unmeasurable: %v", parallel, err)
+		}
+		got := float64(res.CPU) / float64(time.Millisecond)
 		// ±25%: shared machines are noisy, calibration is ~±10%.
 		if got < ms*0.75 || got > ms*1.25 {
 			t.Errorf("parallel=%d: requested %d ms CPU, measured %.1f ms", parallel, ms, got)

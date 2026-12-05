@@ -1,10 +1,9 @@
 package main
 
 import (
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 )
 
@@ -19,32 +18,49 @@ func BenchmarkSpin(b *testing.B) {
 }
 
 func BenchmarkBurn10ms(b *testing.B) {
-	iters, _, err := Calibrate(2_000_000, 5)
+	iters, err := Calibrate(2_000_000, 5)
 	if err != nil {
 		b.Fatal(err)
 	}
-	burner, _ := NewCPUBurner(iters)
+	burner, _ := NewCPUBurner(iters, 10)
 	for _, p := range []int{1, 2, 4} {
-		b.Run("parallel="+string(rune('0'+p)), func(b *testing.B) {
+		b.Run("parallel="+strconv.Itoa(p), func(b *testing.B) {
 			for b.Loop() {
-				burner.Burn(10, p)
+				if _, err := burner.Burn(10, p); err != nil {
+					b.Fatal(err)
+				}
 			}
 		})
 	}
 }
 
-// BenchmarkWorkHandlerOverhead measures the HTTP + instrumentation overhead of
-// /work with zero CPU work requested.
-func BenchmarkWorkHandlerOverhead(b *testing.B) {
+// BenchmarkWorkHandler compares /work served through the bare mux (control)
+// with the same mux wrapped by the metrics middleware. The difference between
+// the two is the instrumentation overhead per request. ms=0 isolates the
+// overhead; ms=1 shows it next to the smallest real request.
+func BenchmarkWorkHandler(b *testing.B) {
 	cfg, _ := loadConfig(func(string) string { return "" })
-	cfg.ItersPerMs = 1_000
-	s, err := newServer(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	iters, err := Calibrate(2_000_000, 5)
 	if err != nil {
 		b.Fatal(err)
 	}
-	h := s.routes()
-	req := httptest.NewRequest(http.MethodGet, "/work?ms=0", nil)
-	for b.Loop() {
-		h.ServeHTTP(httptest.NewRecorder(), req)
+	cfg.ItersPerMs = iters
+	s, err := newServer(cfg, quietLog())
+	if err != nil {
+		b.Fatal(err)
+	}
+	handlers := []struct {
+		name string
+		h    http.Handler
+	}{{"control", s.mux()}, {"instrumented", s.routes()}}
+	for _, ms := range []string{"0", "1"} {
+		for _, hc := range handlers {
+			b.Run("ms="+ms+"/"+hc.name, func(b *testing.B) {
+				req := httptest.NewRequest(http.MethodGet, "/work?ms="+ms, nil)
+				for b.Loop() {
+					hc.h.ServeHTTP(httptest.NewRecorder(), req)
+				}
+			})
+		}
 	}
 }

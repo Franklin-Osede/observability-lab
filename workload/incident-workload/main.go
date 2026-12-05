@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"runtime"
@@ -91,9 +93,15 @@ type Server struct {
 	ready   atomic.Bool
 }
 
-func (s *Server) routes() http.Handler {
+// routes returns the instrumented handler: every request, matched or not, goes
+// through the RED metrics middleware.
+func (s *Server) routes() http.Handler { return s.metrics.Instrument(s.mux()) }
+
+// mux returns the bare router, without instrumentation (used directly only by
+// the overhead benchmark's control case).
+func (s *Server) mux() *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.Handle("GET /work", s.metrics.Instrument("/work", http.HandlerFunc(s.handleWork)))
+	mux.HandleFunc("GET /work", s.handleWork)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok\n"))
@@ -122,26 +130,33 @@ type workResponse struct {
 // handleWork burns ?ms= milliseconds of CPU time split across ?parallel=
 // goroutines (default 1).
 func (s *Server) handleWork(w http.ResponseWriter, r *http.Request) {
-	ms, err := queryInt(r, "ms", 0, 0, s.cfg.MaxWorkMs)
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		http.Error(w, "malformed query string", http.StatusBadRequest)
+		return
+	}
+	ms, err := intParam(q, "ms", 0, 0, s.cfg.MaxWorkMs)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	parallel, err := queryInt(r, "parallel", 1, 1, s.cfg.MaxParallel)
+	parallel, err := intParam(q, "parallel", 1, 1, s.cfg.MaxParallel)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	start := time.Now()
-	res := s.burner.Burn(ms, parallel)
+	res, err := s.burner.Burn(ms, parallel)
 	wall := time.Since(start)
-	cpu := res.CPU
+	if err != nil { // unreachable after validation; never report success for wrong work
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 
-	s.metrics.WorkRequested.Observe(float64(ms) / 1000)
 	cpuMs := -1.0
-	if cpu > 0 || ms == 0 {
-		cpuMs = float64(cpu) / float64(time.Millisecond)
-		s.metrics.WorkCPU.Observe(cpu.Seconds())
+	if res.CPUValid {
+		cpuMs = float64(res.CPU) / float64(time.Millisecond)
+		s.metrics.WorkCPU.Observe(res.CPU.Seconds())
 	}
 	resp := workResponse{
 		RequestedCPUMs: ms,
@@ -160,12 +175,21 @@ func (s *Server) handleWork(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
-func queryInt(r *http.Request, key string, def, lo, hi int) (int, error) {
-	v := r.URL.Query().Get(key)
-	if v == "" {
+// intParam reads an optional integer query parameter. Omitted means the
+// default; present but empty, repeated, non-numeric or out of range is an
+// error, so a malformed request never silently becomes a default request.
+func intParam(q url.Values, key string, def, lo, hi int) (int, error) {
+	vals, present := q[key]
+	if !present {
 		return def, nil
 	}
-	n, err := strconv.Atoi(v)
+	if len(vals) != 1 {
+		return 0, fmt.Errorf("%s must be given at most once", key)
+	}
+	if vals[0] == "" {
+		return 0, fmt.Errorf("%s must not be empty", key)
+	}
+	n, err := strconv.Atoi(vals[0])
 	if err != nil {
 		return 0, fmt.Errorf("%s must be an integer", key)
 	}
@@ -179,12 +203,13 @@ func newServer(cfg Config, log *slog.Logger) (*Server, error) {
 	iters, clock := cfg.ItersPerMs, "configured"
 	if iters == 0 {
 		var err error
-		iters, clock, err = Calibrate(10_000_000, 7)
+		iters, err = Calibrate(10_000_000, 7)
 		if err != nil {
 			return nil, fmt.Errorf("calibration: %w", err)
 		}
+		clock = "thread_cpu"
 	}
-	burner, err := NewCPUBurner(iters)
+	burner, err := NewCPUBurner(iters, cfg.MaxWorkMs)
 	if err != nil {
 		return nil, err
 	}
@@ -195,16 +220,46 @@ func newServer(cfg Config, log *slog.Logger) (*Server, error) {
 	return &Server{cfg: cfg, burner: burner, metrics: m, log: log}, nil
 }
 
+// serve runs h on ln until ctx is cancelled, then drops readiness and shuts
+// down gracefully: new connections are refused, in-flight requests may finish
+// within cfg.ShutdownTimeout. It returns an error if the deadline is exceeded.
+func (s *Server) serve(ctx context.Context, ln net.Listener, h http.Handler) error {
+	httpSrv := &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second}
+	errCh := make(chan error, 1)
+	go func() { errCh <- httpSrv.Serve(ln) }()
+	s.ready.Store(true)
+	s.log.Info("listening", "addr", ln.Addr().String())
+
+	select {
+	case err := <-errCh:
+		s.ready.Store(false)
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+	}
+	s.ready.Store(false)
+	s.log.Info("shutting down", "timeout", s.cfg.ShutdownTimeout.String())
+	shutCtx, cancel := context.WithTimeout(context.Background(), s.cfg.ShutdownTimeout)
+	defer cancel()
+	if err := httpSrv.Shutdown(shutCtx); err != nil {
+		return fmt.Errorf("graceful shutdown: %w", err)
+	}
+	s.log.Info("shutdown complete")
+	return nil
+}
+
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", "incident-workload", "version", version)
 
 	if len(os.Args) > 1 && os.Args[1] == "calibrate" {
-		iters, clock, err := Calibrate(10_000_000, 15)
+		iters, err := Calibrate(10_000_000, 15)
 		if err != nil {
 			log.Error("calibration failed", "err", err)
 			os.Exit(1)
 		}
-		fmt.Printf("WORK_ITERATIONS_PER_MS=%d  # clock=%s gomaxprocs=%d\n", iters, clock, runtime.GOMAXPROCS(0))
+		fmt.Printf("WORK_ITERATIONS_PER_MS=%d  # clock=thread_cpu gomaxprocs=%d\n", iters, runtime.GOMAXPROCS(0))
 		return
 	}
 
@@ -218,35 +273,15 @@ func main() {
 		log.Error("startup failed", "err", err)
 		os.Exit(1)
 	}
-
-	httpSrv := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           srv.routes(),
-		ReadHeaderTimeout: 5 * time.Second,
+	ln, err := net.Listen("tcp", cfg.Addr)
+	if err != nil {
+		log.Error("listen failed", "err", err)
+		os.Exit(1)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-
-	errCh := make(chan error, 1)
-	go func() {
-		log.Info("listening", "addr", cfg.Addr)
-		errCh <- httpSrv.ListenAndServe()
-	}()
-	srv.ready.Store(true)
-
-	select {
-	case err := <-errCh:
-		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Error("server failed", "err", err)
-			os.Exit(1)
-		}
-	case <-ctx.Done():
-		srv.ready.Store(false)
-		log.Info("shutting down")
-		shutCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
-		defer cancel()
-		if err := httpSrv.Shutdown(shutCtx); err != nil {
-			log.Error("graceful shutdown failed", "err", err)
-		}
+	if err := srv.serve(ctx, ln, srv.routes()); err != nil {
+		log.Error("server stopped with error", "err", err)
+		os.Exit(1)
 	}
 }

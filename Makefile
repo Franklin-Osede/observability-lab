@@ -48,7 +48,7 @@ test: ## Unit tests with the race detector (no timing assertions)
 	cd $(WORKLOAD_DIR) && go test -race -count=1 ./...
 
 .PHONY: test-integration
-test-integration: ## Timing-dependent tests: N ms requested = N ms of CPU (Linux only)
+test-integration: ## Timing-dependent tests: N ms requested = N ms of CPU (Linux, macOS)
 	cd $(WORKLOAD_DIR) && go test -tags integration -count=1 -v -run Consumes ./...
 
 .PHONY: bench

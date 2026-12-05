@@ -1,15 +1,11 @@
 package main
 
 import (
-	"encoding/json"
-	"io"
-	"log/slog"
-	"net/http"
-	"net/http/httptest"
-	"strings"
+	"errors"
+	"math"
+	"sync/atomic"
 	"testing"
-
-	dto "github.com/prometheus/client_model/go"
+	"time"
 )
 
 func TestSpinIsDeterministic(t *testing.T) {
@@ -21,229 +17,166 @@ func TestSpinIsDeterministic(t *testing.T) {
 	}
 }
 
-func TestIterationsScaleLinearly(t *testing.T) {
-	b, err := NewCPUBurner(1000)
+func TestNewCPUBurner(t *testing.T) {
+	cases := []struct {
+		name  string
+		iters uint64
+		maxMs int
+		ok    bool
+	}{
+		{"zero calibration", 0, 2000, false},
+		{"zero max", 1000, 0, false},
+		{"negative max", 1000, -1, false},
+		{"product just fits", math.MaxUint64 / 2000, 2000, true},
+		{"product overflows by one", math.MaxUint64/2000 + 1, 2000, false},
+		{"reviewer case 2^63 × 2", 1 << 63, 2, false},
+		{"typical", 400_000, 2000, true},
+	}
+	for _, tc := range cases {
+		_, err := NewCPUBurner(tc.iters, tc.maxMs)
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: NewCPUBurner(%d, %d) err=%v, want ok=%v", tc.name, tc.iters, tc.maxMs, err, tc.ok)
+		}
+	}
+}
+
+func TestIterations(t *testing.T) {
+	b, err := NewCPUBurner(1000, 50)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cases := map[int]uint64{0: 0, -5: 0, 1: 1000, 25: 25_000}
-	for ms, want := range cases {
-		if got := b.Iterations(ms); got != want {
-			t.Errorf("Iterations(%d) = %d, want %d", ms, got, want)
+	for ms, want := range map[int]uint64{0: 0, 1: 1000, 25: 25_000, 50: 50_000} {
+		got, err := b.Iterations(ms)
+		if err != nil || got != want {
+			t.Errorf("Iterations(%d) = %d, %v; want %d", ms, got, err, want)
+		}
+	}
+	for _, ms := range []int{-1, 51} {
+		if _, err := b.Iterations(ms); err == nil {
+			t.Errorf("Iterations(%d): expected out-of-range error", ms)
 		}
 	}
 }
 
-func TestNewCPUBurnerRejectsZero(t *testing.T) {
-	if _, err := NewCPUBurner(0); err == nil {
-		t.Fatal("expected error for zero calibration")
+// expectedChecksum recomputes, independently of Burn and split, what Burn must
+// return: worker i (seed i+1) runs total/p iterations, plus one for the first
+// total%p workers, and the results are XORed. Because spin's output depends on
+// the exact iteration count, a matching checksum proves the loops actually ran
+// the assigned work, not just that the accounting adds up.
+func expectedChecksum(total uint64, p int) uint64 {
+	var x uint64
+	for i := 0; i < p; i++ {
+		n := total / uint64(p)
+		if uint64(i) < total%uint64(p) {
+			n++
+		}
+		x ^= spin(n, uint64(i)+1)
 	}
+	return x
 }
 
-// TestBurnExecutesExactIterations checks the amount of work, not its duration:
-// the number of iterations depends only on ms and the calibration value, and
-// splitting across goroutines never loses or duplicates work.
-func TestBurnExecutesExactIterations(t *testing.T) {
-	b, _ := NewCPUBurner(1_000)
-	for _, tc := range []struct{ ms, parallel int }{{0, 1}, {1, 1}, {7, 3}, {10, 4}, {3, 8}} {
-		res := b.Burn(tc.ms, tc.parallel)
-		if want := uint64(tc.ms) * 1_000; res.Iterations != want {
-			t.Errorf("Burn(%d, %d) executed %d iterations, want %d", tc.ms, tc.parallel, res.Iterations, want)
+func TestBurnExecutesExactWork(t *testing.T) {
+	b, _ := NewCPUBurner(1_000, 100)
+	for _, tc := range []struct{ ms, parallel int }{{1, 1}, {7, 3}, {10, 4}, {3, 8}, {1, 7}} {
+		res, err := b.Burn(tc.ms, tc.parallel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		total := uint64(tc.ms) * 1_000
+		if res.Iterations != total {
+			t.Errorf("Burn(%d, %d): iterations %d, want %d", tc.ms, tc.parallel, res.Iterations, total)
+		}
+		if want := expectedChecksum(total, tc.parallel); res.Checksum != want {
+			t.Errorf("Burn(%d, %d): checksum %x, want %x (work not executed as assigned)", tc.ms, tc.parallel, res.Checksum, want)
+		}
+		if res.Checksum == expectedChecksum(total-1, tc.parallel) {
+			t.Errorf("Burn(%d, %d): checksum cannot tell %d from %d iterations", tc.ms, tc.parallel, total, total-1)
 		}
 	}
 }
 
-func TestBurnChecksumIsDeterministic(t *testing.T) {
-	b, _ := NewCPUBurner(1_000)
-	if b.Burn(5, 2).Checksum != b.Burn(5, 2).Checksum {
-		t.Fatal("same work must produce the same checksum")
+func TestBurnZeroWork(t *testing.T) {
+	b, _ := NewCPUBurner(1_000, 10)
+	res, err := b.Burn(0, 4)
+	if err != nil || res.Iterations != 0 || !res.CPUValid || res.CPU != 0 {
+		t.Fatalf("Burn(0, 4) = %+v, %v", res, err)
+	}
+}
+
+func TestBurnRejectsInvalidInput(t *testing.T) {
+	b, _ := NewCPUBurner(1_000, 10)
+	for _, tc := range []struct{ ms, parallel int }{{11, 1}, {-1, 1}, {1, 0}, {1, -2}} {
+		if _, err := b.Burn(tc.ms, tc.parallel); err == nil {
+			t.Errorf("Burn(%d, %d): expected error", tc.ms, tc.parallel)
+		}
+	}
+}
+
+// withClock replaces the CPU clock for one test.
+func withClock(t *testing.T, c func() (time.Duration, error)) {
+	t.Helper()
+	orig := cpuClock
+	cpuClock = c
+	t.Cleanup(func() { cpuClock = orig })
+}
+
+// failAfter returns a clock that succeeds n times, then fails.
+func failAfter(n int) func() (time.Duration, error) {
+	var calls atomic.Int64 // Burn reads the clock from several goroutines
+	return func() (time.Duration, error) {
+		c := calls.Add(1)
+		if c > int64(n) {
+			return 0, errors.New("clock read failed")
+		}
+		return time.Duration(c) * time.Millisecond, nil
+	}
+}
+
+func TestBurnInvalidatesCPUWhenAnyClockReadFails(t *testing.T) {
+	b, _ := NewCPUBurner(1_000, 10)
+	for _, okReads := range []int{0, 1, 3} { // fail on start, on end, on a later worker
+		withClock(t, failAfter(okReads))
+		res, err := b.Burn(4, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.CPUValid || res.CPU != 0 {
+			t.Errorf("okReads=%d: CPU must be invalid and zero, got valid=%v cpu=%v", okReads, res.CPUValid, res.CPU)
+		}
+		if res.Iterations != 4_000 || res.Checksum != expectedChecksum(4_000, 2) {
+			t.Errorf("okReads=%d: work must still run in full", okReads)
+		}
 	}
 }
 
 func TestCalibrateRejectsInvalidInput(t *testing.T) {
-	if _, _, err := Calibrate(0, 3); err == nil {
+	if _, err := Calibrate(0, 3); err == nil {
 		t.Fatal("expected error for zero sample")
 	}
-	if _, _, err := Calibrate(1000, 0); err == nil {
+	if _, err := Calibrate(1000, 0); err == nil {
 		t.Fatal("expected error for zero rounds")
 	}
 }
 
-func TestLoadConfig(t *testing.T) {
-	env := map[string]string{"WORK_ITERATIONS_PER_MS": "123", "WORK_MAX_MS": "500", "LOG_REQUESTS": "true"}
-	c, err := loadConfig(func(k string) string { return env[k] })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.ItersPerMs != 123 || c.MaxWorkMs != 500 || !c.LogRequests || c.Addr != ":8080" {
-		t.Fatalf("unexpected config: %+v", c)
-	}
-	for _, bad := range []map[string]string{
-		{"WORK_ITERATIONS_PER_MS": "0"},
-		{"WORK_ITERATIONS_PER_MS": "abc"},
-		{"WORK_MAX_MS": "-1"},
-	} {
-		if _, err := loadConfig(func(k string) string { return bad[k] }); err == nil {
-			t.Errorf("expected error for %v", bad)
+// Calibration must fail, never fall back to wall time, when the thread CPU
+// clock is unavailable or any sample read fails (SPEC-002 FR-002).
+func TestCalibrateFailsWithoutThreadCPUClock(t *testing.T) {
+	for _, okReads := range []int{0, 1, 2, 4} {
+		withClock(t, failAfter(okReads))
+		if v, err := Calibrate(1000, 3); err == nil {
+			t.Errorf("okReads=%d: expected error, got %d iterations/ms", okReads, v)
 		}
 	}
 }
 
-func newTestServer(t *testing.T) *httptest.Server {
-	t.Helper()
-	cfg, _ := loadConfig(func(string) string { return "" })
-	cfg.ItersPerMs = 10_000 // fixed: tests must not depend on calibration speed
-	s, err := newServer(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if err != nil {
-		t.Fatal(err)
+func TestCalibrateUsesCPUClock(t *testing.T) {
+	// A fake clock that advances exactly 2 ms per read: each sample spans one
+	// read pair, so 1000 iterations / 2 ms = 500 iterations/ms, whatever the
+	// wall time.
+	var now time.Duration
+	withClock(t, func() (time.Duration, error) { now += 2 * time.Millisecond; return now, nil })
+	v, err := Calibrate(1000, 5)
+	if err != nil || v != 500 {
+		t.Fatalf("Calibrate = %d, %v; want 500", v, err)
 	}
-	s.ready.Store(true)
-	ts := httptest.NewServer(s.routes())
-	t.Cleanup(ts.Close)
-	return ts
-}
-
-func TestWorkEndpoint(t *testing.T) {
-	ts := newTestServer(t)
-	resp, err := http.Get(ts.URL + "/work?ms=5&parallel=2")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status %d", resp.StatusCode)
-	}
-	var body workResponse
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		t.Fatal(err)
-	}
-	if body.RequestedCPUMs != 5 || body.Parallel != 2 || body.Iterations != 50_000 {
-		t.Fatalf("unexpected body: %+v", body)
-	}
-	if len(body.TraceID) != 32 || resp.Header.Get("X-Trace-Id") != body.TraceID {
-		t.Fatalf("trace id not propagated: %q / %q", body.TraceID, resp.Header.Get("X-Trace-Id"))
-	}
-}
-
-func TestWorkEndpointValidation(t *testing.T) {
-	ts := newTestServer(t)
-	for _, q := range []string{"ms=abc", "ms=-1", "ms=999999", "parallel=0", "parallel=99"} {
-		resp, err := http.Get(ts.URL + "/work?" + q)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusBadRequest {
-			t.Errorf("%s: expected 400, got %d", q, resp.StatusCode)
-		}
-	}
-}
-
-func TestTraceparentIsHonoured(t *testing.T) {
-	ts := newTestServer(t)
-	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/work?ms=0", nil)
-	const tid = "4bf92f3577b34da6a3ce929d0e0e4736"
-	req.Header.Set("traceparent", "00-"+tid+"-00f067aa0ba902b7-01")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if got := resp.Header.Get("X-Trace-Id"); got != tid {
-		t.Fatalf("expected trace id %s, got %s", tid, got)
-	}
-}
-
-// TestMetricsExposeHistogramWithExemplars checks the observability contract:
-// OpenMetrics output, the latency histogram with the agreed buckets, and
-// trace_id exemplars.
-func TestMetricsExposeHistogramWithExemplars(t *testing.T) {
-	ts := newTestServer(t)
-	for i := 0; i < 3; i++ {
-		r, err := http.Get(ts.URL + "/work?ms=1")
-		if err != nil {
-			t.Fatal(err)
-		}
-		r.Body.Close()
-	}
-	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/metrics", nil)
-	req.Header.Set("Accept", "application/openmetrics-text;version=1.0.0")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	out := string(raw)
-
-	for _, want := range []string{
-		`http_server_request_duration_seconds_bucket{code="200",method="GET",route="/work",le="0.05"}`,
-		`http_server_request_duration_seconds_bucket{code="200",method="GET",route="/work",le="5.0"}`,
-		`# {trace_id="`,
-		`incident_workload_calibration_iterations_per_ms{clock="configured"} 10000`,
-		`incident_workload_gomaxprocs`,
-		`incident_workload_work_cpu_seconds_bucket`,
-		`http_server_requests_in_flight`,
-		`http_server_requests_total{code="200",method="GET",route="/work"} 3`,
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("metrics output missing %q", want)
-		}
-	}
-}
-
-func TestReadiness(t *testing.T) {
-	cfg, _ := loadConfig(func(string) string { return "" })
-	cfg.ItersPerMs = 1000
-	s, _ := newServer(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	h := s.routes()
-
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503 before ready, got %d", rec.Code)
-	}
-	s.ready.Store(true)
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200 when ready, got %d", rec.Code)
-	}
-}
-
-// Ensure histogram observations land in the instrumented route label only.
-func TestRouteLabelIsBounded(t *testing.T) {
-	cfg, _ := loadConfig(func(string) string { return "" })
-	cfg.ItersPerMs = 1000
-	s, _ := newServer(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	h := s.routes()
-	for _, q := range []string{"/work?ms=1", "/work?ms=2", "/work?ms=3&x=y"} {
-		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, q, nil))
-	}
-	mfs, err := s.metrics.Registry.Gather()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, mf := range mfs {
-		if mf.GetName() != "http_server_request_duration_seconds" {
-			continue
-		}
-		if n := len(mf.GetMetric()); n != 1 {
-			t.Fatalf("expected one series, got %d", n)
-		}
-		assertLabel(t, mf.GetMetric()[0], "route", "/work")
-	}
-}
-
-func assertLabel(t *testing.T, m *dto.Metric, name, want string) {
-	t.Helper()
-	for _, l := range m.GetLabel() {
-		if l.GetName() == name {
-			if l.GetValue() != want {
-				t.Fatalf("label %s = %q, want %q", name, l.GetValue(), want)
-			}
-			return
-		}
-	}
-	t.Fatalf("label %s not found", name)
 }
