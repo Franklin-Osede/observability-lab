@@ -26,18 +26,33 @@ Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 
 | Spec | Scope | Status |
 |---|---|---|
-| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile | Local part done; doctor and guard pass on the lab cluster; node roles applied and verified (`node01` workload, `node02` platform); monitoring deployment pending, AC-001-8 pending review of what Grafana will show |
-| [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done and review fixes applied; Linux timing check passes in a VM; on-node timing check fails on node01 (2 of 3 runs pass, under investigation); image and deploy scripts prepared and tested locally with fake tools, not yet run on the lab; on-node calibration pending |
+| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs: specified, not implemented, not provisioned. Monitoring pending, on `obs-w2` |
+| [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done and review fixes applied; Linux timing check passes in a VM; on-node timing check fails on node01 of the old cluster (2 of 3 acceptance runs pass; 9 of 10 in a later characterisation; cause unconfirmed), to be re-run on `obs-w1`; image and deploy scripts prepared and tested locally with fake tools, not yet run on the lab; on-node calibration pending |
 | 003 CPU throttling | EP01 scenario | Not started (needs approval) |
 | 004 Experimental evidence | Repetitions, mitigation comparison | Planned (V2) |
 | 005 Memory and OOMKilled | EP02 | Backlog |
 | 006 DNS degradation | EP03 | Backlog |
 | 007 Blind incident mode | Random fault, hidden cause | Backlog |
 
-Against the lab cluster so far: read-only checks (`make doctor`, `make guard`),
+Against the old lab cluster so far: read-only checks (`make doctor`, `make guard`),
 the integration test on node01's host (AC-002-3, FAIL), and the node role
 labels. Evidence is in [`evidence/lab/`](evidence/lab/); local results are in
 [`evidence/dev/`](evidence/dev/). Nothing has been deployed yet.
+
+### Migration to a dedicated cluster (planned)
+
+Until 2026-12-06 this lab used an existing Multipass cluster (`controlplane`,
+`node01`, `node02`) that belongs to another project,
+[k8s-break-fix-lab](https://github.com/Franklin-Osede/k8s-break-fix-lab), whose
+exercises deliberately break clusters. It was installed by hand, so it cannot
+be rebuilt from this repository. Because this lab measures CPU time,
+throttling and latency, it moves to its own cluster, `obs-lab`, built from
+pinned inputs ([SPEC-001](specs/001-lab-foundation/spec.md)).
+
+`obs-lab` is a new baseline, not a copy of the old cluster. Results measured
+on the old cluster stay in `evidence/lab/` as recorded, including the
+AC-002-3 FAIL on node01. Provisioning is specified but not implemented yet;
+the commands to create the cluster will be added here when they exist.
 
 ## Quick start (local, no cluster)
 

@@ -1,16 +1,49 @@
 # SPEC-001 — Acceptance
 
-Status: `PASS` verified with evidence · `PENDING` not executed yet · `TBC` threshold to calibrate.
+Status: `PASS` verified with evidence · `FAIL` · `PENDING` not executed yet · `TBC` threshold to calibrate.
+
+Environment of each result: **old** = cluster `multipass-lab` (controlplane,
+node01, node02; belongs to k8s-break-fix-lab), **obs** = dedicated cluster
+`obs-lab` (obs-cp, obs-w1, obs-w2), **local** = no cluster. Results on the
+old cluster are kept as recorded; they are not re-labelled as obs results.
+
+## Foundation (unchanged criteria)
 
 | ID | Criterion | Verification | Status |
 |---|---|---|---|
-| AC-001-1 | `make doctor` reports every required tool and fails if one is missing | Run on a machine without `kubectl`: `[FAIL] kubectl not found`, exit 1 | PASS (dev container, 2026-12-05) |
-| AC-001-2 | `make doctor` checks the lab cluster read-only (nodes Ready, roles exist and differ, arch, cgroup v2) | `make doctor` on the Mac with `lab.env` | PASS (lab, 2026-12-05, [evidence](../../evidence/lab/2026-12-05-spec-001-readonly-checks.txt)) |
-| AC-001-3 | The guard refuses: no `lab.env`, missing vars, unknown context, public API server, non-allowed hostname, cloud providerID, extra/missing node, node list failure | `make test-guard` (17 cases incl. AC-001-4) | PASS (dev container, 2026-12-05) |
-| AC-001-4 | The guard is read-only and pins `--context` on cluster calls | `make test-guard` (call log assertions) | PASS (dev container, 2026-12-05) |
-| AC-001-5 | The guard accepts the real lab cluster | `make guard` on the Mac with `lab.env` | PASS (lab, 2026-12-05, [evidence](../../evidence/lab/2026-12-05-spec-001-readonly-checks.txt)) |
-| AC-001-6 | All scripts pass shellcheck | `make lint` (shellcheck 0.11.0) | PASS (dev container, 2026-12-05) |
-| AC-001-7 | Prometheus and Grafana run only on the platform node and scrape the workload | `kubectl get pods -o wide`, Prometheus `/api/v1/targets` | PENDING (T7) |
-| AC-001-8 | No dashboard or label visible in Grafana names the faulted node or the fault | Review of dashboards JSON | PENDING (T6/T7) |
+| AC-001-1 | `make doctor` reports every required tool and fails if one is missing | Run on a machine without `kubectl`: `[FAIL] kubectl not found`, exit 1 | PASS (local, dev container, 2026-12-05) |
+| AC-001-2 | `make doctor` checks the lab cluster read-only (nodes Ready, roles exist and differ, arch, cgroup v2) | `make doctor` on the Mac with `lab.env` | PASS (old, 2026-12-05, [evidence](../../evidence/lab/2026-12-05-spec-001-readonly-checks.txt)). obs: PENDING (AC-001-17) |
+| AC-001-3 | The guard refuses: no `lab.env`, missing vars, unknown context, public API server, non-allowed hostname, cloud providerID, extra/missing node, node list failure | `make test-guard` (17 cases incl. AC-001-4) | PASS (local, dev container, 2026-12-05); re-run after T9 |
+| AC-001-4 | The guard is read-only and pins `--context` on cluster calls | `make test-guard` (call log assertions) | PASS (local, dev container, 2026-12-05); extended by AC-001-9 |
+| AC-001-5 | The guard accepts the real lab cluster | `make guard` on the Mac with `lab.env` | PASS (old, 2026-12-05, [evidence](../../evidence/lab/2026-12-05-spec-001-readonly-checks.txt)). obs: PENDING (AC-001-17) |
+| AC-001-6 | All scripts pass shellcheck | `make lint` (shellcheck 0.11.0) | PASS (local, dev container, 2026-12-05); re-run after T9–T12 |
+| AC-001-7 | Prometheus and Grafana run only on the platform node and scrape the workload | `kubectl get pods -o wide`, Prometheus `/api/v1/targets` | PENDING (T7, obs) |
+| AC-001-8 | No dashboard or label visible in Grafana names the faulted node or the fault | Review of dashboards JSON | PENDING (T7, obs) |
 
-AC-001-3 maps to the project-level criterion **AC-009** (no injection outside the lab).
+## Dedicated cluster (new criteria, amendment of 2026-12-06)
+
+Local criteria are verified with fake tools in `make check`. Each local
+criterion is also mutation-tested: disabling the check it covers makes at
+least one test fail, recorded as a mutation → failing test table.
+
+| ID | Criterion | Verification | Status |
+|---|---|---|---|
+| AC-001-9 | Guard and `labctl` pin `--kubeconfig "$LAB_KUBECONFIG"` and `--context` on every call, including the guard's local kubeconfig reads. Before any kubectl or multipass call, normal mode refuses a `lab.env` that does not match `cluster/obs-cluster.env`: (a) the complete old configuration (`multipass-lab`, `controlplane node01 node02`) with a kubeconfig that contains a working `multipass-lab` context; (b) obs context with the old node list; (c) old context with the obs node list; (d) `LAB_KUBECONFIG` unset, missing, or not a regular file. Each case: refused, zero kubectl and multipass calls, and `make label-nodes` makes no call either | `make test-guard`, `make test-label-nodes` (call log) | PENDING (T9, local) |
+| AC-001-10 | doctor fails (exit 1) on: missing `lab.env` when a cluster check is requested, a failed readiness query, arch not arm64, workload node not cgroup v2 | `make test-doctor` (fake kubectl, multipass) | PENDING (T9, local) |
+| AC-001-11 | Ownership boundary: provisioning never calls multipass on a VM outside `obs-cp obs-w1 obs-w2`; a failed inventory is a failure, not "absent"; a same-name VM without the installation marker is refused; delete requires the exact typed confirmation and uses per-instance purge; no `--all`, no global `purge`, no `stop` of other VMs. Launch succeeded but marker missing (fake launch creates the VM, cloud-init fails): the run fails naming that VM; a retry refuses adoption and deletion, makes zero mutating calls, names the blocking VM, reports whether an intent entry exists, and prints the manual resolution | Stateful fake multipass with argument log | PENDING (T10, local) |
+| AC-001-12 | Pin closure is complete and effective. Host closure: removing, emptying or aliasing any single pin in `cluster/obs-cluster.env`, or corrupting any single file input, aborts before the first `multipass launch` (one test per pin, generated from the pin list so a new pin cannot be left untested). Phase closure: an apt candidate different from the pin aborts before any install; a kubeadm image digest mismatch aborts before `kubeadm init`; a flannel image digest mismatch aborts before the manifest is applied. Phase closure also covers: pinned dependencies (an apt candidate or installed version of cri-tools or kubernetes-cni different from the pin aborts), and the network-test image (digest mismatch aborts before the test pod is created). Runtime closure: a running container whose `imageID` differs from its pin, or an installed version of a pinned package different from its pin, makes the provisioning result FAIL. Unpinned Ubuntu dependencies are not compared. Effective use: the image is launched from the pinned file; install commands name the exact versions and hold them; every image is pulled by digest. The per-pin generated tests cover input validation only; effective values are shown by AC-001-16 | Fake tools with argument log (asserts the commands run, not the config text) | PENDING (T10–T11, local) |
+| AC-001-13 | Bootstrap guard: every mutating step is preceded by `lab_guard_bootstrap <phase>` and a barrier failure means zero writes for that step. Cases, each asserting zero mutating calls after the failure: VM not owned or not Running; IP not private; init with admin.conf or static manifests already present; SANs or advertise address different from obs-cp's IP; admin.conf `server` pointing to an unexpected endpoint; admin.conf CA different from `pki/ca.crt`; `/readyz` failing TLS verification; `kube-system` UID different from the one recorded at init; registered node set different from the phase's expected set; worker already has kubelet.conf. Pre-kubeconfig API calls run only inside obs-cp with admin.conf; no host kubeconfig or context is used before publication; the join token never appears in output | Fake multipass and API doubles | PENDING (T11, local) |
+| AC-001-14 | Kubeconfig publication: mode 0600, atomic move, refused for a symlink or foreign target, TLS verified (no insecure flag), no key or token in output; `~/.kube/config` never written | Local tests; lab check in AC-001-16 | PENDING (T11, local) |
+| AC-001-15 | Idempotency and partial failure: a concurrent run is refused by the lock; a failure after each phase is followed by a retry that resumes or names the cleanup; a repeated run on a healthy state makes zero mutating calls | Fake tools | PENDING (T10–T11, local) |
+| AC-001-16 | Provisioning on the lab: evidence file records date, revision, pinned inputs, commands and exit codes; VM inventory before and after (three obs VMs with effective CPU, memory, disk; every other VM unchanged); three nodes Ready, arm64, capacity and allocatable; kernel identical on the three nodes and equal to the pinned image's; kubelet, kubeadm, containerd, runc versions equal to the pins; cgroup v2 on obs-w1; CNI Ready; the effective digest of every running container in `kube-system`, `kube-flannel` and the network-test pod, read from pod status `imageID`, equal to its pin; the installed version of every pinned package, per node, equal to its pin; the full installed package list per node, recorded for reference and not compared (it includes unpinned Ubuntu dependencies); pod CIDR; a bounded cross-node pod connectivity and DNS check using temporary resources from the pinned test image, removed and verified gone; kubeconfig mode 0600, TLS verified, `~/.kube/config` unchanged (checksum compared, not printed); no credentials in the evidence | `make cluster-up` through the evidence wrapper | PENDING (T13, obs) |
+| AC-001-17 | `make guard` and `make doctor` pass against `obs-lab` | Run after provisioning; included in the AC-001-16 evidence | PENDING (T13, obs) |
+| AC-001-18 | A repeated `make cluster-up` on the healthy cluster makes no change | Second run, separate evidence file; the command log shows no mutating call | PENDING (T13, obs) |
+| AC-001-19 | Node roles on obs-lab: obs-w1 `lab.io/pool=workload`, obs-w2 `lab.io/pool=platform` | `make label-nodes`, evidence file | PENDING (T14, obs) |
+
+In the AC-001-16 evidence, results simulated with fakes and results executed
+on the lab are listed separately. Divergences from the old cluster's recorded
+values (spec.md, "Old cluster") are listed, not explained, unless evidence
+explains them.
+
+AC-001-3 and AC-001-11 map to the project-level criterion **AC-009** (no
+injection outside the lab).
