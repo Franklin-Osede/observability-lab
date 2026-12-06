@@ -1,0 +1,75 @@
+# SPEC-002 T8. IMAGE_REF is replaced at deploy time with
+# localhost/incident-workload:<git short sha>; the image exists only in
+# node01's containerd (imagePullPolicy: Never, no registry).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: incident-workload
+  namespace: workload
+  labels:
+    app.kubernetes.io/name: incident-workload
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  strategy:
+    type: Recreate # one pod on one pinned node: never two pods sharing node01's CPU
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: incident-workload
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: incident-workload
+    spec:
+      nodeSelector:
+        lab.io/pool: workload
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 20 # preStop 5 s + FR-007 shutdown 10 s + margin
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: incident-workload
+          image: IMAGE_REF
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: LISTEN_ADDR
+              value: ":8080"
+            # WORK_ITERATIONS_PER_MS is deliberately not set for the T8 install
+            # check: the service calibrates at startup (clock="thread_cpu" on
+            # the calibration gauge). T9 pins a measured value.
+          resources: # requests == limits: Guaranteed QoS, generous baseline
+            requests:
+              cpu: 1500m
+              memory: 128Mi
+            limits:
+              cpu: 1500m
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              sleep: # native sleep action: distroless has no shell
+                seconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

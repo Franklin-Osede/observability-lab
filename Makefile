@@ -7,14 +7,15 @@ SHELL_SCRIPTS := $(shell find scripts tests -name '*.sh' 2>/dev/null)
 WORKLOAD_DIR  := workload/incident-workload
 VERSION       ?= $(shell git describe --always --dirty 2>/dev/null || echo dev)
 LDFLAGS       := -s -w -X main.version=$(VERSION)
+IMAGE_META    ?= bin/image/incident-workload-$(shell git rev-parse --short HEAD 2>/dev/null).meta
 
 ##@ General
 .PHONY: help
 help: ## Show this help
-	@awk 'BEGIN{FS=":.*##"} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-zA-Z0-9_-]+:.*##/{printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN{FS=":.*##"} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-zA-Z0-9_-]+:.*##/{printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 .PHONY: check
-check: fmt-check vet test lint test-guard test-label-nodes ## Run every local check (no cluster needed)
+check: fmt-check vet test lint test-guard test-label-nodes test-load-image test-deploy-workload ## Run every local check (no cluster needed)
 
 ##@ Lab foundation (SPEC-001) — read-only, never modifies the cluster
 .PHONY: doctor
@@ -42,6 +43,15 @@ lint: ## shellcheck all scripts (skipped with a warning if not installed)
 .PHONY: label-nodes
 label-nodes: ## Label workload/platform nodes lab.io/pool (validates both, never overwrites)
 	@scripts/label-nodes.sh
+
+##@ Incident workload deploy (SPEC-002 T8) — modifies the cluster, guarded
+.PHONY: load-image
+load-image: ## Import IMAGE_META's tar into containerd on the workload node (verifies sha256, M, C)
+	@scripts/load-image.sh $(IMAGE_META)
+
+.PHONY: deploy-workload
+deploy-workload: ## Apply namespace, Service, Deployment for IMAGE_META; verify pod and smoke /work, /metrics
+	@scripts/deploy-workload.sh $(IMAGE_META)
 
 ##@ Incident workload (SPEC-002)
 .PHONY: fmt-check
@@ -79,6 +89,18 @@ run: build ## Run locally on :8080
 .PHONY: calibrate
 calibrate: build ## Print WORK_ITERATIONS_PER_MS for this machine
 	bin/incident-workload calibrate
+
+.PHONY: image
+image: ## Build the linux/arm64 image locally (Docker), save tar + .meta to bin/image/ (clean tree only)
+	@scripts/build-image.sh
+
+.PHONY: test-load-image
+test-load-image: ## Tests for the image loader (fake kubectl, multipass, containerd)
+	@tests/load_image_test.sh
+
+.PHONY: test-deploy-workload
+test-deploy-workload: ## Tests for the deploy script (fake kubectl, port-forward, curl)
+	@tests/deploy_workload_test.sh
 
 .PHONY: clean
 clean: ## Remove build output (bin/)
