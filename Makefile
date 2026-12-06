@@ -15,12 +15,16 @@ help: ## Show this help
 	@awk 'BEGIN{FS=":.*##"} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-zA-Z0-9_-]+:.*##/{printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 .PHONY: check
-check: fmt-check vet test lint test-guard test-label-nodes test-load-image test-deploy-workload ## Run every local check (no cluster needed)
+check: fmt-check vet test lint test-guard test-doctor test-label-nodes test-load-image test-deploy-workload ## Run every local check (no cluster needed)
 
 ##@ Lab foundation (SPEC-001) — read-only, never modifies the cluster
 .PHONY: doctor
 doctor: ## Check local tools and, if lab.env exists, the lab cluster
 	@scripts/doctor.sh
+
+.PHONY: doctor-lab
+doctor-lab: ## Like doctor, but the lab cluster checks are required (missing lab.env fails)
+	@scripts/doctor.sh --require-cluster
 
 .PHONY: guard
 guard: ## Run the lab safety guard against the configured cluster
@@ -29,6 +33,14 @@ guard: ## Run the lab safety guard against the configured cluster
 .PHONY: test-guard
 test-guard: ## Safety tests for the lab guard (fake kubectl)
 	@tests/guard_test.sh
+
+.PHONY: test-doctor
+test-doctor: ## Tests for doctor (fake kubectl, multipass)
+	@tests/doctor_test.sh
+
+.PHONY: test-mutation-t9
+test-mutation-t9: ## Mutation tests for SPEC-001 T9 on a temp copy (slow, about 6 min; not in check)
+	@tests/mutation/spec001_t9.sh
 
 .PHONY: test-label-nodes
 test-label-nodes: ## Tests for the node-labelling script (fake kubectl)

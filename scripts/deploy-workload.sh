@@ -96,8 +96,8 @@ out=$(labctl apply -f "$work/deployment.yaml") || die "deployment apply failed"
 deploy_result=${out##* }
 say "$out"
 
-# ---- phase 4: rollout (no --request-timeout: it is a watch)
-kubectl --context "$LAB_KUBE_CONTEXT" -n "$NS" rollout status "deployment/$APP" --timeout=180s ||
+# ---- phase 4: rollout (no --request-timeout: it is a watch; --timeout bounds it)
+labctl_stream -n "$NS" rollout status "deployment/$APP" --timeout=180s ||
 	die "rollout did not complete"
 
 # ---- phase 5: verify the pod
@@ -127,7 +127,9 @@ say "restarts: $(jq -r '.[0].status.containerStatuses[0].restartCount' <<<"$live
 # Forward to the pod verified above, on a local port kubectl picks itself
 # (":8080"), and talk only to the port kubectl reports it is listening on. A
 # fixed port could reach some other local process if kubectl failed to bind.
-kubectl --context "$LAB_KUBE_CONTEXT" -n "$NS" port-forward --address 127.0.0.1 "pod/$pod" :8080 >"$work/pf.log" 2>&1 &
+# kubectl is started directly (not through a shell function) so that $! is its
+# own PID and cleanup stops it; the kubeconfig and context are pinned as in labctl.
+kubectl --kubeconfig "$LAB_KUBECONFIG_FILE" --context "$LAB_KUBE_CONTEXT" -n "$NS" port-forward --address 127.0.0.1 "pod/$pod" :8080 >"$work/pf.log" 2>&1 &
 pf_pid=$!
 pf_alive() { kill -0 "$pf_pid" 2>/dev/null; }
 port=""

@@ -26,7 +26,7 @@ Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 
 | Spec | Scope | Status |
 |---|---|---|
-| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs: specified, not implemented, not provisioned. Monitoring pending, on `obs-w2` |
+| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs. Guard and doctor hardened for it (T9, tested locally with fake tools); provisioning specified, not implemented, not provisioned. Monitoring pending, on `obs-w2` |
 | [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done and review fixes applied; Linux timing check passes in a VM; on-node timing check fails on node01 of the old cluster (2 of 3 acceptance runs pass; 9 of 10 in a later characterisation; cause unconfirmed), to be re-run on `obs-w1`; image and deploy scripts prepared and tested locally with fake tools, not yet run on the lab; on-node calibration pending |
 | 003 CPU throttling | EP01 scenario | Not started (needs approval) |
 | 004 Experimental evidence | Repetitions, mitigation comparison | Planned (V2) |
@@ -60,7 +60,7 @@ Requirements: Go 1.26+, make, jq, curl; `shellcheck` optional.
 
 ```bash
 make help              # list targets
-make check             # gofmt, vet, unit tests (race), shellcheck, guard, labelling, image-load and deploy tests
+make check             # gofmt, vet, unit tests (race), shellcheck, guard, doctor, labelling, image-load and deploy tests
 make test-integration  # N ms requested == N ms of CPU (Linux; also runs on macOS but can fail there, see SPEC-002 acceptance)
 make bench
 make run               # service on :8080
@@ -71,10 +71,26 @@ curl -H 'Accept: application/openmetrics-text' localhost:8080/metrics
 ## Lab cluster checks (read-only)
 
 ```bash
-cp lab.env.example lab.env   # set context, exact node list, node roles
-make doctor                  # tools + nodes Ready + roles + arch + cgroup v2
+cp lab.env.example lab.env   # context, kubeconfig file, exact node list, node roles
+make doctor                  # tools; with lab.env: nodes Ready, arm64, capacity, cgroup v2
+make doctor-lab              # same, but a missing lab.env fails instead of skipping
 make guard                   # the safety guard every cluster script runs first
 ```
+
+`lab.env` must match the version-controlled target definition
+[`cluster/obs-cluster.env`](cluster/obs-cluster.env): context `obs-lab`, nodes
+`obs-cp obs-w1 obs-w2`, workload node `obs-w1`, platform node `obs-w2`.
+`LAB_KUBECONFIG` names the lab's own kubeconfig file (not `~/.kube/config`);
+every kubectl call passes it with `--kubeconfig` and `--context`, so the
+current context and an exported `KUBECONFIG` cannot redirect a script.
+
+**The old `lab.env` is refused on purpose.** Since 2026-12-06 (SPEC-001 T9),
+a `lab.env` written for the old cluster (`multipass-lab`, `controlplane
+node01 node02`) makes `make guard`, `make doctor`, `make label-nodes`,
+`make load-image` and `make deploy-workload` refuse before any kubectl or
+multipass call. `obs-lab` is not provisioned yet, so these commands refuse
+until it exists and `lab.env` is recreated from `lab.env.example`. The
+results recorded on the old cluster stay in `evidence/lab/`.
 
 ## Lab setup (modifies the cluster, guarded)
 
@@ -118,7 +134,8 @@ anything. Tested with fake kubectl, multipass, containerd and curl
 specs/        constitution and one folder per spec (spec, tasks, acceptance)
 workload/     incident-workload Go service
 deploy/       Kubernetes manifests (incident-workload)
+cluster/      obs-lab target definition (data only, parsed by the guard)
 scripts/      doctor, safety guard, node labelling, image build/load, deploy
-tests/        script tests with fake kubectl, multipass, containerd, curl
+tests/        script tests with fake kubectl, multipass, containerd, curl; mutation tests
 evidence/     measured results; dev/ = local checks, lab/ = lab cluster
 ```

@@ -8,6 +8,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/bin"
+# shellcheck source=tests/lib/lab_fixture.sh
+source "$ROOT/tests/lib/lab_fixture.sh"
+lab_fixture "$WORK/root"
 
 # Fake kubectl. Per node N in $FAKE_STATE:
 #   N.label  present = lab.io/pool key exists (content = value, may be empty)
@@ -39,7 +42,7 @@ done
 s="$FAKE_STATE/$node"
 bump() { echo $(($(cat "$s.rv") + 1)) >"$s.rv"; }
 case "$args" in
-	"config get-contexts -o name") echo lab ;;
+	*" config get-contexts -o name") echo lab ;;
 	*".contexts[?"*) echo lab-cluster ;;
 	*".clusters[?"*) echo "https://192.168.64.2:6443" ;;
 	*"get nodes -o jsonpath"*) printf 'cp \nw1 \nw2 \n' ;;
@@ -69,14 +72,8 @@ FAKE
 chmod +x "$WORK/bin/kubectl"
 export PATH="$WORK/bin:$PATH" FAKE_LOG="$WORK/calls.log" FAKE_STATE="$WORK/state"
 
-GOOD='LAB_KUBE_CONTEXT=lab
-LAB_EXPECTED_NODES="cp w1 w2"
-LAB_WORKLOAD_NODE=w1
-LAB_PLATFORM_NODE=w2'
-BAD_CONTEXT='LAB_KUBE_CONTEXT=other
-LAB_EXPECTED_NODES="cp w1 w2"
-LAB_WORKLOAD_NODE=w1
-LAB_PLATFORM_NODE=w2'
+GOOD="$FIX_ENV"
+BAD_CONTEXT="${FIX_ENV/LAB_KUBE_CONTEXT=lab/LAB_KUBE_CONTEXT=other}"
 
 pass=0 failc=0
 ok() { echo "PASS  $1"; pass=$((pass + 1)); }
@@ -196,19 +193,24 @@ expect "guard refusal: no node is read or labelled" "no node calls" \
 	"$([[ $rc -ne 0 ]] && ! grep -Eq " (get|label) node " "$FAKE_LOG" && echo yes)"
 
 setup - -
-run 'LAB_KUBE_CONTEXT=lab
-LAB_EXPECTED_NODES="cp w1 w2"
-LAB_WORKLOAD_NODE=w1
-LAB_PLATFORM_NODE=w1'
+run "${FIX_ENV/LAB_PLATFORM_NODE=w2/LAB_PLATFORM_NODE=w1}"
 expect "same workload and platform node: refused" "no label calls" \
 	"$([[ $rc -ne 0 ]] && ! grep -q " label node " "$FAKE_LOG" && echo yes)"
 
 setup - -
-run 'LAB_KUBE_CONTEXT=lab
-LAB_EXPECTED_NODES="cp w1 w2"
-LAB_WORKLOAD_NODE=w1'
+run "$(grep -v '^LAB_PLATFORM_NODE=' <<<"$FIX_ENV")"
 expect "missing platform node in lab.env: refused" "no label calls" \
 	"$([[ $rc -ne 0 ]] && ! grep -q " label node " "$FAKE_LOG" && echo yes)"
+
+setup - -
+run "$FIX_OLD_ENV"
+expect "complete old configuration (multipass-lab, node01/node02): zero kubectl calls" "AC-001-9" \
+	"$([[ $rc -ne 0 && ! -s "$FAKE_LOG" && $out == *"stale configuration"* ]] && echo yes)"
+
+setup - -
+run "${FIX_ENV/LAB_WORKLOAD_NODE=w1/LAB_WORKLOAD_NODE=node01}"
+expect "workload role node01 with the rest of the obs configuration: zero kubectl calls" "role check" \
+	"$([[ $rc -ne 0 && ! -s "$FAKE_LOG" ]] && echo yes)"
 
 # ---------------------------------------------------------------- undo mode
 setup - -
@@ -247,6 +249,8 @@ setup - -
 run "$GOOD"
 expect "every node call pins --context" "context pinned" \
 	"$(! grep -E " (get|label) node " "$FAKE_LOG" | grep -vq -- "--context lab " && echo yes)"
+expect "every kubectl call pins --kubeconfig and --context" "AC-001-9" \
+	"$([[ -s "$FAKE_LOG" ]] && ! grep -vq -- "^$FIX_PIN " "$FAKE_LOG" && echo yes)"
 expect "add mode never removes or annotates labels" "no removal" \
 	"$(! grep -Eq "lab\.io/pool-|annotate|delete" "$FAKE_LOG" && echo yes)"
 

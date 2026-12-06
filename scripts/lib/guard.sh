@@ -1,29 +1,98 @@
 #!/usr/bin/env bash
-# Lab safety guard (SPEC-001 FR-003, constitution VI).
+# Lab safety guard (SPEC-001 FR-003, FR-013, constitution VI).
 #
 # Source this file and call `lab_guard` before any command that talks to the
 # cluster. It is read-only: it never modifies the cluster. It refuses unless:
+#   local checks, before any kubectl or multipass call:
 #   1. lab.env exists and defines LAB_KUBE_CONTEXT and LAB_EXPECTED_NODES;
-#   2. that context exists in the kubeconfig;
-#   3. its API server is a loopback/private IP (or the explicitly allowed host);
-#   4. no node carries a cloud providerID (aws, gce, azure, ...);
-#   5. the cluster's node names are exactly LAB_EXPECTED_NODES.
-# After it passes, use `labctl` instead of `kubectl`: it pins --context.
+#   2. cluster/obs-cluster.env (version controlled) parses;
+#   3. lab.env matches it: context, exact node list, workload and platform
+#      roles (a stale lab.env for another cluster is refused here);
+#   4. LAB_KUBECONFIG is an absolute path that resolves to a regular,
+#      readable file (a symlink is followed once; the resolved path is used);
+#   then, with --kubeconfig and --context pinned on every call:
+#   5. that context exists in that kubeconfig;
+#   6. its API server is a loopback/private IP (or the explicitly allowed host);
+#   7. no node carries a cloud providerID (aws, gce, azure, ...);
+#   8. the cluster's node names are exactly LAB_EXPECTED_NODES.
+# After it passes, use `labctl` instead of `kubectl` (or `labctl_stream` for
+# watches and port-forwards): both pin the kubeconfig file and the context, so
+# neither the current context nor an exported KUBECONFIG can redirect them.
 
 LAB_ROOT="${LAB_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 LAB_ENV_FILE="${LAB_ENV_FILE:-$LAB_ROOT/lab.env}"
+LAB_CLUSTER_DEF_FILE="$LAB_ROOT/cluster/obs-cluster.env"
+LAB_KUBECONFIG_FILE=""
+
+# shellcheck source=scripts/lib/cluster-def.sh
+source "$(dirname "${BASH_SOURCE[0]}")/cluster-def.sh"
 
 lab_die() {
 	echo "lab-guard: REFUSED: $*" >&2
 	return 1
 }
 
+# lab.env is the only source of these: values inherited from the environment
+# are discarded first, so an exported variable cannot complete a stale file.
+LAB_ENV_VARS=(LAB_KUBE_CONTEXT LAB_EXPECTED_NODES LAB_WORKLOAD_NODE LAB_PLATFORM_NODE LAB_KUBECONFIG LAB_ALLOWED_API_HOST)
+
 lab_load_env() {
+	unset "${LAB_ENV_VARS[@]}"
 	[[ -f "$LAB_ENV_FILE" ]] || { lab_die "no $LAB_ENV_FILE (copy lab.env.example and edit it)"; return 1; }
 	# shellcheck source=/dev/null
 	source "$LAB_ENV_FILE"
 	[[ -n "${LAB_KUBE_CONTEXT:-}" ]] || { lab_die "LAB_KUBE_CONTEXT is not set in $LAB_ENV_FILE"; return 1; }
 	[[ -n "${LAB_EXPECTED_NODES:-}" ]] || { lab_die "LAB_EXPECTED_NODES is not set in $LAB_ENV_FILE"; return 1; }
+}
+
+lab_sorted_words() { tr ' ' '\n' <<<"$1" | awk 'NF' | sort | xargs; }
+
+# lab_check_env_matches_definition: local only, no external command that can
+# reach a cluster or a VM.
+lab_check_env_matches_definition() {
+	lab_read_cluster_def "$LAB_CLUSTER_DEF_FILE" || return 1
+	local stale="lab.env does not match cluster/obs-cluster.env (stale configuration?)"
+	if [[ "$LAB_KUBE_CONTEXT" != "$OBS_CONTEXT" ]]; then
+		lab_die "$stale: LAB_KUBE_CONTEXT='$LAB_KUBE_CONTEXT', expected '$OBS_CONTEXT'"
+		return 1
+	fi
+	local want got
+	want="$(lab_sorted_words "$OBS_CONTROL_PLANE $OBS_WORKLOAD_NODE $OBS_PLATFORM_NODE")"
+	got="$(lab_sorted_words "$LAB_EXPECTED_NODES")"
+	if [[ "$got" != "$want" ]]; then
+		lab_die "$stale: LAB_EXPECTED_NODES=[$got], expected [$want]"
+		return 1
+	fi
+	if [[ "${LAB_WORKLOAD_NODE:-}" != "$OBS_WORKLOAD_NODE" ]]; then
+		lab_die "$stale: LAB_WORKLOAD_NODE='${LAB_WORKLOAD_NODE:-}', expected '$OBS_WORKLOAD_NODE'"
+		return 1
+	fi
+	if [[ "${LAB_PLATFORM_NODE:-}" != "$OBS_PLATFORM_NODE" ]]; then
+		lab_die "$stale: LAB_PLATFORM_NODE='${LAB_PLATFORM_NODE:-}', expected '$OBS_PLATFORM_NODE'"
+		return 1
+	fi
+}
+
+# lab_resolve_kubeconfig: sets LAB_KUBECONFIG_FILE to the resolved path of
+# LAB_KUBECONFIG. Symlinks are followed (bounded); the result must be a
+# regular, readable file. Local only.
+lab_resolve_kubeconfig() {
+	LAB_KUBECONFIG_FILE=""
+	local p="${LAB_KUBECONFIG:-}" t dir i
+	[[ -n "$p" ]] || { lab_die "LAB_KUBECONFIG is not set in $LAB_ENV_FILE"; return 1; }
+	[[ "$p" == /* ]] || { lab_die "LAB_KUBECONFIG='$p' is not an absolute path"; return 1; }
+	for ((i = 0; i < 20 && ${#p} > 0; i++)); do
+		[[ -L "$p" ]] || break
+		t="$(readlink "$p")" || { lab_die "LAB_KUBECONFIG: cannot read link $p"; return 1; }
+		[[ "$t" == /* ]] || t="$(dirname "$p")/$t"
+		p="$t"
+	done
+	if [[ -L "$p" || ! -f "$p" || ! -r "$p" ]]; then
+		lab_die "LAB_KUBECONFIG='$LAB_KUBECONFIG' does not resolve to a readable regular file"
+		return 1
+	fi
+	dir="$(cd -P "$(dirname "$p")" && pwd -P)" || { lab_die "LAB_KUBECONFIG: cannot resolve $p"; return 1; }
+	LAB_KUBECONFIG_FILE="$dir/$(basename "$p")"
 }
 
 # lab_is_private_host HOST: true for loopback and RFC 1918 IPv4 literals.
@@ -38,21 +107,36 @@ lab_is_private_host() {
 	return 1
 }
 
+# lab_kubectl: every kubectl call of the guard and its helpers goes through here.
+lab_kubectl() {
+	[[ -n "$LAB_KUBECONFIG_FILE" ]] || { lab_die "kubeconfig not resolved: run lab_guard first"; return 1; }
+	kubectl --kubeconfig "$LAB_KUBECONFIG_FILE" --context "$LAB_KUBE_CONTEXT" "$@"
+}
+
 labctl() {
-	kubectl --context "$LAB_KUBE_CONTEXT" --request-timeout=10s "$@"
+	lab_kubectl --request-timeout=10s "$@"
+}
+
+# labctl_stream: like labctl without --request-timeout, for watches (rollout
+# status) and port-forwards, which bound their own duration.
+labctl_stream() {
+	lab_kubectl "$@"
 }
 
 lab_guard() {
+	LAB_KUBECONFIG_FILE=""
 	lab_load_env || return 1
+	lab_check_env_matches_definition || return 1
+	lab_resolve_kubeconfig || return 1
 
-	if ! kubectl config get-contexts -o name 2>/dev/null | grep -qxF "$LAB_KUBE_CONTEXT"; then
-		lab_die "context '$LAB_KUBE_CONTEXT' not found in kubeconfig"
+	if ! lab_kubectl config get-contexts -o name 2>/dev/null | grep -qxF "$LAB_KUBE_CONTEXT"; then
+		lab_die "context '$LAB_KUBE_CONTEXT' not found in $LAB_KUBECONFIG_FILE"
 		return 1
 	fi
 
 	local cluster server host
-	cluster="$(kubectl config view -o jsonpath="{.contexts[?(@.name==\"$LAB_KUBE_CONTEXT\")].context.cluster}")"
-	server="$(kubectl config view -o jsonpath="{.clusters[?(@.name==\"$cluster\")].cluster.server}")"
+	cluster="$(lab_kubectl config view -o jsonpath="{.contexts[?(@.name==\"$LAB_KUBE_CONTEXT\")].context.cluster}")"
+	server="$(lab_kubectl config view -o jsonpath="{.clusters[?(@.name==\"$cluster\")].cluster.server}")"
 	host="${server#*://}"
 	host="${host%%/*}"
 	if [[ "$host" == \[*\]* ]]; then host="${host#[}"; host="${host%%]*}"; else host="${host%%:*}"; fi
@@ -77,7 +161,7 @@ lab_guard() {
 
 	local actual expected
 	actual="$(awk 'NF{print $1}' <<<"$nodes" | sort | xargs)"
-	expected="$(tr ' ' '\n' <<<"$LAB_EXPECTED_NODES" | awk 'NF' | sort | xargs)"
+	expected="$(lab_sorted_words "$LAB_EXPECTED_NODES")"
 	if [[ "$actual" != "$expected" ]]; then
 		lab_die "cluster nodes [$actual] do not match LAB_EXPECTED_NODES [$expected]"
 		return 1

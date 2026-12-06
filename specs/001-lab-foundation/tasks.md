@@ -14,7 +14,7 @@ project owner before each run.
 | T6 | Label nodes `lab.io/pool` (FR-004, FR-006) — modifies cluster: `scripts/label-nodes.sh`, `make label-nodes`, `tests/label_nodes_test.sh` | spec-001 | Done on the old cluster (`multipass-lab`): applied and verified 2026-12-05 from `1392ce6` ([evidence](../../evidence/lab/2026-12-05-spec-001-t6-label-nodes.txt)). Re-run on obs-lab is T14 |
 | T7 | kube-prometheus-stack values + install target on the platform node (FR-005) — modifies cluster | — | Pending; runs on obs-lab (obs-w2) after T14 |
 | T8 | Amendment: dedicated cluster `obs-lab` as a new baseline (this change to spec, tasks, acceptance) | spec-001 | Applied 2026-12-06 with owner approval |
-| T9 | Guard and doctor hardening (FR-003, FR-013): `LAB_KUBECONFIG` in `lab.env.example`, guard and `labctl` pin it; creates a minimal `cluster/obs-cluster.env` with the target definition only (context `obs-lab`, the three VM and node names, their roles) and its parser (data only, never sourced); normal mode checks `lab.env` against it before any call (stale configuration refused); doctor failures instead of prints; extended `tests/guard_test.sh`, new `tests/doctor_test.sh` and `make test-doctor` in `make check` | — | Pending (after T8) |
+| T9 | Guard and doctor hardening (FR-003, FR-013): `LAB_KUBECONFIG` in `lab.env.example`, guard and `labctl` pin it; creates a minimal `cluster/obs-cluster.env` with the target definition only (context `obs-lab`, the three VM and node names, their roles) and its parser (data only, never sourced); normal mode checks `lab.env` against it before any call (stale configuration refused); doctor failures instead of prints; extended `tests/guard_test.sh`, new `tests/doctor_test.sh` and `make test-doctor` in `make check` | spec-001 | Done (local, fakes): `make check` and 43 mutations killed, 2026-12-06 ([evidence](../../evidence/dev/2026-12-06-spec-001-t9-local-checks.txt)) |
 | T10 | Completes `cluster/obs-cluster.env` with VM sizes (FR-007) and every pin (FR-009), including the pinned package dependencies and the network-test image digest; the parser from T9 is extended to validate them, and `scripts/cluster/vms.sh` create / status / delete-own (FR-008, FR-012); stateful fake-multipass tests | — | Pending (after T9) |
 | T11 | `lab_guard_bootstrap <phase>` in `scripts/lib/guard.sh` (FR-010) and `scripts/cluster/bootstrap.sh`: host and phase pin closure, kernel policy, image digest check, `kubeadm init`, flannel, join, kubeconfig publication (FR-009 to FR-012); fake multipass and API doubles | — | Pending (after T10) |
 | T12 | Make targets `cluster-up`, `cluster-status`, `cluster-down` (section "modifies the host / cluster"); tests in `make check`; README cluster section with the runnable instructions | — | Pending (after T11) |
@@ -66,6 +66,38 @@ load and deploy, SPEC-002 T9 calibration.
   `git status` counted was the evidence capture itself, reserved before the
   run started. The code executed corresponds to `1392ce6`. Those labels are
   still on the old cluster; removing them is out of scope.
+- **T9 guard and doctor hardening (decisions).**
+  - The guard compares `lab.env` with `cluster/obs-cluster.env` before any
+    call: context, node list, and also the workload and platform roles.
+    FR-003 names only context, nodes and kubeconfig. Without the role check,
+    a `lab.env` with the obs context and nodes but `LAB_WORKLOAD_NODE=node01`
+    would pass, and `load-image.sh` and doctor would then run
+    `multipass exec node01` on the old VM.
+  - `lab.env` is the only source of the `LAB_*` settings: values inherited
+    from the environment are discarded before it is sourced, so an exported
+    variable cannot complete a stale file.
+  - `LAB_KUBECONFIG` may be a symlink when reading: it is resolved once
+    (at most 20 links) to a regular, readable file, and that resolved path is
+    used in every call. Publishing the file (T11, FR-011) still refuses a
+    symlinked target.
+  - Every kubectl call of the guard, `labctl` and `labctl_stream` passes
+    `--kubeconfig` and `--context`, the guard's local config reads included.
+    `deploy-workload.sh` uses `labctl_stream` for `rollout status` (its own
+    `--timeout`, no `--request-timeout`), and starts `port-forward` with both
+    flags written out, so that `$!` is kubectl's own PID and cleanup stops it.
+  - doctor checks Ready=True, arm64 and a valid positive CPU and memory
+    capacity for each node in `LAB_EXPECTED_NODES`, from one query. A failed
+    query, an empty answer, a missing node or an incomplete line is a failure.
+  - `make doctor` keeps skipping the cluster checks when there is no
+    `lab.env` (AC-001-1, local use). `make doctor-lab` runs
+    `doctor.sh --require-cluster`, where a missing `lab.env` fails. T13
+    records both against obs-lab: `make doctor` for the text of AC-001-17,
+    `make doctor-lab` to show the cluster checks could not be skipped.
+  - From T9 on, a `lab.env` written for the old cluster is refused by every
+    guarded command, by design. Until obs-lab exists, `make guard`,
+    `make doctor` (with a `lab.env`) and the cluster scripts refuse.
+  - Mutation tests: `tests/mutation/spec001_t9.sh` (`make test-mutation-t9`)
+    applies 43 mutations, one at a time, to a temporary copy of the tree.
 - **Why a new baseline, not a replica.** The old cluster was installed by
   hand and its inputs were not recorded (spec.md). Replicating unknown inputs
   is not possible; pinning known ones is. Divergences from the recorded old

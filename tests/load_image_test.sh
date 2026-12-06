@@ -8,6 +8,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/bin"
+# shellcheck source=tests/lib/lab_fixture.sh
+source "$ROOT/tests/lib/lab_fixture.sh"
+lab_fixture "$WORK/root"
 # shellcheck source=scripts/lib/image.sh
 source "$ROOT/scripts/lib/image.sh"
 
@@ -49,7 +52,7 @@ cat >"$WORK/bin/kubectl" <<'FAKE'
 echo "kubectl $*" >>"$FAKE_LOG"
 args="$*"
 case "$args" in
-	"config get-contexts -o name") echo lab ;;
+	*" config get-contexts -o name") echo lab ;;
 	*".contexts[?"*) echo lab-cluster ;;
 	*".clusters[?"*) echo "https://192.168.64.2:6443" ;;
 	*"get nodes -o jsonpath"*) printf 'cp \nw1 \nw2 \n' ;;
@@ -118,9 +121,9 @@ FAKE
 chmod +x "$WORK/bin/kubectl" "$WORK/bin/multipass"
 export PATH="$WORK/bin:$PATH" FAKE_LOG="$WORK/calls.log" FAKE_NODE="$WORK/node"
 
-printf '%s\n' 'LAB_KUBE_CONTEXT=lab' 'LAB_EXPECTED_NODES="cp w1 w2"' 'LAB_WORKLOAD_NODE=w1' 'LAB_PLATFORM_NODE=w2' >"$WORK/lab.env"
+printf '%s\n' "$FIX_ENV" >"$WORK/lab.env"
 BADENV="$WORK/bad.env"
-printf '%s\n' 'LAB_KUBE_CONTEXT=other' 'LAB_EXPECTED_NODES="cp w1 w2"' 'LAB_WORKLOAD_NODE=w1' >"$BADENV"
+printf '%s\n' "${FIX_ENV/LAB_KUBE_CONTEXT=lab/LAB_KUBE_CONTEXT=other}" >"$BADENV"
 
 TAR="$WORK/image.tar"
 read -r M C < <(make_tar "$TAR")
@@ -257,7 +260,16 @@ expect "machine ID mismatch: refused without printing raw IDs" "$([[ $rc -ne 0 &
 setup; ENVF=$BADENV run
 expect "guard refusal: no node or VM call at all" "$([[ $rc -ne 0 ]] && ! grep -q 'multipass' "$FAKE_LOG" && ! grep -q 'get node' "$FAKE_LOG" && echo yes)"
 
+printf '%s\n' "${FIX_ENV/LAB_WORKLOAD_NODE=w1/LAB_WORKLOAD_NODE=node01}" >"$WORK/node01.env"
+setup; ENVF=$WORK/node01.env run
+expect "workload role node01, rest obs: refused with zero kubectl and multipass calls" "$([[ $rc -ne 0 && ! -s "$FAKE_LOG" && $out == *"LAB_WORKLOAD_NODE='node01'"* ]] && echo yes)"
+
+printf '%s\n' "$FIX_OLD_ENV" >"$WORK/old.env"
+setup; ENVF=$WORK/old.env run
+expect "complete old configuration: refused with zero kubectl and multipass calls" "$([[ $rc -ne 0 && ! -s "$FAKE_LOG" ]] && echo yes)"
+
 setup; run
+expect "every kubectl call pins --kubeconfig and --context" "$(grep -q '^kubectl ' "$FAKE_LOG" && ! grep '^kubectl ' "$FAKE_LOG" | grep -vq -- "^kubectl $FIX_PIN " && echo yes)"
 expect "every kubectl node call pins --context" "$(! grep 'get node' "$FAKE_LOG" | grep -vq -- '--context lab ' && echo yes)"
 
 echo "load-image tests: $pass passed, $failc failed"

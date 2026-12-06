@@ -8,6 +8,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'reap; rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/bin"
+# shellcheck source=tests/lib/lab_fixture.sh
+source "$ROOT/tests/lib/lab_fixture.sh"
+lab_fixture "$WORK/root"
 
 REF=localhost/incident-workload:abc1234
 M=sha256:$(printf '%064d' 1 | tr 0 a)
@@ -20,7 +23,7 @@ echo "kubectl $*" >>"$FAKE_LOG"
 S=$FAKE_STATE
 args="$*"
 case "$args" in
-	"config get-contexts -o name") echo lab ;;
+	*" config get-contexts -o name") echo lab ;;
 	*".contexts[?"*) echo lab-cluster ;;
 	*".clusters[?"*) echo "https://192.168.64.2:6443" ;;
 	*"get nodes -o jsonpath"*) printf 'cp \nw1 \nw2 \n' ;;
@@ -108,8 +111,8 @@ FAKE
 chmod +x "$WORK/bin/kubectl" "$WORK/bin/curl"
 export PATH="$WORK/bin:$PATH" FAKE_LOG="$WORK/calls.log" FAKE_STATE="$WORK/state" FAKE_REF=$REF FAKE_C=$C FAKE_TID=$TID
 
-printf '%s\n' 'LAB_KUBE_CONTEXT=lab' 'LAB_EXPECTED_NODES="cp w1 w2"' 'LAB_WORKLOAD_NODE=w1' 'LAB_PLATFORM_NODE=w2' >"$WORK/lab.env"
-printf '%s\n' 'LAB_KUBE_CONTEXT=other' 'LAB_EXPECTED_NODES="cp w1 w2"' 'LAB_WORKLOAD_NODE=w1' >"$WORK/bad.env"
+printf '%s\n' "$FIX_ENV" >"$WORK/lab.env"
+printf '%s\n' "${FIX_ENV/LAB_KUBE_CONTEXT=lab/LAB_KUBE_CONTEXT=other}" >"$WORK/bad.env"
 printf '%s\n' "IMAGE_REF=$REF" "MANIFEST_DIGEST=$M" "CONFIG_DIGEST=$C" >"$WORK/image.meta"
 
 pass=0 failc=0
@@ -242,7 +245,19 @@ expect "template rendering to more than one image line: refused before any chang
 # ---- invariants
 setup; run
 expect "every cluster call pins --context" "$(! grep -E ' (get|create|apply|rollout|port-forward) ' "$FAKE_LOG" | grep -v 'config ' | grep -vq -- '--context lab ' && echo yes)"
+expect "every kubectl call pins --kubeconfig and --context" "$(grep -q '^kubectl ' "$FAKE_LOG" && ! grep '^kubectl ' "$FAKE_LOG" | grep -vq -- "^kubectl $FIX_PIN " && echo yes)"
 expect "never deletes anything" "$(! grep -Eq ' delete |--overwrite|--force' "$FAKE_LOG" && echo yes)"
+
+# rollout status and port-forward run without --request-timeout; with an
+# exported KUBECONFIG pointing elsewhere they must still pin the lab file.
+setup; KUBECONFIG="$WORK/elsewhere.yaml" run
+expect "exported KUBECONFIG: install still succeeds" "$([[ $rc -eq 0 ]] && echo yes)"
+expect "exported KUBECONFIG: rollout status pins --kubeconfig and --context, keeps --timeout=180s" \
+	"$(grep -q "^kubectl $FIX_PIN -n workload rollout status deployment/incident-workload --timeout=180s$" "$FAKE_LOG" && echo yes)"
+expect "exported KUBECONFIG: port-forward pins --kubeconfig and --context" \
+	"$(grep -q "^kubectl $FIX_PIN -n workload port-forward --address 127.0.0.1 pod/incident-workload-0 :8080$" "$FAKE_LOG" && echo yes)"
+expect "rollout status and port-forward carry no --request-timeout" \
+	"$(! grep -E ' (rollout|port-forward) ' "$FAKE_LOG" | grep -q -- '--request-timeout' && echo yes)"
 
 echo "deploy-workload tests: $pass passed, $failc failed"
 [[ $failc -eq 0 ]]
