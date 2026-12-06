@@ -82,12 +82,18 @@ mut P1 scripts/lib/guard.sh 's/kubectl --kubeconfig "\$LAB_KUBECONFIG_FILE" --co
 	"pin: --kubeconfig dropped from lab_kubectl (labctl, config reads)"
 mut P2 scripts/lib/guard.sh 's/kubectl --kubeconfig "\$LAB_KUBECONFIG_FILE" --context "\$LAB_KUBE_CONTEXT" "\$@"/kubectl --kubeconfig "\$LAB_KUBECONFIG_FILE" "\$@"/' "$ALL" \
 	"pin: --context dropped from lab_kubectl"
-mut P3 scripts/lib/guard.sh 's/lab_kubectl config get-contexts/kubectl config get-contexts/' "$G" \
+mut P3 scripts/lib/guard.sh 's/contexts="\$\(lab_kubectl config get-contexts/contexts="\$(kubectl config get-contexts/' "$G" \
 	"pin: get-contexts read bypasses lab_kubectl"
 mut P4 scripts/lib/guard.sh 's/cluster="\$\(lab_kubectl config view/cluster="\$(kubectl config view/' "$G" \
 	"pin: context config read bypasses lab_kubectl"
 mut P5 scripts/lib/guard.sh 's/server="\$\(lab_kubectl config view/server="\$(kubectl config view/' "$G" \
 	"pin: server config read bypasses lab_kubectl"
+mut R1 scripts/lib/guard.sh 's/if ! contexts="(\$\(lab_kubectl config get-contexts[^\n]*\))"; then/contexts="$1"; if false; then/' "$G" \
+	"config read: get-contexts exit code ignored"
+mut R2 scripts/lib/guard.sh 's/if ! cluster="(\$\(lab_kubectl config view[^\n]*\))"; then/cluster="$1"; if false; then/' "$G" \
+	"config read: context-cluster exit code ignored"
+mut R3 scripts/lib/guard.sh 's/if ! server="(\$\(lab_kubectl config view[^\n]*\))"; then/server="$1"; if false; then/' "$G" \
+	"config read: API server exit code ignored"
 # ---- cluster definition parser
 mut C1 scripts/lib/cluster-def.sh "s/^LAB_CLUSTER_DEF_LINE_RE=.*\$/LAB_CLUSTER_DEF_LINE_RE='^([A-Z][A-Z0-9_]*)=(.*)\\\$'/m" "$G" \
 	"parser: any value accepted (quotes, spaces, \$, backticks)"

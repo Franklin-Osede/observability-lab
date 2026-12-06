@@ -207,6 +207,28 @@ run "$FIX_OLD_ENV"
 expect "complete old configuration (multipass-lab, node01/node02): zero kubectl calls" "AC-001-9" \
 	"$([[ $rc -ne 0 && ! -s "$FAKE_LOG" && $out == *"stale configuration"* ]] && echo yes)"
 
+# AC-001-9 (b), (c), (d) from the make label-nodes entry point: zero calls.
+mkdir -p "$WORK/kdir"
+ln -s "$WORK/root/absent" "$WORK/root/link-broken"
+no_kc="$(grep -v '^LAB_KUBECONFIG=' <<<"$FIX_ENV")"
+for c in \
+	"(b) obs context with the old node list|LAB_EXPECTED_NODES=[controlplane node01 node02]|${FIX_ENV/LAB_EXPECTED_NODES=\"cp w1 w2\"/LAB_EXPECTED_NODES=\"controlplane node01 node02\"}" \
+	"(c) old context with the obs node list|LAB_KUBE_CONTEXT='multipass-lab'|${FIX_ENV/LAB_KUBE_CONTEXT=lab/LAB_KUBE_CONTEXT=multipass-lab}" \
+	"(d) LAB_KUBECONFIG unset|LAB_KUBECONFIG is not set|$no_kc" \
+	"(d) LAB_KUBECONFIG missing file|does not resolve to a readable regular file|$no_kc
+LAB_KUBECONFIG=$WORK/root/absent" \
+	"(d) LAB_KUBECONFIG is a directory|does not resolve to a readable regular file|$no_kc
+LAB_KUBECONFIG=$WORK/kdir" \
+	"(d) LAB_KUBECONFIG broken symlink|does not resolve to a readable regular file|$no_kc
+LAB_KUBECONFIG=$WORK/root/link-broken"; do
+	IFS='|' read -r cname cmsg cenv <<<"$c"
+	cenv="${c#*|*|}"
+	setup - -
+	run "$cenv"
+	expect "$cname: refused with zero kubectl calls" "AC-001-9" \
+		"$([[ $rc -ne 0 && ! -s "$FAKE_LOG" && $out == *"$cmsg"* ]] && echo yes)"
+done
+
 setup - -
 run "${FIX_ENV/LAB_WORKLOAD_NODE=w1/LAB_WORKLOAD_NODE=node01}"
 expect "workload role node01 with the rest of the obs configuration: zero kubectl calls" "role check" \

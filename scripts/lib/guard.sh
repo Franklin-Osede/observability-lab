@@ -129,14 +129,26 @@ lab_guard() {
 	lab_check_env_matches_definition || return 1
 	lab_resolve_kubeconfig || return 1
 
-	if ! lab_kubectl config get-contexts -o name 2>/dev/null | grep -qxF "$LAB_KUBE_CONTEXT"; then
+	# Each config read is checked on its own exit code: the guard is called as
+	# `lab_guard || ...`, where set -e does not apply, and a failed read may
+	# still print a plausible value.
+	local contexts cluster server host
+	if ! contexts="$(lab_kubectl config get-contexts -o name 2>/dev/null)"; then
+		lab_die "cannot read contexts from $LAB_KUBECONFIG_FILE"
+		return 1
+	fi
+	if ! grep -qxF "$LAB_KUBE_CONTEXT" <<<"$contexts"; then
 		lab_die "context '$LAB_KUBE_CONTEXT' not found in $LAB_KUBECONFIG_FILE"
 		return 1
 	fi
-
-	local cluster server host
-	cluster="$(lab_kubectl config view -o jsonpath="{.contexts[?(@.name==\"$LAB_KUBE_CONTEXT\")].context.cluster}")"
-	server="$(lab_kubectl config view -o jsonpath="{.clusters[?(@.name==\"$cluster\")].cluster.server}")"
+	if ! cluster="$(lab_kubectl config view -o jsonpath="{.contexts[?(@.name==\"$LAB_KUBE_CONTEXT\")].context.cluster}")"; then
+		lab_die "cannot read the cluster of context '$LAB_KUBE_CONTEXT' from $LAB_KUBECONFIG_FILE"
+		return 1
+	fi
+	if ! server="$(lab_kubectl config view -o jsonpath="{.clusters[?(@.name==\"$cluster\")].cluster.server}")"; then
+		lab_die "cannot read the API server of cluster '$cluster' from $LAB_KUBECONFIG_FILE"
+		return 1
+	fi
 	host="${server#*://}"
 	host="${host%%/*}"
 	if [[ "$host" == \[*\]* ]]; then host="${host#[}"; host="${host%%]*}"; else host="${host%%:*}"; fi

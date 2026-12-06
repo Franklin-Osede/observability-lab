@@ -20,9 +20,9 @@ cat >"$WORK/bin/kubectl" <<'FAKE'
 echo "kubectl $*" >>"$FAKE_LOG"
 args="$*"
 case "$args" in
-	*" config get-contexts -o name") printf '%s\n' $FAKE_CONTEXTS ;;
-	*".contexts[?"*) echo "lab-cluster" ;;
-	*".clusters[?"*) echo "$FAKE_SERVER" ;;
+	*" config get-contexts -o name") printf '%s\n' $FAKE_CONTEXTS; [[ -z "${FAKE_FAIL_CONTEXTS:-}" ]] ;;
+	*".contexts[?"*) echo "lab-cluster"; [[ -z "${FAKE_FAIL_CTX_VIEW:-}" ]] ;;
+	*".clusters[?"*) echo "$FAKE_SERVER"; [[ -z "${FAKE_FAIL_SRV_VIEW:-}" ]] ;;
 	*" get nodes "*) [[ -n "${FAKE_FAIL_NODES:-}" ]] && exit 1; printf "%b" "$FAKE_NODES" ;;
 	*) echo "fake kubectl: unexpected: $args" >&2; exit 1 ;;
 esac
@@ -103,6 +103,15 @@ run_case "refuses missing node"                     refuse "$GOOD" FAKE_NODES='c
 run_case "refuses when node list fails"             refuse "$GOOD" FAKE_FAIL_NODES=1
 MSG="is not a private/loopback address" run_case "LAB_ALLOWED_API_HOST from the environment is ignored" refuse "$GOOD" \
 	LAB_ALLOWED_API_HOST=lab.local FAKE_SERVER="https://lab.local:6443"
+
+# ---- a failed config read stops the guard before any API call, even when
+# it printed a plausible value (fakes print the good value, then exit 1)
+api_calls() { grep -c ' get nodes ' "$FAKE_LOG" || true; }
+for f in FAKE_FAIL_CONTEXTS:"cannot read contexts" FAKE_FAIL_CTX_VIEW:"cannot read the cluster of context" FAKE_FAIL_SRV_VIEW:"cannot read the API server"; do
+	n0=$(api_calls)
+	MSG="${f#*:}" run_case "config read fails (${f%%:*}), plausible output: refused" refuse "$GOOD" "${f%%:*}=1"
+	if [[ $(api_calls) -eq $n0 ]]; then ok "  ${f%%:*}: zero API calls"; else no "  ${f%%:*}: the guard reached get nodes"; fi
+done
 
 # ---- stale configuration (AC-001-9 a-c, roles): refused before any call
 OLD_FAKE=(FAKE_CONTEXTS="multipass-lab" FAKE_NODES='controlplane \nnode01 \nnode02 \n')
