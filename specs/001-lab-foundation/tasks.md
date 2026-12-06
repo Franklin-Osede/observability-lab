@@ -15,8 +15,10 @@ project owner before each run.
 | T7 | kube-prometheus-stack values + install target on the platform node (FR-005) — modifies cluster | — | Pending; runs on obs-lab (obs-w2) after T14 |
 | T8 | Amendment: dedicated cluster `obs-lab` as a new baseline (this change to spec, tasks, acceptance) | spec-001 | Applied 2026-12-06 with owner approval |
 | T9 | Guard and doctor hardening (FR-003, FR-013): `LAB_KUBECONFIG` in `lab.env.example`, guard and `labctl` pin it; creates a minimal `cluster/obs-cluster.env` with the target definition only (context `obs-lab`, the three VM and node names, their roles) and its parser (data only, never sourced); normal mode checks `lab.env` against it before any call (stale configuration refused); doctor failures instead of prints; extended `tests/guard_test.sh`, new `tests/doctor_test.sh` and `make test-doctor` in `make check` | spec-001 | Done (local, fakes): `make check` and 46 mutations killed, 2026-12-06 ([evidence](../../evidence/dev/2026-12-06-spec-001-t9-local-checks-2.txt)) |
-| T10 | Completes `cluster/obs-cluster.env` with VM sizes (FR-007) and every pin (FR-009), including the pinned package dependencies and the network-test image digest; the parser from T9 is extended to validate them, and `scripts/cluster/vms.sh` create / status / delete-own (FR-008, FR-012); stateful fake-multipass tests | — | Pending (after T9) |
-| T11 | `lab_guard_bootstrap <phase>` in `scripts/lib/guard.sh` (FR-010) and `scripts/cluster/bootstrap.sh`: host and phase pin closure, kernel policy, image digest check, `kubeadm init`, flannel, join, kubeconfig publication (FR-009 to FR-012); fake multipass and API doubles | — | Pending (after T10) |
+| T10a | Code and fake-tool tests, no network, no VMs. `cluster/obs-cluster.env` gains the VM sizes (FR-007); the T9 parser validates every key by type, with the pin list (FR-009) fixed in code and used to generate one test per pin (fixture values); host closure; `scripts/cluster/fetch-inputs.sh` (downloads into a git-ignored cache, verifies SHA-256, follows redirects only to allowlisted hosts, never edits pins); `lab_guard_bootstrap` with the checks common to every phase and the `create` and `delete` phases (FR-010); `scripts/cluster/vms.sh` create / status / delete-own (FR-008, FR-012); stateful fake-multipass and fake-curl tests; mutation tests | — | Pending (after T9) |
+| T10b | Write the real pins: approved downloads only; verify each file input against its upstream checksum and the Ubuntu `SHA256SUMS` GPG signature; resolve the image digests (pull reference and linux/arm64 manifest) and the exact package versions, including the pinned dependencies; record every value, its source and the redirect hops seen in `evidence/dev/` | — | Pending (after T10a); network access and installing GnuPG each need their own approval |
+| T10c | Host closure on the real `cluster/obs-cluster.env` against the cache, without network; evidence | — | Pending (after T10b) |
+| T11 | `lab_guard_bootstrap` phases `prepare`, `init` and `post-init` (FR-010; `create` and `delete` are T10a) and `scripts/cluster/bootstrap.sh`: phase and runtime pin closure, kernel policy, image digest check, `kubeadm init`, flannel, join, kubeconfig publication (FR-009 to FR-012); fake multipass and API doubles | — | Pending (after T10c) |
 | T12 | Make targets `cluster-up`, `cluster-status`, `cluster-down` (section "modifies the host / cluster"); tests in `make check`; README cluster section with the runnable instructions | — | Pending (after T11) |
 | T13 | Provision obs-lab through an evidence wrapper, then repeat `cluster-up` on the healthy cluster (zero changes) — creates VMs | — | Pending; two separate approvals (provision, repeat) |
 | T14 | Label obs-w1 `workload` and obs-w2 `platform` with `make label-nodes` — modifies cluster | — | Pending; own approval, after T13 |
@@ -125,7 +127,10 @@ load and deploy, SPEC-002 T9 calibration.
   to match.
 - **Dependencies added:** none in this amendment. T10 and T11 use bash,
   multipass, jq, curl, shasum and kubectl, all already used by the
-  existing scripts. Inputs
+  existing scripts. Exception: T10b needs GnuPG (`gpgv`) to verify the
+  signature of Ubuntu's `SHA256SUMS`; it is not installed on the host
+  (checked 2026-12-06), and installing it needs its own approval. T10c and
+  later launches check only the pinned SHA-256. Inputs
   downloaded at provisioning time (Ubuntu image, packages, containerd, runc,
   CNI plugins, flannel images) are listed with their pins in
   `cluster/obs-cluster.env` and justified there.

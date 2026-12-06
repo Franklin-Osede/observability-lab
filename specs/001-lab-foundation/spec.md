@@ -156,13 +156,13 @@ availability, no additional components.
     repository and can vary between installs (for example cri-tools and
     kubernetes-cni, if the packages depend on them) are pinned and held
     too, and installs use `--no-install-recommends`. The full list is fixed
-    when the pins are written (T10) from the packages' declared dependencies;
+    when the pins are written (T10b) from the packages' declared dependencies;
     other dependencies come from the pinned Ubuntu image's archive and are
     recorded per node, not pinned;
   - containerd 2.2.1 and runc, plus the CNI plugins the CNI manifest needs, at
     exact versions with SHA-256. containerd comes from the upstream release
     tarball for linux/arm64 (decision D2): the artefact and its SHA-256 are
-    verified when the pin is written (T10), before it enters
+    verified when the pin is written (T10b), before it enters
     `cluster/obs-cluster.env`; runc, the CNI plugins and the systemd unit
     are pinned alongside it;
   - the kernel shipped by the pinned image, kept: unattended-upgrades and
@@ -181,8 +181,12 @@ availability, no additional components.
   inside `obs-cp` with `/etc/kubernetes/admin.conf`, never with a host
   kubeconfig or context.
 
-  Checks common to every phase: the stale-configuration check of FR-003; the
-  cluster definition parses; the VM inventory is read successfully; every VM
+  Checks common to every phase: the target-identity part of FR-003's
+  stale-configuration check (`LAB_KUBE_CONTEXT`, `LAB_EXPECTED_NODES` and the
+  workload and platform roles equal `cluster/obs-cluster.env`). Bootstrap
+  phases neither require nor read `LAB_KUBECONFIG`: the file does not exist
+  until post-init publishes it, and no host kubeconfig is used before then.
+  The cluster definition parses; the VM inventory is read successfully; every VM
   the phase touches is one of the literal names, Running, owned (FR-008
   marker), and has a private IPv4 address read from `multipass info` at that
   moment.
@@ -193,9 +197,13 @@ availability, no additional components.
   | prepare | package install, kernel policy, sysctls on one VM | that VM's identity; the pins this phase uses are resolved (FR-009) |
   | init | `kubeadm init` on obs-cp | obs-cp has no `/etc/kubernetes/admin.conf` and no static pod manifests (if present, the state is partial and init is not run); the init configuration's advertise address and certificate SANs equal obs-cp's current IP; kubeadm image digests equal the pins |
   | post-init (CNI, join, publish) | apply the CNI manifest; join a worker; publish the kubeconfig | inside obs-cp: the `server` in admin.conf is `https://<obs-cp IP>:6443`; the CA in admin.conf equals `/etc/kubernetes/pki/ca.crt` (SHA-256 compared); `/readyz` answers with TLS verified against that CA; the cluster identity recorded at init (the UID of the `kube-system` namespace, kept in host state outside git, never printed) is unchanged; the registered node set is exactly the set expected for the phase (`obs-cp`, then `obs-cp obs-w1`, then all three). For a join: the worker has no `/etc/kubernetes/kubelet.conf`; the join token is created inside obs-cp, passed to the worker on stdin and never printed |
+  | delete | `multipass delete --purge <names>` of the named obs VMs | the names are literal obs names, given once each; every named VM is owned (FR-008 marker) and has a private IPv4; the exact typed confirmation listing the names was given; after the confirmation and immediately before the delete, the inventory is read again and every target is re-checked. Pins and cached file inputs are not required, so a partial installation can be removed |
 
   Once the three nodes are joined and the kubeconfig is published, normal
-  mode applies to everything, provisioning included.
+  mode applies to everything, provisioning included, with one exception:
+  `delete-own` always uses the `delete` barrier, also on a complete, healthy
+  cluster. Deleting VMs depends on proven VM ownership, not on a working
+  Kubernetes API, and must not depend on the kubeconfig.
 - **FR-011 Kubeconfig.** The admin kubeconfig is published to a dedicated file
   (default `~/.kube/obs-lab.yaml`) with context `obs-lab`:
   - written to a temporary file in the target directory with mode 0600, then
@@ -253,9 +261,9 @@ does not prove the size requested when the VMs were created.
   measurement.
 - **D2 containerd: upstream release tarball of containerd 2.2.1** for
   linux/arm64, after verifying the arm64 artefact and its SHA-256 before the
-  pin is written (T10). runc, the CNI plugins and the upstream systemd unit
+  pin is written (T10b). runc, the CNI plugins and the upstream systemd unit
   are pinned with it. If the arm64 artefact or its checksum cannot be
-  verified, T10 stops and the owner decides; the version or the origin is
+  verified, T10b stops and the owner decides; the version or the origin is
   not changed silently.
 - **D3 obs-cp and obs-w2: 4G each.** Budgets. T13 verifies the memory
   actually assigned to each VM, and T7 whether obs-w2's is enough for
