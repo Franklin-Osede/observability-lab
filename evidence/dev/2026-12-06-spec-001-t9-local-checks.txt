@@ -1,0 +1,280 @@
+# SPEC-001 T9 local verification (fake tools; no cluster, no VM)
+# date: 2026-12-06T13:44:54Z  revision: 7ea9237  working tree: clean
+# host: Darwin arm64  bash: 5.3.15(1)-release  shellcheck: 0.11.0  kubectl/multipass: faked in every test
+
+$ make check
+cd workload/incident-workload && go vet ./... && go vet -tags integration ./...
+cd workload/incident-workload && go test -race -count=1 ./...
+ok  	github.com/Franklin-Osede/observability-lab/workload/incident-workload	1.302s
+shellcheck: ok
+PASS  accepts the lab cluster
+PASS  accepts loopback API server
+PASS  accepts 10.x API server
+PASS  accepts explicitly allowed hostname
+PASS  refuses without lab.env
+PASS  refuses without LAB_KUBE_CONTEXT
+PASS  refuses without LAB_EXPECTED_NODES
+PASS  refuses unknown context
+PASS  refuses public API server
+PASS  refuses non-allowed hostname
+PASS  refuses 172.32 (outside RFC1918)
+PASS  refuses cloud providerID
+PASS  refuses extra node
+PASS  refuses missing node
+PASS  refuses when node list fails
+PASS  LAB_ALLOWED_API_HOST from the environment is ignored
+PASS  (a) complete old configuration with a working multipass-lab context
+PASS  (b) obs context with the old node list
+PASS  (c) old context with the obs node list
+PASS  obs nodes, one name missing
+PASS  obs nodes plus an old name
+PASS  workload role node01, rest obs
+PASS  platform role node02, rest obs
+PASS  workload and platform roles swapped
+PASS  workload role missing
+PASS  platform role missing
+PASS  workload role exported, missing in lab.env
+PASS  LAB_KUBECONFIG unset
+PASS  LAB_KUBECONFIG only exported, not in lab.env
+PASS  LAB_KUBECONFIG relative
+PASS  LAB_KUBECONFIG missing file
+PASS  LAB_KUBECONFIG is a directory
+PASS  LAB_KUBECONFIG broken symlink
+PASS  LAB_KUBECONFIG chain of 21 symlinks
+PASS  LAB_KUBECONFIG symlink loop
+PASS  LAB_KUBECONFIG valid symlink: accepted
+PASS  valid symlink: every call uses the resolved target, not the link
+PASS  exported KUBECONFIG pointing elsewhere: accepted
+PASS  exported KUBECONFIG: every call still pins --kubeconfig LAB_KUBECONFIG
+PASS  definition: comments and blank lines accepted
+PASS  definition: missing file
+PASS  definition: unknown key
+PASS  definition: duplicate key
+PASS  definition: missing key
+PASS  definition: quoted value
+PASS  definition: command substitution
+PASS  definition: backticks
+PASS  definition: space in value
+PASS  definition: uppercase value
+PASS  definition: indented line
+PASS  definition: other line
+PASS  definition: two roles same name
+PASS  definition: control plane same as workload
+PASS  definition: no value was evaluated (marker absent)
+PASS  the guard never calls multipass
+PASS  guard only issues read-only kubectl commands
+PASS  every call, config reads included, pins --kubeconfig LAB_KUBECONFIG and --context
+guard tests: 57 passed, 0 failed
+PASS  closed PATH: only fake kubectl and multipass are reachable
+PASS  all checks pass (exit 0)
+PASS    all good: no [FAIL], cgroup v2 reported
+PASS    all good: every kubectl call pins --kubeconfig and --context
+PASS    all good: cgroup is read on the workload node only
+PASS  all checks pass with --require-cluster (exit 0)
+PASS  no lab.env, default mode: skipped with a warning (exit 0)
+PASS    default mode: warning, no cluster call
+PASS  no lab.env, --require-cluster: failure (exit 1)
+PASS    --require-cluster: [FAIL], no cluster call
+PASS  unknown argument (exit 2)
+PASS  complete old configuration: guard refuses (exit 1)
+PASS    old configuration: zero kubectl and multipass calls
+PASS  workload role node01, rest obs: guard refuses (exit 1)
+PASS    node01 role: zero kubectl and multipass calls
+PASS  status query fails (exit 1)
+PASS    query failure is reported, no node reported Ready
+PASS  status query succeeds with an empty answer (exit 1)
+PASS    empty answer: every node reported missing
+PASS  a node is absent from the answer (exit 1)
+PASS    absent node named
+PASS  a node is NotReady (exit 1)
+PASS  a node has Ready=Unknown (exit 1)
+PASS  a node has no Ready condition (exit 1)
+PASS  a node is amd64 (exit 1)
+PASS    amd64 reported
+PASS  architecture missing (data incomplete) (exit 1)
+PASS  capacity: cpu 0 (exit 1)
+PASS  capacity: cpu not a number (exit 1)
+PASS  capacity: memory missing (exit 1)
+PASS  capacity: memory zero (exit 1)
+PASS  capacity: memory with a bad unit (exit 1)
+PASS  capacity: extra field (exit 1)
+PASS  cgroup v1 (tmpfs) (exit 1)
+PASS  multipass exec fails (exit 1)
+PASS  multipass exec returns nothing (exit 1)
+PASS  multipass not installed (exit 1)
+PASS    not installed: reported as a failure
+PASS  all good (read-only check) (exit 0)
+PASS  doctor only issues read-only kubectl commands
+doctor tests: 40 passed, 0 failed
+PASS  adds both labels on an unlabelled lab
+PASS  both dry runs happen before the first write
+PASS  writes never use --overwrite
+PASS  every write and dry run is conditional on the resourceVersion read
+PASS  second run is a no-op (idempotent)
+PASS  keeps a correct existing label, adds only the missing one
+PASS  wrong value on one node: stops before writing to either
+PASS  wrong value on the first node: stops, second untouched
+PASS  empty-valued label counts as existing: stops before writing
+PASS  empty-valued label on the first node: stops, second untouched
+PASS  cannot read a node: nothing changed
+PASS  second dry run fails: no write to either node
+PASS  second write fails: reports the partial change
+PASS  partial failure: undo covers only what this run added, via the guarded script
+PASS  pre-existing correct label is never offered for undo
+PASS  first write fails: second is not attempted
+PASS  concurrent same-value label: write rejected, not claimed as ours
+PASS  concurrent label on the first node: nothing claimed, nothing to undo
+PASS  guard refusal: no node is read or labelled
+PASS  same workload and platform node: refused
+PASS  missing platform node in lab.env: refused
+PASS  complete old configuration (multipass-lab, node01/node02): zero kubectl calls
+PASS  workload role node01 with the rest of the obs configuration: zero kubectl calls
+PASS  printed undo command restores the pre-run state
+PASS  undo is conditional on the resourceVersion it read
+PASS  undo runs the guard: refusal means no node call
+PASS  undo refuses a node that is not a role node
+PASS  undo validates all nodes before removing any
+PASS  undo with no label present: nothing removed
+PASS  every node call pins --context
+PASS  every kubectl call pins --kubeconfig and --context
+PASS  add mode never removes or annotates labels
+label-nodes tests: 32 passed, 0 failed
+PASS  tar_image_digests returns manifest and config digests
+PASS  tar_image_digests rejects a config blob that does not hash to its name
+PASS  pick_manifest selects linux/arm64 from a multi-platform index
+PASS  pick_manifest refuses an ambiguous index
+PASS  tar_check_single_ref accepts a docker-save archive naming only the ref
+PASS  happy path: imports and verifies M and C, cleans up
+PASS  each check names the identifier it compares
+PASS  second run: already present with same M and C, not re-imported
+PASS  containerd target is an index: resolves its linux/arm64 manifest
+PASS  extra tag (as docker save writes it): refused at check 1b, no transfer, ctr images import never called
+PASS  extra tag only in manifest.json RepoTags: refused at check 1b, no transfer, ctr images import never called
+PASS  single image named another ref: refused at check 1b, no transfer, ctr images import never called
+PASS  ref.name for a different tag: refused at check 1b, no transfer, ctr images import never called
+PASS  nested index entry: refused at check 1b, no transfer, ctr images import never called
+PASS  manifest.json points at another config: refused at check 1b, no transfer, ctr images import never called
+PASS  second image only in manifest.json: refused at check 1b, no transfer, ctr images import never called
+PASS  extra file in the archive (legacy repositories): refused at check 1b, no transfer, ctr images import never called
+PASS  second index.json appended to the archive: refused at check 1b, no transfer
+PASS  second manifest.json appended to the archive: refused at check 1b, no transfer
+PASS  duplicate manifest blob: refused at check 1b, no transfer
+PASS  meta manifest digest differs from the archive's only entry: refused at check 1b
+PASS  local tar sha256 mismatch: nothing changes on the node
+PASS  meta config digest differs from the tar: refused at check 1b, nothing changes on the node
+PASS  OCI archive without manifest.json, meta config differs: refused at check 1c
+PASS  tar corrupted in transfer: not imported, cleaned up
+PASS  imported image resolves to a different manifest: fails, reports the import
+PASS  imported manifest names a different config: fails on C
+PASS  import fails: non-zero, nothing imported, cleaned up
+PASS  cleanup fails: non-zero even though the import verified
+PASS  ref already present with a different image: refuses before copying
+PASS  rm reports success but the directory remains: non-zero
+PASS  unexpected mktemp output: refused before copying
+PASS  node not labelled workload: refused, nothing changed
+PASS  machine ID mismatch: refused without printing raw IDs
+PASS  guard refusal: no node or VM call at all
+PASS  workload role node01, rest obs: refused with zero kubectl and multipass calls
+PASS  complete old configuration: refused with zero kubectl and multipass calls
+PASS  every kubectl call pins --kubeconfig and --context
+PASS  every kubectl node call pins --context
+load-image tests: 39 passed, 0 failed
+PASS  fresh install: namespace created by this run, then dry run, apply, rollout, verify, smoke
+PASS  namespace exists before the workload dry run (phase order)
+PASS  rendered deployment carries the exact image ref
+PASS  verify output states node, QoS, Ready and which identifier matched
+PASS  smoke: /work succeeded, cpu_ms is labelled an observation
+PASS  smoke: /metrics checked after the /work request, with its trace_id
+PASS  port-forward is stopped at the end
+PASS  pre-existing namespace: not created, reported as pre-existing
+PASS  pod imageID in repo-digest form is compared with the manifest digest M
+PASS  namespace dry run fails: nothing applied
+PASS  workload dry run fails after namespace creation: reports the namespace as created by this run
+PASS  deployment apply fails: reports namespace and service as applied
+PASS  rollout fails: reports what was applied
+PASS  pod on the wrong node: fails
+PASS  QoS not Guaranteed: fails
+PASS  pod not Ready: fails
+PASS  more than one live pod: fails
+PASS  pod runs a different image (config digest): fails
+PASS  pod runs a different image (manifest digest): fails
+PASS  unrecognised imageID form: fails
+PASS  pod image ref differs: fails
+PASS  /work not 200: fails, port-forward stopped
+PASS  /work body with no work done: fails
+PASS  /metrics not OpenMetrics: fails
+PASS  /metrics without the /work histogram: fails
+PASS  /metrics does not count the request: fails
+PASS  /metrics exemplar is not the smoke request's: fails
+PASS  /metrics without # EOF: fails
+PASS  uses the port kubectl reports, not a fixed one, even with another server on 18090
+PASS  forwards to the verified pod, bound to 127.0.0.1, with a kubectl-chosen local port
+PASS  every curl call has a connect timeout and a total time limit
+PASS  every curl call bypasses proxies for the loopback address
+PASS  port-forward fails while another server answers correctly: fails, no request sent anywhere
+PASS  port-forward exits right after reporting its port: fails, no request answered
+PASS  port-forward reports port 0: refused, no request sent
+PASS  port-forward never reports a port: gives up, no request sent
+PASS  node not labelled workload: refused before any change
+PASS  guard refusal: no namespace, apply or pod call
+PASS  image ref outside localhost/incident-workload: refused
+PASS  template rendering to more than one image line: refused before any change
+PASS  every cluster call pins --context
+PASS  every kubectl call pins --kubeconfig and --context
+PASS  never deletes anything
+PASS  exported KUBECONFIG: install still succeeds
+PASS  exported KUBECONFIG: rollout status pins --kubeconfig and --context, keeps --timeout=180s
+PASS  exported KUBECONFIG: port-forward pins --kubeconfig and --context
+PASS  rollout status and port-forward carry no --request-timeout
+deploy-workload tests: 47 passed, 0 failed
+exit: 0
+
+$ make test-mutation-t9
+| ID | Mutation | Result | Failing tests |
+|---|---|---|---|
+| G1 | guard: context compared with the definition: disabled | KILLED | guard_test.sh |
+| G2 | guard: node list compared with the definition: disabled | KILLED | guard_test.sh |
+| G3 | guard: workload role compared with the definition: disabled | KILLED | guard_test.sh doctor_test.sh label_nodes_test.sh load_image_test.sh |
+| G4 | guard: platform role compared with the definition: disabled | KILLED | guard_test.sh |
+| G5 | guard: whole stale-configuration step skipped | KILLED | guard_test.sh doctor_test.sh label_nodes_test.sh load_image_test.sh |
+| G6 | guard: inherited LAB_* environment not discarded before sourcing lab.env | KILLED | guard_test.sh |
+| G7 | guard: cluster definition parse failure ignored | KILLED | guard_test.sh |
+| K1 | kubeconfig: unset check removed | KILLED | guard_test.sh |
+| K2 | kubeconfig: absolute-path check removed | KILLED | guard_test.sh |
+| K3 | kubeconfig: symlinks not followed | KILLED | guard_test.sh |
+| K4 | kubeconfig: regular-file check removed | KILLED | guard_test.sh |
+| K5 | kubeconfig: unresolved symlink (loop) accepted | KILLED | guard_test.sh |
+| K6 | kubeconfig: calls use the unresolved LAB_KUBECONFIG | KILLED | guard_test.sh |
+| K7 | kubeconfig: whole resolution step skipped | KILLED | guard_test.sh |
+| P1 | pin: --kubeconfig dropped from lab_kubectl (labctl, config reads) | KILLED | guard_test.sh doctor_test.sh label_nodes_test.sh load_image_test.sh deploy_workload_test.sh |
+| P2 | pin: --context dropped from lab_kubectl | KILLED | guard_test.sh doctor_test.sh label_nodes_test.sh load_image_test.sh deploy_workload_test.sh |
+| P3 | pin: get-contexts read bypasses lab_kubectl | KILLED | guard_test.sh |
+| P4 | pin: context config read bypasses lab_kubectl | KILLED | guard_test.sh |
+| P5 | pin: server config read bypasses lab_kubectl | KILLED | guard_test.sh |
+| C1 | parser: any value accepted (quotes, spaces, $, backticks) | KILLED | guard_test.sh |
+| C2 | parser: unknown keys accepted | KILLED | guard_test.sh |
+| C3 | parser: duplicate keys accepted | KILLED | guard_test.sh |
+| C4 | parser: missing keys accepted | KILLED | guard_test.sh |
+| C5 | parser: repeated role names accepted | KILLED | guard_test.sh |
+| C6 | parser: missing file not reported as such | KILLED | guard_test.sh |
+| C7 | parser: comment lines no longer skipped | KILLED | guard_test.sh |
+| D1 | doctor: missing lab.env with --require-cluster is only a warning | KILLED | doctor_test.sh |
+| D2 | doctor: --require-cluster ignored | KILLED | doctor_test.sh |
+| D3 | doctor: guard failure ignored | KILLED | doctor_test.sh |
+| D4 | doctor: failed status query not reported | KILLED | doctor_test.sh |
+| D5 | doctor: node absent from the answer accepted | KILLED | doctor_test.sh |
+| D6 | doctor: readiness not checked | KILLED | doctor_test.sh |
+| D7 | doctor: architecture not checked | KILLED | doctor_test.sh |
+| D8 | doctor: CPU capacity not validated | KILLED | doctor_test.sh |
+| D9 | doctor: memory capacity not validated | KILLED | doctor_test.sh |
+| D10 | doctor: extra fields in the status line accepted | KILLED | doctor_test.sh |
+| D11 | doctor: multipass missing is only a warning | KILLED | doctor_test.sh |
+| D12 | doctor: multipass exec failure is only a warning | KILLED | doctor_test.sh |
+| D13 | doctor: cgroup v2 not compared | KILLED | doctor_test.sh |
+| W1 | deploy: rollout status without --kubeconfig (pre-T9 form) | KILLED | deploy_workload_test.sh |
+| W2 | deploy: port-forward without --kubeconfig (pre-T9 form) | KILLED | deploy_workload_test.sh |
+| W3 | deploy: port-forward without --context | KILLED | deploy_workload_test.sh |
+| W4 | deploy: rollout status gets --request-timeout (watch would be cut at 10s) | KILLED | deploy_workload_test.sh |
+
+mutations: 43, killed: 43, survived or not applied: 0
+exit: 0
