@@ -1,0 +1,22 @@
+#cloud-config
+# obs-lab VM user data (SPEC-001 FR-008, FR-009). Rendered per VM by
+# scripts/lib/obsvm.sh; @OBS_MARKER@ becomes "obs-lab <vm-name> <token>".
+# The rendered file holds the installation token: it is written with mode
+# 0600 to a private temporary directory and deleted after the launch.
+package_update: false
+package_upgrade: false
+write_files:
+  - path: /etc/obs-lab/install-id
+    owner: root:root
+    permissions: '0600'
+    content: |
+      @OBS_MARKER@
+  - path: /etc/apt/apt.conf.d/99obs-lab-no-auto-upgrades
+    owner: root:root
+    permissions: '0644'
+    content: |
+      APT::Periodic::Update-Package-Lists "0";
+      APT::Periodic::Unattended-Upgrade "0";
+runcmd:
+  - [systemctl, disable, --now, unattended-upgrades.service, apt-daily.timer, apt-daily-upgrade.timer]
+  - [sh, -c, 'set -e; apt-mark hold "linux-image-$(uname -r)" "linux-modules-$(uname -r)"; for p in linux-image-generic linux-generic linux-headers-generic; do if dpkg -s "$p" >/dev/null 2>&1; then apt-mark hold "$p"; fi; done']

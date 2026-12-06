@@ -15,7 +15,7 @@ project owner before each run.
 | T7 | kube-prometheus-stack values + install target on the platform node (FR-005) — modifies cluster | — | Pending; runs on obs-lab (obs-w2) after T14 |
 | T8 | Amendment: dedicated cluster `obs-lab` as a new baseline (this change to spec, tasks, acceptance) | spec-001 | Applied 2026-12-06 with owner approval |
 | T9 | Guard and doctor hardening (FR-003, FR-013): `LAB_KUBECONFIG` in `lab.env.example`, guard and `labctl` pin it; creates a minimal `cluster/obs-cluster.env` with the target definition only (context `obs-lab`, the three VM and node names, their roles) and its parser (data only, never sourced); normal mode checks `lab.env` against it before any call (stale configuration refused); doctor failures instead of prints; extended `tests/guard_test.sh`, new `tests/doctor_test.sh` and `make test-doctor` in `make check` | spec-001 | Done (local, fakes): `make check` and 46 mutations killed, 2026-12-06 ([evidence](../../evidence/dev/2026-12-06-spec-001-t9-local-checks-2.txt)) |
-| T10a | Code and fake-tool tests, no network, no VMs. `cluster/obs-cluster.env` gains the VM sizes (FR-007); the T9 parser validates every key by type, with the pin list (FR-009) fixed in code and used to generate one test per pin (fixture values); host closure; `scripts/cluster/fetch-inputs.sh` (downloads into a git-ignored cache, verifies SHA-256, follows redirects only to allowlisted hosts, never edits pins); `lab_guard_bootstrap` with the checks common to every phase and the `create` and `delete` phases (FR-010); `scripts/cluster/vms.sh` create / status / delete-own (FR-008, FR-012); stateful fake-multipass and fake-curl tests; mutation tests | — | Pending (after T9) |
+| T10a | Code and fake-tool tests, no network, no VMs. `cluster/obs-cluster.env` gains the VM sizes (FR-007); the T9 parser validates every key by type, with the pin list (FR-009) fixed in code and used to generate one test per pin (fixture values); host closure; `scripts/cluster/fetch-inputs.sh` (downloads into a git-ignored cache, verifies SHA-256, follows redirects only to allowlisted hosts, never edits pins); `lab_guard_bootstrap` with the checks common to every phase and the `create` and `delete` phases (FR-010); `scripts/cluster/vms.sh` create / status / delete-own (FR-008, FR-012); stateful fake-multipass and fake-curl tests; mutation tests | spec-001 | Implemented (local, fakes only); evidence pending: `make check` and `make test-mutation-t10a` (72 mutations) are captured from the T10a commit. Not run against multipass or the network |
 | T10b | Write the real pins: approved downloads only; verify each file input against its upstream checksum and the Ubuntu `SHA256SUMS` GPG signature; resolve the image digests (pull reference and linux/arm64 manifest) and the exact package versions, including the pinned dependencies; record every value, its source and the redirect hops seen in `evidence/dev/` | — | Pending (after T10a); network access and installing GnuPG each need their own approval |
 | T10c | Host closure on the real `cluster/obs-cluster.env` against the cache, without network; evidence | — | Pending (after T10b) |
 | T11 | `lab_guard_bootstrap` phases `prepare`, `init` and `post-init` (FR-010; `create` and `delete` are T10a) and `scripts/cluster/bootstrap.sh`: phase and runtime pin closure, kernel policy, image digest check, `kubeadm init`, flannel, join, kubeconfig publication (FR-009 to FR-012); fake multipass and API doubles | — | Pending (after T10c) |
@@ -108,6 +108,43 @@ load and deploy, SPEC-002 T9 calibration.
     [evidence](../../evidence/dev/2026-12-06-spec-001-t9-local-checks.txt))
     preceded the review that added the config-read checks and the remaining
     AC-001-9 cases from `make label-nodes`.
+- **T10a (decisions and assumptions).**
+  - Host state lives outside git in `${XDG_STATE_HOME:-~/.local/state}/obs-lab`
+    (mode 0700): the install token (0600), `intents.log` and the lock.
+    The token is substituted into cloud-init in-process, never passed as a
+    command argument, and only its name-bound SHA-256 is compared.
+  - Assumptions not verified against the real multipass (no VM access in
+    T10a), to be confirmed before or during T13:
+    - the field names of `multipass info --format json`: `cpu_count`,
+      `memory.total`, `disks.*.total`, `ipv4`;
+    - multipass reports usable memory and disk between 85 % and 100 % of
+      the requested size.
+    The fake multipass returns that format, so the fake-tool results show
+    local behaviour only; compatibility with the real inventory and the size
+    tolerance stay pending.
+  - Health requires `cloud-init status` to exit 0 and print `status: done`.
+    An exit code other than 0 fails the check even when the text says done
+    (newer cloud-init exits 2 for "done with recoverable errors": refused).
+    The fake models cloud-init as assumed, not verified (pending T13):
+    `status --wait` exits 0 only when done; a plain `status` exits 0 while
+    running and 1 on error. Two separate tests cover the check: `status:
+    done` with a non-zero exit, and `status: running` with exit 0.
+  - Redirect hosts allowed by `fetch-inputs.sh` (GitHub release assets,
+    `prod-cdn.packages.k8s.io`) are expectations. T10b records the hops
+    actually seen; a different host stops the download, and allowing it
+    needs approval.
+  - The real `cluster/obs-cluster.env` now has the target definition and the
+    VM sizes. Its pins come in T10b; until then `make cluster-check-inputs`
+    refuses with "missing key".
+  - The barrier repeats the checks `vms.sh` runs first (target identity,
+    host closure, names). Tests call the barrier on its own, so each copy is
+    covered by the mutation tests.
+  - The inventory is invalid when any row has an empty name or state. A VM
+    is absent only when the inventory has no row for its name; a row with an
+    empty state is never read as absent.
+  - `fetch-inputs.sh` calls `curl -q` (first argument: no user `.curlrc`)
+    with `--globoff`, so each request uses exactly the URL the script
+    validated.
 - **Why a new baseline, not a replica.** The old cluster was installed by
   hand and its inputs were not recorded (spec.md). Replicating unknown inputs
   is not possible; pinning known ones is. Divergences from the recorded old

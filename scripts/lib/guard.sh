@@ -26,6 +26,10 @@ LAB_KUBECONFIG_FILE=""
 
 # shellcheck source=scripts/lib/cluster-def.sh
 source "$(dirname "${BASH_SOURCE[0]}")/cluster-def.sh"
+# shellcheck source=scripts/lib/pins.sh
+source "$(dirname "${BASH_SOURCE[0]}")/pins.sh"
+# shellcheck source=scripts/lib/obsvm.sh
+source "$(dirname "${BASH_SOURCE[0]}")/obsvm.sh"
 
 lab_die() {
 	echo "lab-guard: REFUSED: $*" >&2
@@ -123,10 +127,17 @@ labctl_stream() {
 	lab_kubectl "$@"
 }
 
+# lab_check_target_identity: lab.env loads and matches the definition
+# (context, nodes, roles). Local only. Used by normal and bootstrap mode; it
+# does not read LAB_KUBECONFIG, which does not exist before T11 publishes it.
+lab_check_target_identity() {
+	lab_load_env || return 1
+	lab_check_env_matches_definition
+}
+
 lab_guard() {
 	LAB_KUBECONFIG_FILE=""
-	lab_load_env || return 1
-	lab_check_env_matches_definition || return 1
+	lab_check_target_identity || return 1
 	lab_resolve_kubeconfig || return 1
 
 	# Each config read is checked on its own exit code: the guard is called as
@@ -180,4 +191,79 @@ lab_guard() {
 	fi
 
 	echo "lab-guard: OK (context=$LAB_KUBE_CONTEXT api=$host nodes=[$actual])" >&2
+}
+
+# ---------------------------------------------------------------- bootstrap
+# lab_guard_bootstrap PHASE [ARGS] (SPEC-001 FR-010). Used by provisioning
+# before the three nodes exist and, for delete, always. Never contacts a
+# Kubernetes API and never reads LAB_KUBECONFIG. Phases in T10a:
+#   create [VM]   target identity; host closure; inventory; each obs VM is
+#                 absent or owned and healthy. Sets OBS_TO_LAUNCH (absent VMs).
+#                 With VM: that VM must still be absent (re-check before launch).
+#   delete VM...  target identity; names are literal obs names, once each;
+#                 install token present; inventory; each named VM is owned and
+#                 has a private IPv4. Pins and cached files are not required.
+# Callers hold the lock (obs_lock_acquire) around the barrier and the mutation.
+
+lab_bootstrap_die() {
+	echo "lab-guard-bootstrap: REFUSED: $*" >&2
+	return 1
+}
+
+# lab_check_obs_names VM...: non-empty, literal obs names, each once. Local.
+lab_check_obs_names() {
+	local n seen=" " names
+	(($# > 0)) || { lab_bootstrap_die "no VM named"; return 1; }
+	names=" $(obs_names) "
+	for n in "$@"; do
+		[[ "$names" == *" $n "* ]] || { lab_bootstrap_die "'$n' is not one of:$names"; return 1; }
+		[[ "$seen" != *" $n "* ]] || { lab_bootstrap_die "'$n' is named twice"; return 1; }
+		seen+="$n "
+	done
+}
+
+lab_guard_bootstrap() {
+	local phase="${1:-}" vm
+	shift || true
+	case "$phase" in
+		create)
+			lab_check_target_identity || return 1
+			lab_check_host_closure || return 1
+			obs_token_load || { lab_bootstrap_die "no valid install token in $(obs_state_display)"; return 1; }
+			obs_inventory || return 1
+			OBS_TO_LAUNCH=()
+			for vm in $(obs_names); do
+				obs_classify "$vm"
+				case "$OBS_CLASS" in
+					absent) OBS_TO_LAUNCH+=("$vm") ;;
+					owned)
+						obs_health "$vm" || { lab_bootstrap_die "$vm is owned, not healthy: $OBS_DETAIL"; return 1; } ;;
+					*) lab_bootstrap_die "$(obs_explain "$vm")"; return 1 ;;
+				esac
+			done
+			if (($# > 0)); then
+				[[ " ${OBS_TO_LAUNCH[*]} " == *" $1 "* ]] ||
+					{ lab_bootstrap_die "$1 is no longer absent: target changed, not launched"; return 1; }
+			fi
+			;;
+		delete)
+			lab_check_target_identity || return 1
+			lab_check_obs_names "$@" || return 1
+			obs_token_load || { lab_bootstrap_die "no valid install token in $(obs_state_display): ownership cannot be proven"; return 1; }
+			obs_inventory || return 1
+			local info
+			for vm in "$@"; do
+				obs_classify "$vm"
+				if [[ "$OBS_CLASS" != owned ]]; then
+					[[ "$OBS_CLASS" == absent ]] && { lab_bootstrap_die "$vm does not exist"; return 1; }
+					lab_bootstrap_die "$(obs_explain "$vm")"
+					return 1
+				fi
+				info="$(obs_vm_info "$vm")" || { lab_bootstrap_die "$vm: multipass info failed"; return 1; }
+				obs_check_ip "$vm" "$info" || { lab_bootstrap_die "$vm: IPv4 '${OBS_IP:-none}' is not private"; return 1; }
+			done
+			;;
+		*) lab_bootstrap_die "unknown phase '$phase' (T10a: create, delete)"; return 1 ;;
+	esac
+	echo "lab-guard-bootstrap: OK ($phase)" >&2
 }

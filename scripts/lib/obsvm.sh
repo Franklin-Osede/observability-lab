@@ -1,0 +1,217 @@
+#!/usr/bin/env bash
+# obs-lab VM helpers (SPEC-001 FR-008, FR-010, FR-012). Sourced by
+# scripts/lib/guard.sh. Only the three literal names of cluster/obs-cluster.env
+# are ever passed to multipass; other VMs are only rows of the inventory.
+#
+# Host state, outside git: $OBS_LAB_STATE_DIR (default
+# ${XDG_STATE_HOME:-$HOME/.local/state}/obs-lab), mode 0700:
+#   install-token  one random token per installation (0600), never printed
+#   intents.log    "UTC-time run-id action vm" per launch attempt or deletion
+#   lock/          FR-012 lock (mkdir); holds run-id; never removed by others
+
+OBS_LAB_STATE_DIR="${OBS_LAB_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/obs-lab}"
+OBS_MARKER_FILE=/etc/obs-lab/install-id
+# Code location, not LAB_ROOT (LAB_ROOT locates data: lab.env, cluster/, cache).
+OBS_CLOUD_INIT_TEMPLATE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../cluster" && pwd)/cloud-init.tmpl"
+OBS_TOKEN=""
+OBS_INVENTORY=""
+OBS_RUN_ID="${OBS_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+OBS_LOCK_HELD=no
+
+obs_err() { echo "vms: $*" >&2; }
+
+# Display form of the state directory (home shortened), for messages.
+obs_state_display() { echo "${OBS_LAB_STATE_DIR/#$HOME/~}"; }
+
+obs_names() { echo "$OBS_CONTROL_PLANE $OBS_WORKLOAD_NODE $OBS_PLATFORM_NODE"; }
+
+# obs_size_prefix VM: CP, W1 or W2 (keys OBS_<prefix>_CPUS, ...).
+obs_size_prefix() {
+	case "$1" in
+		"$OBS_CONTROL_PLANE") echo CP ;;
+		"$OBS_WORKLOAD_NODE") echo W1 ;;
+		"$OBS_PLATFORM_NODE") echo W2 ;;
+		*) return 1 ;;
+	esac
+}
+
+# ---- state directory, lock, intents
+obs_state_init() {
+	(umask 077 && mkdir -p "$OBS_LAB_STATE_DIR") || { obs_err "cannot create state directory $(obs_state_display)"; return 1; }
+	chmod 700 "$OBS_LAB_STATE_DIR"
+}
+
+obs_lock_acquire() {
+	local lock="$OBS_LAB_STATE_DIR/lock"
+	if ! mkdir "$lock" 2>/dev/null; then
+		obs_err "REFUSED: another run holds the lock $(obs_state_display)/lock (run $(cat "$lock/run-id" 2>/dev/null || echo unknown)); it is never removed automatically"
+		return 1
+	fi
+	echo "$OBS_RUN_ID" >"$lock/run-id"
+	OBS_LOCK_HELD=yes
+}
+
+obs_lock_release() {
+	local lock="$OBS_LAB_STATE_DIR/lock"
+	[[ "$OBS_LOCK_HELD" == yes && "$(cat "$lock/run-id" 2>/dev/null)" == "$OBS_RUN_ID" ]] || return 0
+	rm -f "$lock/run-id" && rmdir "$lock" && OBS_LOCK_HELD=no
+}
+
+obs_intent() { # ACTION VM
+	printf '%s %s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$OBS_RUN_ID" "$1" "$2" >>"$OBS_LAB_STATE_DIR/intents.log"
+}
+
+obs_has_intent() { [[ -f "$OBS_LAB_STATE_DIR/intents.log" ]] && awk -v n="$1" '$3 == "launch" && $4 == n {f=1} END {exit !f}' "$OBS_LAB_STATE_DIR/intents.log"; }
+
+# ---- installation token
+obs_token_load() {
+	local f="$OBS_LAB_STATE_DIR/install-token" t
+	OBS_TOKEN=""
+	[[ -f "$f" && ! -L "$f" ]] || return 1
+	[[ -n "$(find "$f" -maxdepth 0 -perm 600 2>/dev/null)" ]] || { obs_err "install token has wrong permissions (expected 0600)"; return 1; }
+	t="$(<"$f")"
+	[[ "$t" =~ ^[0-9a-f]{64}$ ]] || { obs_err "install token is malformed"; return 1; }
+	OBS_TOKEN="$t"
+}
+
+obs_token_ensure() {
+	local f="$OBS_LAB_STATE_DIR/install-token" tmp
+	if [[ ! -e "$f" ]]; then
+		tmp="$f.tmp.$$"
+		if ! (umask 077 && od -An -tx1 -N32 /dev/urandom | tr -d ' \n' >"$tmp") || ! mv "$tmp" "$f"; then
+			rm -f "$tmp"
+			obs_err "cannot create the install token"
+			return 1
+		fi
+	fi
+	obs_token_load
+}
+
+# obs_expected_digest VM: SHA-256 of the name-bound marker line.
+obs_expected_digest() { printf 'obs-lab %s %s\n' "$1" "$OBS_TOKEN" | shasum -a 256 | awk '{print $1}'; }
+
+# obs_render_cloud_init VM FILE: writes the cloud-init user data for VM
+# (mode 0600). The token is substituted in-process, never passed as an argument.
+obs_render_cloud_init() {
+	local tmpl
+	tmpl="$(<"$OBS_CLOUD_INIT_TEMPLATE")" || return 1
+	[[ "$tmpl" == *@OBS_MARKER@* ]] || return 1
+	(umask 077 && printf '%s\n' "${tmpl//@OBS_MARKER@/obs-lab $1 $OBS_TOKEN}" >"$2")
+}
+
+# ---- inventory
+obs_inventory() {
+	local out
+	OBS_INVENTORY=""
+	if ! out="$(multipass list --format json 2>/dev/null)"; then
+		obs_err "cannot read the multipass inventory (multipass list failed): treated as a failure, not as absent"
+		return 1
+	fi
+	if ! jq -e '(.list | type) == "array"
+		and all(.list[]; type == "object" and (.name | type) == "string" and (.state | type) == "string")
+		and all(.list[]; (.name | length) > 0 and (.state | length) > 0)
+		and ((.list | map(.name) | length) == (.list | map(.name) | unique | length))' <<<"$out" >/dev/null 2>&1; then
+		obs_err "the multipass inventory is not a valid list (null, wrong type, missing or empty field, or duplicate name)"
+		return 1
+	fi
+	OBS_INVENTORY="$out"
+}
+
+# obs_inv_has VM: 0 when the inventory has a row for VM. Absence is decided
+# only here, never from an empty state.
+obs_inv_has() { jq -e --arg n "$1" 'any(.list[]; .name == $n)' <<<"$OBS_INVENTORY" >/dev/null 2>&1; }
+obs_inv_state() { jq -r --arg n "$1" '.list[] | select(.name == $n) | .state' <<<"$OBS_INVENTORY"; }
+
+# Non-obs rows of the inventory, "name state" sorted (for the unchanged check).
+obs_inv_others() {
+	jq -r --arg a "$OBS_CONTROL_PLANE" --arg b "$OBS_WORKLOAD_NODE" --arg c "$OBS_PLATFORM_NODE" \
+		'.list[] | select(.name != $a and .name != $b and .name != $c) | "\(.name) \(.state)"' <<<"$OBS_INVENTORY" | sort
+}
+
+# ---- classification: sets OBS_CLASS and OBS_DETAIL
+#   absent | stopped | unmarked | foreign | unverifiable | owned
+obs_classify() {
+	local vm="$1" state out rc=0 digest
+	OBS_DETAIL=""
+	if ! obs_inv_has "$vm"; then OBS_CLASS=absent; return 0; fi
+	state="$(obs_inv_state "$vm")"
+	if [[ -z "$state" ]]; then
+		OBS_CLASS=unverifiable OBS_DETAIL="inventory row without a state"
+		return 0
+	fi
+	if [[ "$state" != Running ]]; then
+		OBS_CLASS=stopped OBS_DETAIL="state $state: ownership not verified"
+		return 0
+	fi
+	if [[ -z "$OBS_TOKEN" ]]; then
+		OBS_CLASS=unverifiable OBS_DETAIL="no install token on this host"
+		return 0
+	fi
+	# shellcheck disable=SC2016 # expands inside the VM
+	out="$(multipass exec "$vm" -- sudo sh -c 'test -e "$1" || exit 3; sha256sum "$1"' _ "$OBS_MARKER_FILE" 2>/dev/null)" || rc=$?
+	if ((rc == 3)); then OBS_CLASS=unmarked OBS_DETAIL="marker file absent"; return 0; fi
+	if ((rc != 0)); then OBS_CLASS=unverifiable OBS_DETAIL="marker read failed (exit $rc)"; return 0; fi
+	if [[ ! "$out" =~ ^([0-9a-f]{64})[[:space:]] ]]; then
+		OBS_CLASS=unverifiable OBS_DETAIL="marker read returned unexpected output"
+		return 0
+	fi
+	digest="${BASH_REMATCH[1]}"
+	if [[ "$digest" == "$(obs_expected_digest "$vm")" ]]; then
+		OBS_CLASS=owned
+	else
+		OBS_CLASS=foreign OBS_DETAIL="marker belongs to another installation or another VM"
+	fi
+}
+
+# obs_explain VM: one message for a non-usable classification.
+obs_explain() {
+	local vm="$1"
+	case "$OBS_CLASS" in
+		stopped) echo "$vm is not running ($OBS_DETAIL). The intent log only shows whether an earlier run tried this name; identify the instance and decide separately." ;;
+		unmarked)
+			local intent="no intent entry exists for it"
+			obs_has_intent "$vm" && intent="an intent entry exists for it (a launch by this tool was attempted)"
+			echo "$vm has no installation marker; $intent. It is not adopted or deleted. Manual resolution: inspect the VM, then under a separate approval either delete it by name (multipass delete --purge $vm) or add the marker. This tool takes neither action." ;;
+		foreign) echo "$vm is foreign: $OBS_DETAIL" ;;
+		unverifiable) echo "$vm ownership cannot be verified: $OBS_DETAIL" ;;
+		*) echo "$vm: $OBS_CLASS $OBS_DETAIL" ;;
+	esac
+}
+
+# ---- health of an owned VM: sets OBS_DETAIL on failure
+# obs_vm_ip VM: private IPv4 from multipass info (sets OBS_IP).
+obs_vm_info() { multipass info "$1" --format json 2>/dev/null; }
+
+obs_check_ip() { # VM INFO-JSON
+	OBS_IP="$(jq -r --arg n "$1" '.info[$n].ipv4[0] // ""' <<<"$2" 2>/dev/null)"
+	[[ -n "$OBS_IP" ]] && lab_is_private_host "$OBS_IP" && [[ "$OBS_IP" =~ ^[0-9.]+$ ]]
+}
+
+# obs_health VM [wait]: Running, cloud-init done, sizes as pinned, private IPv4.
+# Memory and disk: multipass reports usable sizes, accepted between 85 % and
+# 100 % of the requested size; CPUs must be equal.
+obs_health() {
+	local vm="$1" mode="${2:-}" ci rc=0 info p want_cpu want_mem want_disk cpu mem disk
+	# The exit code is checked explicitly: callers use obs_health in a condition,
+	# where set -e does not apply.
+	if [[ "$mode" == wait ]]; then
+		ci="$(multipass exec "$vm" -- timeout 900 cloud-init status --wait 2>/dev/null)" || rc=$?
+	else
+		ci="$(multipass exec "$vm" -- cloud-init status 2>/dev/null)" || rc=$?
+	fi
+	if ((rc != 0)); then OBS_DETAIL="cloud-init not done (exit $rc: ${ci:-no answer})"; return 1; fi
+	grep -qx 'status: done' <<<"$ci" || { OBS_DETAIL="cloud-init not done (${ci:-no answer})"; return 1; }
+	info="$(obs_vm_info "$vm")" || { OBS_DETAIL="multipass info failed"; return 1; }
+	p="$(obs_size_prefix "$vm")" || { OBS_DETAIL="not an obs VM"; return 1; }
+	want_cpu="OBS_${p}_CPUS" want_mem="OBS_${p}_MEMORY" want_disk="OBS_${p}_DISK"
+	read -r cpu mem disk < <(jq -r --arg n "$vm" '.info[$n] | "\(.cpu_count // "") \(.memory.total // "") \(([.disks[]?.total] | first) // "")"' <<<"$info" 2>/dev/null)
+	if [[ "$cpu" != "${!want_cpu}" ]]; then OBS_DETAIL="cpus $cpu, expected ${!want_cpu}"; return 1; fi
+	if ! obs_size_ok "$mem" "${!want_mem}"; then OBS_DETAIL="memory $mem bytes, expected about ${!want_mem}"; return 1; fi
+	if ! obs_size_ok "$disk" "${!want_disk}"; then OBS_DETAIL="disk $disk bytes, expected about ${!want_disk}"; return 1; fi
+	obs_check_ip "$vm" "$info" || { OBS_DETAIL="IPv4 '${OBS_IP:-none}' is not private"; return 1; }
+}
+
+obs_size_ok() { # BYTES NG
+	[[ "$1" =~ ^[0-9]+$ && "$2" =~ ^([0-9]+)G$ ]] || return 1
+	awk -v b="$1" -v g="${BASH_REMATCH[1]}" 'BEGIN { w = g * 1073741824; exit !(b >= 0.85 * w && b <= w) }'
+}

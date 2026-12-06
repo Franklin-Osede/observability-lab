@@ -26,7 +26,7 @@ Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 
 | Spec | Scope | Status |
 |---|---|---|
-| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs. Guard and doctor hardened for it (T9, tested locally with fake tools); provisioning specified, not implemented, not provisioned. Monitoring pending, on `obs-w2` |
+| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs. Guard and doctor hardened for it (T9). VM lifecycle, typed pin list and host closure implemented and tested locally with fake tools (T10a); real pins (T10b), bootstrap (T11) and provisioning not done yet. Monitoring pending, on `obs-w2` |
 | [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done and review fixes applied; Linux timing check passes in a VM; on-node timing check fails on node01 of the old cluster (2 of 3 acceptance runs pass; 9 of 10 in a later characterisation; cause unconfirmed), to be re-run on `obs-w1`; image and deploy scripts prepared and tested locally with fake tools, not yet run on the lab; on-node calibration pending |
 | 003 CPU throttling | EP01 scenario | Not started (needs approval) |
 | 004 Experimental evidence | Repetitions, mitigation comparison | Planned (V2) |
@@ -60,7 +60,7 @@ Requirements: Go 1.26+, make, jq, curl; `shellcheck` optional.
 
 ```bash
 make help              # list targets
-make check             # gofmt, vet, unit tests (race), shellcheck, guard, doctor, labelling, image-load and deploy tests
+make check             # gofmt, vet, unit tests (race), shellcheck, guard, doctor, pins, input download, VM lifecycle, labelling, image-load and deploy tests
 make test-integration  # N ms requested == N ms of CPU (Linux; also runs on macOS but can fail there, see SPEC-002 acceptance)
 make bench
 make run               # service on :8080
@@ -91,6 +91,22 @@ node01 node02`) makes `make guard`, `make doctor`, `make label-nodes`,
 multipass call. `obs-lab` is not provisioned yet, so these commands refuse
 until it exists and `lab.env` is recreated from `lab.env.example`. The
 results recorded on the old cluster stay in `evidence/lab/`.
+
+## obs-lab inputs and VMs (SPEC-001 T10a, not run yet)
+
+```bash
+make cluster-check-inputs   # every pin present and typed, cached files match (no network)
+make vms-status             # read-only: ownership, health and IPv4 of obs-cp, obs-w1, obs-w2
+make cluster-inputs         # network: download the pinned inputs into bin/cache (needs approval)
+```
+
+The scripts behind these targets are tested only with fake `multipass` and
+`curl`; none has been run against real VMs or the network yet. The pins are
+not written yet (T10b), so `make cluster-check-inputs` refuses until then.
+`scripts/cluster/vms.sh` creates, checks and deletes only `obs-cp`, `obs-w1`
+and `obs-w2`. It proves each VM belongs to this installation through a
+name-bound marker before touching it, and it deletes only with a typed
+confirmation and `multipass delete --purge <names>`.
 
 ## Lab setup (modifies the cluster, guarded)
 

@@ -15,7 +15,7 @@ help: ## Show this help
 	@awk 'BEGIN{FS=":.*##"} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-zA-Z0-9_-]+:.*##/{printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 .PHONY: check
-check: fmt-check vet test lint test-guard test-doctor test-label-nodes test-load-image test-deploy-workload ## Run every local check (no cluster needed)
+check: fmt-check vet test lint test-guard test-doctor test-pins test-fetch-inputs test-vms test-label-nodes test-load-image test-deploy-workload ## Run every local check (no cluster needed)
 
 ##@ Lab foundation (SPEC-001) — read-only, never modifies the cluster
 .PHONY: doctor
@@ -50,6 +50,35 @@ test-label-nodes: ## Tests for the node-labelling script (fake kubectl)
 lint: ## shellcheck all scripts (skipped with a warning if not installed)
 	@if command -v shellcheck >/dev/null; then shellcheck -x $(SHELL_SCRIPTS) && echo "shellcheck: ok"; \
 	else echo "shellcheck not installed: skipping (brew install shellcheck)"; fi
+
+##@ obs-lab inputs and VMs (SPEC-001 T10a)
+.PHONY: cluster-check-inputs
+cluster-check-inputs: ## Host closure: every pin present and typed, cached files match (no network)
+	@bash -c 'source scripts/lib/guard.sh && lab_check_host_closure'
+
+.PHONY: cluster-inputs
+cluster-inputs: ## NETWORK: download the pinned file inputs into bin/cache and verify them (needs approval)
+	@scripts/cluster/fetch-inputs.sh
+
+.PHONY: vms-status
+vms-status: ## Read-only: ownership, health and IPv4 of obs-cp, obs-w1, obs-w2
+	@scripts/cluster/vms.sh status
+
+.PHONY: test-pins
+test-pins: ## Tests for the typed parser and host closure (one generated test per pin)
+	@tests/pins_test.sh
+
+.PHONY: test-fetch-inputs
+test-fetch-inputs: ## Tests for fetch-inputs (fake curl, redirect policy)
+	@tests/fetch_inputs_test.sh
+
+.PHONY: test-vms
+test-vms: ## Tests for vms.sh and the create/delete barrier (stateful fake multipass)
+	@tests/vms_test.sh
+
+.PHONY: test-mutation-t10a
+test-mutation-t10a: ## Mutation tests for SPEC-001 T10a on a temp copy (slow; not in check)
+	@tests/mutation/spec001_t10a.sh
 
 ##@ Lab setup (SPEC-001) — modifies the cluster, guarded
 .PHONY: label-nodes

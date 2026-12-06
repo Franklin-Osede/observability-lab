@@ -179,7 +179,7 @@ MSG="is not KEY=value" run_case "definition: command substitution" refuse0 "$GOO
 OBS_CONTEXT=\$(touch $MARK)")"
 MSG="is not KEY=value" run_case "definition: backticks"           refuse0 "$GOOD" LAB_ROOT="$(mkdef bt "${DEF_OK/OBS_CONTEXT=lab/OBS_CONTEXT=\`touch $MARK\`}")"
 MSG="is not KEY=value" run_case "definition: space in value"      refuse0 "$GOOD" LAB_ROOT="$(mkdef space "${DEF_OK/OBS_CONTEXT=lab/OBS_CONTEXT=lab x}")"
-MSG="is not KEY=value" run_case "definition: uppercase value"     refuse0 "$GOOD" LAB_ROOT="$(mkdef upper "${DEF_OK/OBS_CONTEXT=lab/OBS_CONTEXT=Lab}")"
+MSG="OBS_CONTEXT: not a valid name" run_case "definition: uppercase value"     refuse0 "$GOOD" LAB_ROOT="$(mkdef upper "${DEF_OK/OBS_CONTEXT=lab/OBS_CONTEXT=Lab}")"
 MSG="is not KEY=value" run_case "definition: indented line"       refuse0 "$GOOD" LAB_ROOT="$(mkdef indent "${DEF_OK/OBS_CONTEXT=lab/ OBS_CONTEXT=lab}")"
 MSG="is not KEY=value" run_case "definition: other line"          refuse0 "$GOOD" LAB_ROOT="$(mkdef other "$DEF_OK
 export OBS_CONTEXT")"
