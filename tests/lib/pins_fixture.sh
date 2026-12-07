@@ -25,14 +25,13 @@ pins_fixture() {
 		printf '%s\n' OBS_CONTEXT=lab OBS_CONTROL_PLANE=cp OBS_WORKLOAD_NODE=w1 OBS_PLATFORM_NODE=w2
 		printf '%s\n' OBS_CP_CPUS=2 OBS_CP_MEMORY=4G OBS_CP_DISK=20G OBS_W1_CPUS=2 OBS_W1_MEMORY=3G OBS_W1_DISK=15G \
 			OBS_W2_CPUS=2 OBS_W2_MEMORY=4G OBS_W2_DISK=20G OBS_POD_CIDR=10.244.0.0/16
-		for p in OBS_IMAGE OBS_K8S_APT_KEY OBS_CONTAINERD OBS_CONTAINERD_UNIT OBS_RUNC OBS_CNI_PLUGINS; do
+		for p in OBS_IMAGE OBS_K8S_APT_KEY OBS_CONTAINERD OBS_CONTAINERD_UNIT OBS_RUNC; do
 			case "$p" in
 				OBS_IMAGE) url=https://cloud-images.ubuntu.com/releases/noble/release-20261201/ubuntu-24.04-server-cloudimg-arm64.img ;;
 				OBS_K8S_APT_KEY) url=https://pkgs.k8s.io/core:/stable:/v1.37/deb/Release.key ;;
 				OBS_CONTAINERD) url=https://github.com/containerd/containerd/releases/download/v2.2.1/containerd-2.2.1-linux-arm64.tar.gz ;;
 				OBS_CONTAINERD_UNIT) url=https://raw.githubusercontent.com/containerd/containerd/v2.2.1/containerd.service ;;
 				OBS_RUNC) url=https://github.com/opencontainers/runc/releases/download/v1.3.0/runc.arm64 ;;
-				OBS_CNI_PLUGINS) url=https://github.com/containernetworking/plugins/releases/download/v1.7.1/cni-plugins-linux-arm64-v1.7.1.tgz ;;
 			esac
 			content="fixture content of $p"
 			printf -v "PIN_CONTENT_$p" '%s' "$content"
@@ -53,7 +52,6 @@ pins_fixture() {
 		echo OBS_PKG_KUBERNETES_CNI=1.7.1-1.1
 		echo OBS_CONTAINERD_VERSION=2.2.1
 		echo OBS_RUNC_VERSION=1.3.0
-		echo OBS_CNI_PLUGINS_VERSION=1.7.1
 		echo OBS_FLANNEL_MANIFEST=cluster/flannel/kube-flannel.yml
 		echo "OBS_FLANNEL_MANIFEST_SHA256=$(shasum -a 256 "$root/cluster/flannel/kube-flannel.yml" | awk '{print $1}')"
 		local img

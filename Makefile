@@ -15,7 +15,7 @@ help: ## Show this help
 	@awk 'BEGIN{FS=":.*##"} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-zA-Z0-9_-]+:.*##/{printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 .PHONY: check
-check: fmt-check vet test lint test-guard test-doctor test-pins test-fetch-inputs test-vms test-label-nodes test-load-image test-deploy-workload ## Run every local check (no cluster needed)
+check: fmt-check vet test lint test-guard test-doctor test-pins test-fetch-inputs test-fetch-lib test-resolve-pins test-t10b-evidence test-vms test-label-nodes test-load-image test-deploy-workload ## Run every local check (no cluster needed)
 
 ##@ Lab foundation (SPEC-001) — read-only, never modifies the cluster
 .PHONY: doctor
@@ -79,6 +79,37 @@ test-vms: ## Tests for vms.sh and the create/delete barrier (stateful fake multi
 .PHONY: test-mutation-t10a
 test-mutation-t10a: ## Mutation tests for SPEC-001 T10a on a temp copy (slow; not in check)
 	@tests/mutation/spec001_t10a.sh
+
+##@ obs-lab pins (SPEC-001 T10b): resolve, verify, propose; never writes cluster/obs-cluster.env
+RESOLVE_OPTS = $(if $(UBUNTU_RELEASE),--ubuntu-release $(UBUNTU_RELEASE)) \
+	$(if $(FLANNEL_VERSION),--flannel-version $(FLANNEL_VERSION)) \
+	$(if $(K8S_KEY_SHA256),--k8s-key-sha256 $(K8S_KEY_SHA256)) \
+	$(if $(REGISTRY_REDIRECT_HOST),--registry-redirect-host $(REGISTRY_REDIRECT_HOST))
+
+.PHONY: cluster-resolve-pins-metadata
+cluster-resolve-pins-metadata: ## NETWORK (G3a, needs approval): metadata into bin/t10b/<run>; optional UBUNTU_RELEASE FLANNEL_VERSION K8S_KEY_SHA256 REGISTRY_REDIRECT_HOST
+	@scripts/cluster/t10b-evidence.sh metadata $(RESOLVE_OPTS)
+
+.PHONY: cluster-resolve-pins-artifacts
+cluster-resolve-pins-artifacts: ## NETWORK (G3b, needs approval): RUN=<G3a run> K8S_KEY_SHA256=<hex>; artefacts into bin/cache, proposed pins
+	@[[ -n "$(RUN)" ]] || { echo "RUN=<G3a run id> is required"; exit 2; }
+	@scripts/cluster/t10b-evidence.sh artifacts --run $(RUN) $(RESOLVE_OPTS)
+
+.PHONY: test-fetch-lib
+test-fetch-lib: ## Tests for the download library (fake curl; memory mode, credential handling)
+	@tests/fetch_lib_test.sh
+
+.PHONY: test-resolve-pins
+test-resolve-pins: ## Tests for the T10b resolver (fake curl, gpg, gpgv, ar, tar, zstd, git; parallel cases)
+	@tests/resolve_pins_test.sh
+
+.PHONY: test-t10b-evidence
+test-t10b-evidence: ## Tests for the T10b evidence wrapper (closing outcomes, noclobber, next phase refuses)
+	@tests/t10b_evidence_test.sh
+
+.PHONY: test-mutation-t10b
+test-mutation-t10b: ## Mutation tests for SPEC-001 T10b on a temp copy (slow; not in check)
+	@tests/mutation/spec001_t10b.sh
 
 ##@ Lab setup (SPEC-001) — modifies the cluster, guarded
 .PHONY: label-nodes

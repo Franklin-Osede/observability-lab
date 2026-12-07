@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016 # mutation texts are single-quoted on purpose: "$" must stay literal
+# Mutation tests for SPEC-001 T10b (fetch library memory mode and credential
+# handling, resolver checks R1-R56, run entry check, evidence wrapper). Not
+# part of `make check`.
+#
+# Each mutation replaces one literal text (exactly one occurrence) in a copy
+# of the tree (never the working tree), disabling or weakening one check,
+# then runs the listed tests from that copy. "file.sh:case,case" runs only
+# those cases of tests/resolve_pins_test.sh (T10B_ONLY). A mutation is KILLED
+# when at least one test fails, SURVIVED otherwise. A text that is not found
+# exactly once is NOT APPLIED and counts as a failure. Mutations run in
+# parallel (MUT_JOBS, default 4). Exit 0 only if every mutation is applied
+# and killed. MUT_DRY=1 only checks that each one applies.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+WORK="$(mktemp -d)"
+trap 'chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
+ids=()
+
+# run_mut ID FILE OLD NEW TESTS DESC (in the background; result in WORK/ID.res)
+run_mut() {
+	local id="$1" file="$2" old="$3" new="$4" tests="$5" desc="$6" copy="$WORK/$1" content rest n t name only failed=""
+	mkdir -p "$copy"
+	cp -R "$ROOT/scripts" "$ROOT/tests" "$ROOT/cluster" "$copy/"
+	content="$(cat "$copy/$file"; printf x)"
+	content="${content%x}"
+	rest="${content//"$old"/}"
+	n=$(((${#content} - ${#rest}) / ${#old}))
+	if [[ "$n" != 1 ]]; then
+		printf '| %s | %s | NOT APPLIED (%s matches) | - |\n' "$id" "$desc" "$n"
+		return 0
+	fi
+	printf '%s' "${content/"$old"/"$new"}" >"$copy/$file"
+	if [[ -n "${MUT_DRY:-}" ]]; then printf '| %s | %s | applied (dry run) | - |\n' "$id" "$desc"; return 0; fi
+	for t in $tests; do
+		name="${t%%:*}" only=""
+		[[ "$t" == *:* ]] && only="${t#*:}"
+		if ! T10B_ONLY="${only//,/ }" T10B_JOBS="${T10B_JOBS:-4}" bash "$copy/tests/$name" >"$copy/$name.out" 2>&1; then failed+="$t "; fi
+	done
+	if [[ -n "$failed" ]]; then
+		printf '| %s | %s | KILLED | %s|\n' "$id" "$desc" "$failed"
+	else
+		printf '| %s | %s | SURVIVED | - |\n' "$id" "$desc"
+	fi
+	rm -rf "$copy"
+}
+
+running=0
+mut() {
+	ids+=("$1")
+	(run_mut "$@" >"$WORK/$1.res" 2>&1) &
+	running=$((running + 1))
+	if ((running >= ${MUT_JOBS:-4})); then
+		wait -n || true
+		running=$((running - 1))
+	fi
+}
+
+FL=scripts/lib/fetch.sh RC=scripts/lib/resolve-core.sh RG=scripts/lib/resolve-g3a.sh
+RS=scripts/cluster/resolve-pins.sh WR=scripts/cluster/t10b-evidence.sh
+L=fetch_lib_test.sh R=resolve_pins_test.sh E=t10b_evidence_test.sh
+T='true ||'
+
+# ---- fetch library: memory mode and credential (plan section 5)
+mut M1 $FL 'if [[ -n "$tokhex" && "$hex" == *"$tokhex"* ]]; then' 'if false; then' "$L $R:c_ghcr_refl_hdr" "memory: credential reflection not checked"
+mut M2 $FL 'if ((${#hex} / 2 > limit)); then' 'if false; then' "$L" "memory: size limit not enforced"
+mut M3 $FL 'head -c $((limit + 1)) | od' 'od' "$L" "memory: capture not bounded while reading"
+mut M4 $FL '[[ "$code" == 200 ]] || { _lf_err "HTTP $code from $host"; return 1; }' ':' "$L $R:c_ghcr_403" "memory: HTTP 200 not required"
+mut M5 $FL 'if [[ -n "$LAB_FETCH_CLEN" && "$LAB_FETCH_CLEN" != "$blen" ]]; then' 'if false; then' "$L" "memory: Content-Length not compared"
+mut M6 $FL '((rc == 0)) || { hex=""; _lf_err "transfer failed' "$T { hex=\"\"; _lf_err \"transfer failed" "$L" "memory: pipeline status ignored"
+mut M7 $FL '[[ "$nstatus" == 1 ]] ||' "$T" "$L" "memory: more than one status line accepted"
+mut M8 $FL '[[ "$hdrhex" =~ ^(0[9ad]|[2-6][0-9a-f]|7[0-9a-e])*$ ]] ||' "$T" "$L" "memory: non-ASCII header bytes accepted"
+mut M9 $FL '[[ -z "$redir" ]] || { _lf_err "lab_fetch: memory mode allows no redirect hosts"' "$T { _lf_err \"x\"" "$L" "memory: redirect hosts allowed"
+mut M10 $FL 'if [[ -z "$init" ]] || ! _lf_in "$host" "$init"; then' 'if false; then' "$L" "initial host not checked"
+mut M11 $FL 'extra+=(--header @-)' 'extra+=(--header "$line")' "$L $R:c_success" "credential passed as a curl argument"
+mut M12 $FL $'{ set +x; } 2>/dev/null\n\t_lf_memory_inner' $'_lf_memory_inner' "$L" "tracing left on around the credential (fetch)"
+mut M13 $FL '[[ -z "$ct" || "$ct" =~ ^[a-z0-9.+/-]+$ ]] ||' "$T" "$L" "Content-Type not validated"
+mut M14 $FL $'\trm -f "$hdr"\n\t_lf_sanitize' $'\t_lf_sanitize' "$L" "header temp file kept after success"
+mut M15 $FL '[[ "$auth" == yes ]]; then printf' '[[ "$auth" == never ]]; then printf' "$L $R:c_success" "credential not sent on stdin"
+# ---- OpenPGP
+mut G1 $RC '[[ -z "${2:-}" || "$fpr" == "$2" ]] ||' "$T" "$R:c_key_fpr" "key fingerprint not compared"
+mut G2 $RC '[[ "$pubs" == 1 ]] ||' "$T" "$R:c_key_two" "key file may hold several primary keys"
+mut G3 $RC '[[ "$validity" != r ]] ||' "$T" "$R:c_key_revoked" "revoked key accepted"
+mut G4 $RC '[[ -z "$expiry" || ("$expiry" =~ ^[0-9]+$ && "$expiry" -gt "$now") ]] ||' "$T" "$R:c_key_expired" "expired key accepted"
+mut G5 $RC 'if printf '"'"'%s\n'"'"' "$status" | grep -Eq' 'if false && printf '"'"'%s\n'"'"' "$status" | grep -Eq' "$R:c_sums_expkeysig" "gpgv bad status lines ignored"
+mut G6 $RC '((rc == 0)) || rp_die "gpgv exited $rc"' ':' "$R:c_sums_exit" "gpgv exit status ignored"
+mut G7 $RC '[[ "$n" == 1 ]] || rp_die "expected exactly one VALIDSIG' "$T rp_die \"x" "$R:c_sums_two_validsig" "several VALIDSIG lines accepted"
+mut G8 $RC "primary=\"\$(echo \"\$line\" | awk '{print (NF >= 12 ? \$12 : \$3)}')\"" "primary=\"\$(echo \"\$line\" | awk '{print \$3}')\"" "$R:c_success" "signing subkey compared instead of the primary key"
+mut G9 $RC '[[ ",$expected," == *",$primary,"* ]] ||' "$T" "$R:c_sums_other_key b_runc_sig" "signer not compared with the expected keys (defence in depth)"
+# ---- Ubuntu and apt (R1-R10)
+mut U1 $RG '[[ "$(rp_sha "$RP_FILE")" == "$man_sha" ]] ||' "$T" "$R:c_manifest_hash" ".manifest not compared with its signed line"
+mut U2 $RC '[[ "$n" == 1 && "$out" =~ ^[0-9a-f]{64}$ ]] || rp_die "$2: expected exactly one checksum line' "$T rp_die \"x" "$R:c_img_not_listed" "checksum line not required exactly once"
+mut U3 $RG 'sort -u | tail -1)' 'sort -u | head -1)' "$R:c_success" "oldest release chosen instead of the newest"
+mut A1 $RG 'if [[ -n "$K8S_KEY_SHA256" && "$ksha" != "$K8S_KEY_SHA256" ]]; then' 'if false; then' "$R:c_k8s_key_changed" "apt key change after first use accepted"
+mut A2 $RG '[[ "$(rp_sha "$pkgs") $(wc -c <"$pkgs" | tr -d '"' '"')" == "$entry" ]] ||' "$T" "$R:c_packages_hash" "Packages not compared with InRelease"
+mut A3 $RG '[[ "$n" == 1 ]] || rp_die "$k: $n arm64 versions' "$T rp_die \"x" "$R:c_kubeadm_two c_kubectl_missing" "1.37.2 revision not required exactly once"
+mut A4 $RG '[[ " $RP_PKG_KEYS " == *" $name "* ]] ||' "$T" "$R:c_unexpected_dep" "unpinned same-repo dependency accepted"
+mut A5 $RG '[[ "$n" == 1 ]] || rp_die "$c: $n arm64 versions satisfy' "$T rp_die \"x" "$R:c_cni_two" "several satisfying versions accepted"
+mut A6 $RG '((vr == 0)) || sat=""' 'true' "$R:c_success" "dependency version constraints ignored"
+mut A11 $RG 'f[k] = f[k] line }' 'f[k] = f[k] }' "$R:c_dep_continuation c_dep_continuation_constraint" "Depends continuation lines dropped"
+mut A12 $RG '|| rp_die "unsupported dependency syntax: $dep"' '|| continue' "$R:c_dep_operator c_dep_obsolete_gt c_dep_archq c_dep_alternative" "unsupported relation syntax skipped instead of refused"
+mut A13 $RG 'elif [[ "$c" == "~" ]]; then echo -1' 'elif [[ "$c" == "~" ]]; then echo 1' "$R:c_dep_tilde c_dep_tilde_upper" "tilde sorts after the end of the string (not Debian order)"
+mut A14 $RG 'if ((${#da} != ${#db})); then' 'if false; then' "$R:c_dep_numeric" "digit runs compared as strings"
+mut A15 $RG '[[ "$r" == 0 ]] && r="$(_deb_cmp_part "$ra" "$rb")"' ':' "$R:c_dep_revision" "Debian revision ignored"
+mut A16 $RG '[[ "$v" =~ $RP_DEBVER_RE ]] || exit 1' ':' "$R:c_dep_bad_version" "uncomparable package versions accepted"
+mut A17 $RG '[[ -z "$want" || "$want" =~ $RP_DEBVER_RE ]] ||' "$T" "$R:c_dep_epoch_want" "uncomparable dependency version accepted"
+mut A18 $RG 'd = f["Pre-Depends"];' 'd = "";' "$R:c_predepends" "Pre-Depends not read"
+mut A19 $RG '((vr == 0)) || rp_die "pinned $name $v breaks the dependency $dep"' 'true' "$R:c_pin_kubelet_dep c_pin_cni_stanza_dep" "relations between pinned packages not checked against the pins"
+mut A20 $RG 'apt_rels "$(awk' ': "$(awk' "$R:c_pin_cni_stanza_dep" "relations of the selected cri-tools and kubernetes-cni stanzas not read"
+mut A21 $RG '" $RP_PKG_KEYS " == *" ${BASH_REMATCH[1]} "*' '" cri-tools kubernetes-cni " == *" ${BASH_REMATCH[1]} "*' "$R:c_pin_kubelet_dep" "final check limited to cri-tools and kubernetes-cni"
+mut A7 $RG '((psize <= RP_CNI_MAX_SIZE)) ||' "$T" "$R:c_cni_big" "kubernetes-cni size limit not applied"
+mut A8 $RG '[[ "$(rp_sha "$RP_FILE")" == "$psha" ]] ||' "$T" "$R:c_deb_hash" ".deb not compared with Packages"
+mut A9 $RG '[[ "$n" == 1 ]] || rp_die "kubernetes-cni .deb has $n data members' "$T rp_die \"x" "$R:c_deb_two_members" "several data members accepted"
+mut A10 $RG 'command -v zstd >/dev/null 2>&1 ||' "$T" "$R:c_deb_zst_missing" "zstd presence not checked"
+# ---- GitHub, containerd, runc (R11-R20)
+mut H1 $RC "[[ \"\$(jq -r '.draft' \"\$RP_FILE\")\" == false ]] ||" "$T" "$R:c_cd_draft" "draft release accepted"
+mut H2 $RC "[[ \"\$(jq -r '.prerelease' \"\$RP_FILE\")\" == false ]] ||" "$T" "$R:c_cd_prerelease c_fl_prerelease" "prerelease accepted"
+mut H3 $RC '[[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]] ||' "$T" "$R:c_cd_no_digest" "API digest not required"
+mut H4 $RC '[[ "$type" == commit ]] ||' "$T" "$R:c_tag_tree" "tag may resolve to something other than a commit"
+mut H5 $RC 'if [[ "$type" == tag ]]; then' 'if false; then' "$R:c_tag_annotated" "annotated tag not dereferenced"
+mut H6 $RG '[[ "$(rp_sha "$RP_FILE")" == "$sum_api" ]] ||' "$T" "$R:c_sum_vs_api" "containerd .sha256sum not compared with its API digest"
+mut H7 $RG '[[ "$(rp_line_hash "$RP_FILE" "$tgz")" == "$tgz_api" ]] ||' "$T" "$R:c_sum_line" "tarball checksum line not compared"
+mut H8 $RG "[[ \"\$(grep -c . \"\$RP_FILE\" || true)\" == 1 ]] ||" "$T" "$R:c_runc_version" "runc-version may have several lines"
+mut H9 $RG '[[ "$(rp_sha "$RP_FILE")" == "$rasc" ]] ||' "$T" "$R:c_runc_asc" "runc signature file not compared with its API digest"
+# ---- Kubernetes source and agnhost (R21-R25)
+mut K1 $RC '[[ "$n" == 1 ]] || rp_die "$3: pattern matched' "$T rp_die \"x" "$R:c_etcd_two c_delegate_two c_two_kernels" "source regex may match several lines"
+mut K2 $RG '[[ "$ver" == "$a" ]] ||' "$T" "$R:c_agnhost_version" "agnhost VERSION not compared"
+mut K3 $RG "== 1 ]] || rp_die \"agnhost contract: subcommand" "-ge 0 ]] || rp_die \"agnhost contract: subcommand" "$R:c_agnhost_subcmd" "agnhost subcommands not required"
+mut K4 $RG "== 1 ]] || rp_die \"agnhost contract: ENTRYPOINT" "-ge 0 ]] || rp_die \"agnhost contract: ENTRYPOINT" "$R:c_agnhost_entrypoint" "agnhost entrypoint not checked"
+mut K5 $RG "== 1 ]] || rp_die \"agnhost contract: connect has no duration flag timeout\"" "-ge 0 ]] || rp_die \"x\"" "$R:c_agnhost_timeout" "connect --timeout not checked"
+mut K6 $RG "== 1 ]] || rp_die \"agnhost contract: connect has no DNS error class\"" "-ge 0 ]] || rp_die \"x\"" "$R:c_agnhost_dns" "connect DNS class not checked"
+mut K7 $RG "== 1 ]] || rp_die \"agnhost contract: netexec has no int flag http-port\"" "-ge 0 ]] || rp_die \"x\"" "$R:c_agnhost_port" "netexec --http-port not checked"
+mut K8 $RG "-ge 1 ]] || rp_die \"agnhost contract: connect never exits 1\"" "-ge 0 ]] || rp_die \"x\"" "$R:c_agnhost_exit" "connect exit 1 not checked"
+mut K9 $RG "== 1 ]] || rp_die \"agnhost contract: no COPY" "-ge 0 ]] || rp_die \"agnhost contract: no COPY" "$R:c_agnhost_copy" "agnhost COPY to /agnhost not checked"
+# ---- flannel and Q1 (R26-R30)
+mut Q1 $RG '[[ "$(rp_sha "$f")" == "$mdig" ]] ||' "$T" "$R:c_fl_digest" "flannel manifest not compared with its API digest"
+mut Q2 $RG '[[ "$net" == "$OBS_POD_CIDR" ]] ||' "$T" "$R:c_fl_network" "flannel Network not compared with OBS_POD_CIDR"
+mut Q3 $RG "[[ \"\$(printf '%s\n' \"\$images\" | grep -c .)\" == 2 ]] ||" "$T" "$R:c_fl_three_images" "flannel image count not checked"
+mut Q4 $RG '[[ -n "$img_f" && -n "$img_p" ]] ||' "$T" "$R:c_fl_dreg" "flannel images outside ghcr.io accepted"
+mut Q5 $RG $'if [[ -z "$dtype" ]]; then\n\t\tdtype=' $'if true; then\n\t\tdtype=' "$R:c_explicit_missing c_explicit_present" "explicit delegate.type ignored"
+mut Q6 $RG $'if [[ -z "$itype" ]]; then\n\t\titype=' $'if true; then\n\t\titype=' "$R:c_explicit_ipam" "explicit delegate.ipam.type ignored"
+mut Q7 $RG '[[ "$loop" == binary ]] && req+=" loopback"' ':' "$R:c_q1_loopback" "loopback requirement dropped"
+mut Q8 $RG 'grep -qx -- "$r" "$inv" ||' "$T" "$R:c_q1_bridge c_q1_portmap" "required plugins not checked against the package"
+mut Q9 $RG '! grep -qx flannel "$inv" ||' "$T" "$R:c_q1_flannel" "flannel in the package accepted"
+mut Q10 $RG '[[ "$bindir" == /opt/cni/bin ]] ||' "$T" "$R:c_bindir" "containerd CNI directory not compared"
+mut Q11 $RG "[[ \"\$words\" == \$'cp\\n-f\\n/flannel\\n/opt/cni/bin/flannel' ]] ||" "$T" "$R:c_init_path c_init_source c_init_extra_arg c_init_no_force" "init container argument list not checked"
+mut Q14 $RG "\$'cp\\n-f\\n/flannel\\n/opt/cni/bin/flannel' ]]" "\$'cp\\n-f\\n'*\$'\\n/opt/cni/bin/flannel' ]]" "$R:c_init_source" "init container source path not checked"
+mut Q15 $RG "\$'cp\\n-f\\n/flannel\\n/opt/cni/bin/flannel' ]]" "\$'cp\\n-f\\n/flannel\\n/opt/cni/bin/flannel'* ]]" "$R:c_init_extra_arg" "extra init container arguments accepted"
+mut Q12 $RG '[[ "$ndst" == 1 ]] ||' "$T" "$R:c_other_writer" "other writers into /opt/cni/bin accepted"
+mut Q13 $RG 'if [[ "$(rp_count_re "$cfg"' 'if true || [[ "$(rp_count_re "$cfg"' "$R:c_success" "internal loopback assumed on"
+# ---- registries and GHCR (R31-R52)
+mut I1 $RC 'if _rp_is "$ct" "$RP_MAN_TYPES"; then rp_die' 'if false; then rp_die' "$R:c_reg_direct" "direct manifest accepted (D-SINGLE)"
+mut I2 $RC '[[ -z "$LAB_FETCH_DIGEST" || "$LAB_FETCH_DIGEST" == "sha256:$RP_INDEX" ]] ||' "$T" "$R:c_reg_header" "Docker-Content-Digest not compared"
+mut I3 $RC '[[ "$n" == 1 ]] || rp_die "index has $n linux/arm64 entries' "$T rp_die \"x" "$R:c_reg_two_arm64" "several arm64 entries accepted"
+mut I4 $RC '[[ "$got" == "$RP_ARM64" ]] ||' "$T" "$R:c_reg_arm64_hash" "arm64 manifest not compared with the index entry"
+mut I5 $RC '[[ -z "$bmt" || "$bmt" == "$ct" ]] ||' "$T" "$R:c_reg_mediatype" "body mediaType not compared with Content-Type"
+mut I6 $RC '[[ "$n" == 1 ]] || rp_die "index has' '[[ "$n" -ge 0 ]] || rp_die "index has' "$R:c_reg_v7" "index without an arm64 v8 entry accepted"
+mut I7 $RC 'if [[ "$LAB_FETCH_HEADERS_HEX" == *"$tokhex"* ]]; then' 'if false; then' "$R:c_ghcr_tok_refl" "token reflection in the token response not checked"
+mut I8 $RC $'{ set +x; } 2>/dev/null\n\t_rp_ghcr_inner' $'_rp_ghcr_inner' "$R:c_bash_x" "tracing left on around the token (resolver)"
+mut I9 $RC '_rp_is "$ct" "$RP_IDX_TYPES" ||' "$T" "$R:c_reg_ctype" "unexpected Content-Type accepted"
+# ---- run entry check and G3b
+mut E1 $RC '[[ "$(rp_sha "$man")" == "$m" ]] ||' "$T" "$R:b_manifest_altered b_runok_other_m" "manifest hash not compared with run.ok first"
+mut E2 $RC '[[ "$(rp_sha "$f")" == "$h" ]] ||' "$T" "$R:b_staged_altered" "staged files not re-hashed"
+mut E3 $RC '[[ -f "$ok" && ! -L "$ok" ]]' '[[ -f "$ok" ]]' "$R:b_runok_symlink" "run.ok may be a symlink"
+mut E4 $RC '[[ "$(tail -n 1 "$LAB_ROOT/$ev")" == "resolver-exit: 0" ]] ||' "$T" "$R:b_evidence_tail $E" "evidence need not end with resolver-exit: 0"
+mut E5 $RC '[[ "$listed" == *" $name "* ]] ||' "$T" "$R:b_unlisted_file" "unlisted staged files accepted"
+mut E6 $RS $'\trp_verify_run "$g3a_dir"\n' $'\n' "$R:b_no_runok $E" "G3b entry check skipped"
+mut E7 $RS '[[ "$OBS_K8S_APT_KEY_SHA256" == "$K8S_KEY_SHA256" ]] ||' "$T" "$R:b_key_mismatch" "G3b accepts another apt key"
+mut E8 $RS $'\trp_gpgv "$g3a_dir/R18-runc-keyring.gpg"' $'\ttrue "$g3a_dir/R18-runc-keyring.gpg"' "$R:b_runc_sig" "runc signature not verified in G3b"
+mut E9 $RS 'RP_REMOVE_ON_FAIL=("$(lab_cache_path OBS_RUNC)")' 'RP_REMOVE_ON_FAIL=()' "$R:b_runc_sig" "runc with a bad signature left in the cache"
+mut E10 $RS $'if [[ -f "$dest" && ! -L "$dest" && "$(rp_sha "$dest")" == "${!sha_var}" ]]; then\n\t\trp_log "$id' $'if false; then\n\t\trp_log "$id' "$R:b_success" "already present cache entries not recognised"
+mut E11 $RS '[[ -z "$status" ]] ||' "$T" "$R:c_dirty_tree" "dirty working tree accepted"
+mut E12 $RS 'if [[ "${LAB_TEST_FAULT:-}" == close-reread ]] || ! grep -q "^$f" "$RP_EV"; then' 'if false; then' "$R:c_fault_reread" "evidence not re-read before the marker"
+# ---- evidence wrapper (plan section 6)
+mut W1 $WR $'set -C\nuntil' $'set +C\nuntil' "$E" "evidence file may be overwritten (noclobber off)"
+mut W2 $WR '[[ "$last" == "resolver-exit: $rc" ]] ||' "$T" "$E" "evidence not re-read after the append"
+mut W3 $WR '[[ "$got" == "$want" ]] || refuse 72' "$T refuse 72" "$E" "marker manifest hash not compared"
+mut W4 $WR '((rc == 0)) || refuse "$rc" "resolver exited $rc"' ':' "$E" "a failed resolver may still be published"
+mut W5 $WR '>>"$EV" 2>/dev/null || refuse "$(code_or 70)"' '>>"$EV" 2>/dev/null || true' "$E" "failed append ignored"
+mut W6 $WR $'refuse() { # CODE REASON\n\trm -f "$RUN_DIR/marker.pending"' $'refuse() { # CODE REASON\n\t:' "$E" "marker.pending kept after a refusal"
+wait || true
+
+echo "| ID | Mutation | Result | Failing tests |"
+echo "|---|---|---|---|"
+total=0 killed=0 bad=0
+for id in "${ids[@]}"; do
+	line="$(cat "$WORK/$id.res" 2>/dev/null || echo "| $id | ? | NO RESULT | - |")"
+	echo "$line"
+	total=$((total + 1))
+	if [[ "$line" == *"| KILLED |"* || "$line" == *"applied (dry run)"* ]]; then
+		[[ "$line" == *KILLED* ]] && killed=$((killed + 1))
+	else
+		bad=$((bad + 1))
+	fi
+done
+echo "mutations: $total, killed: $killed, survived or not applied: $bad"
+[[ $bad -eq 0 ]]

@@ -14,8 +14,10 @@
 LAB_CLUSTER_DEF_DEFINITION=(OBS_CONTEXT OBS_CONTROL_PLANE OBS_WORKLOAD_NODE OBS_PLATFORM_NODE)
 LAB_CLUSTER_DEF_SIZES=(OBS_CP_CPUS OBS_CP_MEMORY OBS_CP_DISK OBS_W1_CPUS OBS_W1_MEMORY OBS_W1_DISK
 	OBS_W2_CPUS OBS_W2_MEMORY OBS_W2_DISK OBS_POD_CIDR)
-# Every pin (FR-009). This list also generates the per-pin tests
-# (tests/pins_test.sh), so a pin cannot be added without a test.
+# Every pin (FR-009; 43 after amendment A1, 2026-12-07: the CNI plugin
+# tarball is no longer pinned, the plugins come from kubernetes-cni). This
+# list also generates the per-pin tests (tests/pins_test.sh), so a pin
+# cannot be added without a test.
 LAB_CLUSTER_DEF_PINS=(
 	OBS_IMAGE_URL OBS_IMAGE_SHA256 OBS_UBUNTU_SIGNING_KEY_FINGERPRINT OBS_KERNEL
 	OBS_K8S_VERSION OBS_K8S_APT_REPO OBS_K8S_APT_KEY_URL OBS_K8S_APT_KEY_SHA256
@@ -23,7 +25,6 @@ LAB_CLUSTER_DEF_PINS=(
 	OBS_CONTAINERD_VERSION OBS_CONTAINERD_URL OBS_CONTAINERD_SHA256
 	OBS_CONTAINERD_UNIT_URL OBS_CONTAINERD_UNIT_SHA256
 	OBS_RUNC_VERSION OBS_RUNC_URL OBS_RUNC_SHA256
-	OBS_CNI_PLUGINS_VERSION OBS_CNI_PLUGINS_URL OBS_CNI_PLUGINS_SHA256
 	OBS_FLANNEL_MANIFEST OBS_FLANNEL_MANIFEST_SHA256
 	OBS_IMG_APISERVER OBS_IMG_APISERVER_ARM64
 	OBS_IMG_CONTROLLER_MANAGER OBS_IMG_CONTROLLER_MANAGER_ARM64
@@ -38,7 +39,7 @@ LAB_CLUSTER_DEF_PINS=(
 )
 # File inputs fetched on the host: URL key prefix -> <prefix>_URL, <prefix>_SHA256.
 # shellcheck disable=SC2034 # used by scripts/lib/pins.sh and fetch-inputs.sh
-LAB_CLUSTER_DEF_FILE_INPUTS=(OBS_IMAGE OBS_K8S_APT_KEY OBS_CONTAINERD OBS_CONTAINERD_UNIT OBS_RUNC OBS_CNI_PLUGINS)
+LAB_CLUSTER_DEF_FILE_INPUTS=(OBS_IMAGE OBS_K8S_APT_KEY OBS_CONTAINERD OBS_CONTAINERD_UNIT OBS_RUNC)
 
 # Characters allowed in any value: no quotes, spaces, "$", backticks,
 # backslashes, "?", "#", "*".
@@ -55,7 +56,7 @@ lab_def_type() {
 		OBS_*_SHA256) echo sha256 ;;
 		OBS_UBUNTU_SIGNING_KEY_FINGERPRINT) echo fpr ;;
 		OBS_KERNEL) echo kernel ;;
-		OBS_K8S_VERSION | OBS_CONTAINERD_VERSION | OBS_RUNC_VERSION | OBS_CNI_PLUGINS_VERSION) echo semver ;;
+		OBS_K8S_VERSION | OBS_CONTAINERD_VERSION | OBS_RUNC_VERSION) echo semver ;;
 		OBS_PKG_*) echo debver ;;
 		OBS_FLANNEL_MANIFEST) echo path ;;
 		OBS_IMG_*_ARM64) echo digest ;;
@@ -69,7 +70,7 @@ lab_def_url_host() {
 	case "$1" in
 		OBS_IMAGE_URL) echo cloud-images.ubuntu.com ;;
 		OBS_K8S_APT_REPO | OBS_K8S_APT_KEY_URL) echo pkgs.k8s.io ;;
-		OBS_CONTAINERD_URL | OBS_RUNC_URL | OBS_CNI_PLUGINS_URL) echo github.com ;;
+		OBS_CONTAINERD_URL | OBS_RUNC_URL) echo github.com ;;
 		OBS_CONTAINERD_UNIT_URL) echo raw.githubusercontent.com ;;
 		*) return 1 ;;
 	esac

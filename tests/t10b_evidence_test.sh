@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016 # bash -c scripts are single-quoted on purpose
+# Tests for scripts/cluster/t10b-evidence.sh (SPEC-001 T10b, plan v7 section
+# 6): every row of the closing outcome table, noclobber evidence names, and
+# for each failure that the next phase refuses the run: G3b (the real
+# resolver, zero requests) and the entry check G4 will use (rp_verify_run).
+# Fake resolver (T10B_RESOLVER), fake tail and mv where a step must fail.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+WORK="$(mktemp -d)"
+trap '[[ -n "${KEEP:-}" ]] || { chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"; }' EXIT
+mkdir -p "$WORK/bin" "$WORK/bin-tail" "$WORK/bin-mv"
+# shellcheck source=tests/lib/lab_fixture.sh
+source "$ROOT/tests/lib/lab_fixture.sh"
+# shellcheck source=tests/lib/t10b_fixture.sh
+source "$ROOT/tests/lib/t10b_fixture.sh"
+t10b_fakes "$WORK/bin"
+for t in jq bash; do ln -s "$(command -v "$t")" "$WORK/bin/$t"; done
+lab_fixture "$WORK/root"
+printf '%s\n' OBS_CONTEXT=lab OBS_CONTROL_PLANE=cp OBS_WORKLOAD_NODE=w1 OBS_PLATFORM_NODE=w2 OBS_CP_CPUS=2 OBS_CP_MEMORY=4G \
+	OBS_CP_DISK=20G OBS_W1_CPUS=2 OBS_W1_MEMORY=3G OBS_W1_DISK=15G OBS_W2_CPUS=2 OBS_W2_MEMORY=4G OBS_W2_DISK=20G \
+	OBS_POD_CIDR=10.244.0.0/16 >"$LAB_ROOT/cluster/obs-cluster.env"
+mkdir -p "$LAB_ROOT/bin/cache"
+SAFE_PATH="$WORK/bin:/usr/bin:/bin"
+export FAKE_LOG="$WORK/calls.log" FAKE_ROUTES="$WORK/routes" FAKE_STDIN_LOG="$WORK/stdin.log"
+: >"$FAKE_ROUTES"
+TODAY="$(date +%Y-%m-%d)"
+
+# Fake resolver: writes a plausible run (one staged file, manifest, evidence
+# blocks, marker.pending) according to FAKE_MODE.
+cat >"$WORK/fake-resolver.sh" <<'FAKE'
+#!/usr/bin/env bash
+phase=$1; shift
+while (($#)); do case $1 in --evidence) ev=$2; shift ;; --run-id) id=$2; shift ;; esac; shift; done
+d="$LAB_ROOT/bin/t10b/$id"
+mkdir -p "$d"
+echo "staged" >"$d/a.txt"
+echo "META_X=1" >"$d/metadata.env"
+(cd "$d" && shasum -a 256 a.txt metadata.env) >"$d/stage-manifest.sha256"
+m=$(shasum -a 256 "$d/stage-manifest.sha256" | awk '{print $1}')
+printf '%s\n' "--- BEFORE STATE" "--- END BEFORE STATE" "--- AFTER STATE" "--- END AFTER STATE" "RESULT: CHECKS VERIFIED (1 checks; marker pending)" >>"$LAB_ROOT/$ev"
+case ${FAKE_MODE:-ok} in
+	fail) printf 'RESULT: FAIL at R7: test\n' >>"$LAB_ROOT/$ev"; exit 3 ;;
+	nomarker) exit 0 ;;
+	badm) m=0000000000000000000000000000000000000000000000000000000000000000 ;;
+esac
+printf 'run-id: %s\nmanifest-sha256: %s\nevidence: %s\n' "$id" "$m" "$ev" >"$d/marker.pending"
+[[ ${FAKE_MODE:-ok} == readonly ]] && chmod 444 "$LAB_ROOT/$ev"
+exit 0
+FAKE
+printf '#!/bin/sh\necho "something else"\n' >"$WORK/bin-tail/tail"
+printf '#!/bin/sh\nfor a; do last=$a; done\ncase $last in *run.ok) exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$WORK/bin-mv/mv"
+chmod +x "$WORK/fake-resolver.sh" "$WORK/bin-tail/tail" "$WORK/bin-mv/mv"
+
+pass=0 failc=0
+ok() { echo "PASS  $1"; pass=$((pass + 1)); }
+no() { echo "FAIL  $1 (rc=$rc): $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-300)"; failc=$((failc + 1)); }
+check() { if [[ "$2" == yes ]]; then ok "$1"; else no "$1"; fi; }
+
+# wrap [PATH-PREFIX]: the wrapper with the fake resolver; sets rc, out, EV, RD.
+wrap() {
+	rc=0
+	out="$(env PATH="${1:+$1:}$SAFE_PATH" T10B_RESOLVER="$WORK/fake-resolver.sh" bash "$ROOT/scripts/cluster/t10b-evidence.sh" metadata 2>&1)" || rc=$?
+	EV="$LAB_ROOT/$(printf '%s\n' "$out" | sed -n 's/^t10b-evidence: evidence: \([^;]*\);.*/\1/p')"
+	RD="$LAB_ROOT/bin/t10b/$(printf '%s\n' "$out" | sed -n 's/^t10b-evidence: evidence: .*; run: //p')"
+}
+# next_refuses: G3b (real resolver) refuses the run before any request, and
+# the entry check (rp_verify_run, also used by G4) refuses it.
+next_refuses() {
+	local id r2=0 o2 v=0
+	id="$(basename "$RD")"
+	chmod u+w "$EV" 2>/dev/null || true
+	: >"$FAKE_LOG"
+	o2="$(env PATH="$SAFE_PATH" bash "$ROOT/scripts/cluster/t10b-evidence.sh" artifacts --run "$id" --k8s-key-sha256 "$(printf '%064d' 0)" 2>&1)" || r2=$?
+	[[ $r2 -ne 0 && ! -s $FAKE_LOG && $o2 == *"RESULT: FAIL at R53b"* ]] || return 1
+	env PATH="$SAFE_PATH" bash -c 'source "$1/scripts/lib/guard.sh"; source "$1/scripts/lib/resolve-core.sh"; RP_TMP="$(mktemp -d)"; (rp_verify_run "$2")' _ "$ROOT" "$RD" >/dev/null 2>&1 || v=$?
+	[[ $v -ne 0 ]]
+}
+verify_ok() { env PATH="$SAFE_PATH" bash -c 'source "$1/scripts/lib/guard.sh"; source "$1/scripts/lib/resolve-core.sh"; RP_TMP="$(mktemp -d)"; rp_verify_run "$2"' _ "$ROOT" "$RD" >/dev/null 2>&1; }
+last_line() { tail -n 1 "$EV"; }
+
+FAKE_MODE=ok wrap
+check "all succeed: exit 0, run.ok published, marker.pending gone, evidence ends with resolver-exit: 0" \
+	"$([[ $rc -eq 0 && -f $RD/run.ok && ! -e $RD/marker.pending && $(last_line) == "resolver-exit: 0" ]] && echo yes)"
+check "  the run passes the entry check of the next phase" "$(verify_ok && echo yes)"
+check "  evidence file name: <date>-spec-001-t10b-metadata.txt" "$([[ $EV == */evidence/dev/$TODAY-spec-001-t10b-metadata.txt ]] && echo yes)"
+
+FAKE_MODE=ok wrap
+check "noclobber: an existing evidence file is never reused (-2), the old one unchanged" \
+	"$([[ $rc -eq 0 && $EV == *"$TODAY-spec-001-t10b-metadata-2.txt" && $(grep -c '^resolver-exit:' "$LAB_ROOT/evidence/dev/$TODAY-spec-001-t10b-metadata.txt") == 1 ]] && echo yes)"
+FAKE_MODE=ok wrap
+check "noclobber: next free suffix (-3)" "$([[ $EV == *"$TODAY-spec-001-t10b-metadata-3.txt" ]] && echo yes)"
+
+FAKE_MODE=fail wrap
+check "resolver fails (rc 3): exit 3, no run.ok, no marker.pending, evidence ends with resolver-exit: 3" \
+	"$([[ $rc -eq 3 && ! -e $RD/run.ok && ! -e $RD/marker.pending && $(last_line) == "resolver-exit: 3" ]] && echo yes)"
+check "  next phase refuses (G3b before any request; entry check)" "$(next_refuses && echo yes)"
+
+FAKE_MODE="readonly" wrap
+check "append of resolver-exit fails: exit 70, no run.ok, no marker.pending, no resolver-exit line" \
+	"$([[ $rc -eq 70 && ! -e $RD/run.ok && ! -e $RD/marker.pending ]] && ! grep -q '^resolver-exit:' "$EV" && echo yes)"
+check "  next phase refuses" "$(next_refuses && echo yes)"
+
+FAKE_MODE=ok wrap "$WORK/bin-tail"
+check "append succeeds, re-read differs: exit 71, no run.ok" "$([[ $rc -eq 71 && ! -e $RD/run.ok && ! -e $RD/marker.pending ]] && echo yes)"
+check "  next phase refuses (evidence ends with resolver-exit: 0 but no run.ok)" "$([[ $(last_line) == "resolver-exit: 0" ]] && next_refuses && echo yes)"
+
+FAKE_MODE=nomarker wrap
+check "marker.pending missing: exit 72, no run.ok, 'marker: NOT published' appended" \
+	"$([[ $rc -eq 72 && ! -e $RD/run.ok && $(last_line) == "marker: NOT published"* ]] && echo yes)"
+check "  next phase refuses" "$(next_refuses && echo yes)"
+
+FAKE_MODE=badm wrap
+check "M in marker.pending differs from stage-manifest.sha256: exit 72, no run.ok, marker removed" \
+	"$([[ $rc -eq 72 && ! -e $RD/run.ok && ! -e $RD/marker.pending && $(last_line) == "marker: NOT published"* ]] && echo yes)"
+check "  next phase refuses" "$(next_refuses && echo yes)"
+
+FAKE_MODE=ok wrap "$WORK/bin-mv"
+check "publication mv fails: exit 73, no run.ok, no marker.pending" \
+	"$([[ $rc -eq 73 && ! -e $RD/run.ok && ! -e $RD/marker.pending && $(last_line) == "marker: NOT published"* ]] && echo yes)"
+check "  next phase refuses" "$(next_refuses && echo yes)"
+
+FAKE_MODE=ok wrap
+mv "$RD/run.ok" "$RD/marker.pending"
+check "stale marker.pending without run.ok: next phase refuses" "$(next_refuses && echo yes)"
+
+rc=0
+out="$(env PATH="$SAFE_PATH" bash "$ROOT/scripts/cluster/t10b-evidence.sh" bogus 2>&1)" || rc=$?
+check "unknown phase: refused, no evidence file created" "$([[ $rc -eq 2 && -z $(find "$LAB_ROOT/evidence" -name '*bogus*') ]] && echo yes)"
+
+echo "t10b-evidence tests: $pass passed, $failc failed"
+[[ $failc -eq 0 ]]

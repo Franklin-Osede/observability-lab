@@ -16,7 +16,7 @@ project owner before each run.
 | T8 | Amendment: dedicated cluster `obs-lab` as a new baseline (this change to spec, tasks, acceptance) | spec-001 | Applied 2026-12-06 with owner approval |
 | T9 | Guard and doctor hardening (FR-003, FR-013): `LAB_KUBECONFIG` in `lab.env.example`, guard and `labctl` pin it; creates a minimal `cluster/obs-cluster.env` with the target definition only (context `obs-lab`, the three VM and node names, their roles) and its parser (data only, never sourced); normal mode checks `lab.env` against it before any call (stale configuration refused); doctor failures instead of prints; extended `tests/guard_test.sh`, new `tests/doctor_test.sh` and `make test-doctor` in `make check` | spec-001 | Done (local, fakes): `make check` and 46 mutations killed, 2026-12-06 ([evidence](../../evidence/dev/2026-12-06-spec-001-t9-local-checks-2.txt)) |
 | T10a | Code and fake-tool tests, no network, no VMs. `cluster/obs-cluster.env` gains the VM sizes (FR-007); the T9 parser validates every key by type, with the pin list (FR-009) fixed in code and used to generate one test per pin (fixture values); host closure; `scripts/cluster/fetch-inputs.sh` (downloads into a git-ignored cache, verifies SHA-256, follows redirects only to allowlisted hosts, never edits pins); `lab_guard_bootstrap` with the checks common to every phase and the `create` and `delete` phases (FR-010); `scripts/cluster/vms.sh` create / status / delete-own (FR-008, FR-012); stateful fake-multipass and fake-curl tests; mutation tests | spec-001 | Done (local, fake tools): `make check` passed and 72 of 72 mutations killed at f354ebd, 2026-12-06 ([evidence](../../evidence/dev/2026-12-06-spec-001-t10a-local-checks.txt)). Not run against multipass or the network |
-| T10b | Write the real pins: approved downloads only; verify the GPG signature of Ubuntu's `SHA256SUMS` by the pinned Ubuntu key, and the cloud image and its `.manifest` against that signed list; verify `InRelease` of pkgs.k8s.io by the recorded repository key, and the package index and the `kubernetes-cni` package against it; verify each other file input against its published upstream checksum; record the trust basis of the two inputs that have no published checksum: the Kubernetes apt key (trust on first use over HTTPS, then pinned by SHA-256) and the containerd systemd unit (content at a commit pinned over HTTPS, hash recorded on first use); prove the CNI plugin coverage (FR-009) before any pin is written; resolve the image digests (pull reference and linux/arm64 manifest) and the exact package versions, including the pinned dependencies; record every value, its source and the redirect hops seen in `evidence/dev/`. Code change (amendment A1, 2026-12-07): `OBS_CNI_PLUGINS_VERSION`, `_URL`, `_SHA256` leave the pin list (46 to 43 pins) and `OBS_CNI_PLUGINS` leaves the file inputs; the generated per-pin tests follow the list. Plan: `bin/handoff/2026-12-07-t10b-plan-v7.md` (git-ignored) | — | Pending (after T10a); amendment A1 approved 2026-12-07; code (G2), installing GnuPG and each network run need their own approval |
+| T10b | Write the real pins: approved downloads only; verify the GPG signature of Ubuntu's `SHA256SUMS` by the pinned Ubuntu key, and the cloud image and its `.manifest` against that signed list; verify `InRelease` of pkgs.k8s.io by the recorded repository key, and the package index and the `kubernetes-cni` package against it; verify each other file input against its published upstream checksum; record the trust basis of the two inputs that have no published checksum: the Kubernetes apt key (trust on first use over HTTPS, then pinned by SHA-256) and the containerd systemd unit (content at a commit pinned over HTTPS, hash recorded on first use); prove the CNI plugin coverage (FR-009) before any pin is written; resolve the image digests (pull reference and linux/arm64 manifest) and the exact package versions, including the pinned dependencies; record every value, its source and the redirect hops seen in `evidence/dev/`. Code change (amendment A1, 2026-12-07): `OBS_CNI_PLUGINS_VERSION`, `_URL`, `_SHA256` leave the pin list (46 to 43 pins) and `OBS_CNI_PLUGINS` leaves the file inputs; the generated per-pin tests follow the list. Plan: `bin/handoff/2026-12-07-t10b-plan-v7.md` (git-ignored) | — | In progress: amendment A1 approved 2026-12-07; code and fake-tool tests (G2) done on branch spec-001-a1-cni after three Codex reviews: `make check` passed, 108 of 108 T10b and 72 of 72 T10a mutations killed, 2026-12-07 ([evidence](../../evidence/dev/2026-12-07-spec-001-t10b-g2-local-checks-3.txt)); not run against the network; installing GnuPG (G1) and each network run (G3a, G3b) need their own approval |
 | T10c | Host closure on the real `cluster/obs-cluster.env` against the cache, without network; evidence | — | Pending (after T10b) |
 | T11 | `lab_guard_bootstrap` phases `prepare`, `init` and `post-init` (FR-010; `create` and `delete` are T10a) and `scripts/cluster/bootstrap.sh`: phase and runtime pin closure, kernel policy, image digest check, `kubeadm init`, flannel, join, kubeconfig publication (FR-009 to FR-012); fake multipass and API doubles | — | Pending (after T10c) |
 | T12 | Make targets `cluster-up`, `cluster-status`, `cluster-down` (section "modifies the host / cluster"); tests in `make check`; README cluster section with the runnable instructions | — | Pending (after T11) |
@@ -162,6 +162,28 @@ load and deploy, SPEC-002 T9 calibration.
   disabling unattended-upgrades and holding kernel packages keeps it there.
   The provisioning evidence records `uname -r` per node and requires all three
   to match.
+- **T10b code (G2, 2026-12-07).** `scripts/lib/fetch.sh` holds the T10a
+  download policy (`lab_fetch`), now shared by `fetch-inputs.sh` and the
+  resolver; its memory mode keeps GHCR responses off the disk until the
+  credential reflection, size, status and header checks pass.
+  `scripts/cluster/resolve-pins.sh` (with `scripts/lib/resolve-core.sh`
+  and `scripts/lib/resolve-g3a.sh`) runs G3a (`metadata`, R1-R52) and G3b
+  (`artifacts`, R54-R56); `scripts/cluster/t10b-evidence.sh` is the only
+  writer of `run.ok`. R9 reads Packages as deb822 (continuation lines
+  joined; Pre-Depends and Depends) and evaluates only `name` and
+  `name (OP version)` with OP in `<< <= = >= >>`; anything else
+  (alternatives, architecture qualifiers, `<` or `>`, unknown operators,
+  epochs, versions outside the comparable syntax) stops the run. Versions
+  are compared with the deb-version(7) algorithm, epochs excluded. After
+  the selection, every relation between the five pinned packages (from all
+  five selected stanzas) must hold for the selected versions, before the
+  `.deb` is requested. R26
+  requires the install-cni-plugin init container to be exactly
+  `cp -f /flannel /opt/cni/bin/flannel`. Limits recorded in the code: the "connect prints nothing
+  on success" agnhost contract is a reading noted in the evidence, not an
+  automated check; G4 has no code yet and will use the same run entry check
+  (`rp_verify_run`). Test-only hooks: `LAB_TEST_FAULT` (closing failures)
+  and `T10B_RESOLVER` (fake resolver for the wrapper tests).
 - **Dependencies added:** none in this amendment. T10 and T11 use bash,
   multipass, jq, curl, shasum and kubectl, all already used by the
   existing scripts. Exception: T10b needs GnuPG (`gpgv`) to verify the

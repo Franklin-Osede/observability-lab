@@ -26,7 +26,7 @@ Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 
 | Spec | Scope | Status |
 |---|---|---|
-| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs. Guard and doctor hardened for it (T9). VM lifecycle, typed pin list and host closure implemented and tested locally with fake tools (T10a); real pins (T10b), bootstrap (T11) and provisioning not done yet. Monitoring pending, on `obs-w2` |
+| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs. Guard and doctor hardened for it (T9). VM lifecycle, typed pin list and host closure implemented and tested locally with fake tools (T10a). The resolver for the real pins is written and tested with fake tools (T10b code), not run against the network; real pins, bootstrap (T11) and provisioning not done yet. Monitoring pending, on `obs-w2` |
 | [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done and review fixes applied; Linux timing check passes in a VM; on-node timing check fails on node01 of the old cluster (2 of 3 acceptance runs pass; 9 of 10 in a later characterisation; cause unconfirmed), to be re-run on `obs-w1`; image and deploy scripts prepared and tested locally with fake tools, not yet run on the lab; on-node calibration pending |
 | 003 CPU throttling | EP01 scenario | Not started (needs approval) |
 | 004 Experimental evidence | Repetitions, mitigation comparison | Planned (V2) |
@@ -60,7 +60,7 @@ Requirements: Go 1.26+, make, jq, curl; `shellcheck` optional.
 
 ```bash
 make help              # list targets
-make check             # gofmt, vet, unit tests (race), shellcheck, guard, doctor, pins, input download, VM lifecycle, labelling, image-load and deploy tests
+make check             # gofmt, vet, unit tests (race), shellcheck, guard, doctor, pins, input download, pin resolver, VM lifecycle, labelling, image-load and deploy tests
 make test-integration  # N ms requested == N ms of CPU (Linux; also runs on macOS but can fail there, see SPEC-002 acceptance)
 make bench
 make run               # service on :8080
@@ -107,6 +107,27 @@ not written yet (T10b), so `make cluster-check-inputs` refuses until then.
 and `obs-w2`. It proves each VM belongs to this installation through a
 name-bound marker before touching it, and it deletes only with a typed
 confirmation and `multipass delete --purge <names>`.
+
+## obs-lab pins (SPEC-001 T10b, code only, not run yet)
+
+```bash
+make cluster-resolve-pins-metadata    # network (G3a): resolve and verify pin metadata into bin/t10b/<run>
+make cluster-resolve-pins-artifacts RUN=<G3a run> K8S_KEY_SHA256=<hex>   # network (G3b): artefacts into bin/cache
+make test-resolve-pins                # fake curl, gpg, gpgv, ar, tar, zstd, git; part of make check
+make test-mutation-t10b               # mutation tests (slow, not in make check)
+```
+
+`scripts/cluster/resolve-pins.sh` resolves the 43 pins in two phases and
+writes `proposed-pins.env` for review; it never writes
+`cluster/obs-cluster.env`. Each run goes through
+`scripts/cluster/t10b-evidence.sh`, which writes a new evidence file in
+`evidence/dev/` and marks a run usable (`run.ok`) only after a fully
+verified result. Checks include the Ubuntu signature on `SHA256SUMS`, the
+signed Kubernetes apt index, upstream checksums and API digests, the CNI
+plugin coverage of amendment A1, and image digests per registry. The
+network targets need the owner's approval for each run, and GnuPG
+(`gpg`, `gpgv`) is not installed on the host yet. So far everything is
+tested with fake tools only.
 
 ## Lab setup (modifies the cluster, guarded)
 

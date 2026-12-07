@@ -62,7 +62,7 @@ url_of() { sed -n "s/^${1}_URL=//p" "$PIN_DEF"; }
 cached() { local sha; sha="$(sed -n "s/^${1}_SHA256=//p" "$PIN_DEF")"; echo "$CACHE/$sha/$(basename "$(url_of "$1")")"; }
 content_file() { local v="PIN_CONTENT_$1"; printf '%s' "${!v}" >"$WORK/content/$1"; echo "$WORK/content/$1"; }
 # direct_routes: every input served directly with its correct content.
-direct_routes() { : >"$FAKE_ROUTES"; for p in OBS_IMAGE OBS_K8S_APT_KEY OBS_CONTAINERD OBS_CONTAINERD_UNIT OBS_RUNC OBS_CNI_PLUGINS; do echo "$(url_of $p) 200 $(content_file $p)" >>"$FAKE_ROUTES"; done; }
+direct_routes() { : >"$FAKE_ROUTES"; for p in OBS_IMAGE OBS_K8S_APT_KEY OBS_CONTAINERD OBS_CONTAINERD_UNIT OBS_RUNC; do echo "$(url_of $p) 200 $(content_file $p)" >>"$FAKE_ROUTES"; done; }
 empty_cache() { rm -rf "$CACHE"; mkdir -p "$CACHE"; }
 run() { : >"$FAKE_LOG"; rc=0; out="$(env PATH="$SAFE_PATH" bash "$ROOT/scripts/cluster/fetch-inputs.sh" "$@" 2>&1)" || rc=$?; }
 leftovers() { find "$CACHE" -name '.part.*' | wc -l | tr -d ' '; }
@@ -119,10 +119,10 @@ check "more than 3 redirects: refused before the 4th hop is requested" \
 
 empty_cache; direct_routes
 printf 'tampered' >"$WORK/content/tampered"
-sed -i '' "s#^$(url_of OBS_CNI_PLUGINS) .*#$(url_of OBS_CNI_PLUGINS) 200 $WORK/content/tampered#" "$FAKE_ROUTES"
-run OBS_CNI_PLUGINS
+sed -i '' "s#^$(url_of OBS_CONTAINERD_UNIT) .*#$(url_of OBS_CONTAINERD_UNIT) 200 $WORK/content/tampered#" "$FAKE_ROUTES"
+run OBS_CONTAINERD_UNIT
 check "checksum mismatch: file discarded, nothing left in the cache" \
-	"$([[ $rc -ne 0 && $out == *"does not match the pin"* && ! -e "$(cached OBS_CNI_PLUGINS)" && $(leftovers) -eq 0 ]] && echo yes)"
+	"$([[ $rc -ne 0 && $out == *"does not match the pin"* && ! -e "$(cached OBS_CONTAINERD_UNIT)" && $(leftovers) -eq 0 ]] && echo yes)"
 
 empty_cache; direct_routes; run OBS_BOGUS
 check "unknown input: refused by name, zero requests" "$([[ $rc -ne 0 && $out == *"unknown input 'OBS_BOGUS'"* && ! -s $FAKE_LOG ]] && echo yes)"

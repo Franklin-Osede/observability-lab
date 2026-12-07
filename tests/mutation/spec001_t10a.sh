@@ -44,7 +44,7 @@ mut() {
 
 P=pins_test.sh F=fetch_inputs_test.sh V=vms_test.sh G=guard_test.sh
 CD=scripts/lib/cluster-def.sh PN=scripts/lib/pins.sh OV=scripts/lib/obsvm.sh GD=scripts/lib/guard.sh
-FE=scripts/cluster/fetch-inputs.sh VM=scripts/cluster/vms.sh
+FE=scripts/cluster/fetch-inputs.sh FL=scripts/lib/fetch.sh VM=scripts/cluster/vms.sh
 
 echo "| ID | Mutation | Result | Failing tests |"
 echo "|---|---|---|---|"
@@ -66,13 +66,13 @@ mut C2 $PN 's/if \[\[ "\$got" != "\$\{!sv\}" \]\]; then/if false; then/' "$P" "c
 mut C3 $PN 's/\t\tif \[\[ -L "\$f" \|\| ! -f "\$f" \]\]; then/\t\tif [[ ! -f "\$f" ]]; then/' "$P" "closure: cached file may be a symlink"
 mut C4 $PN 's/if \[\[ "\$\(lab_sha256_file "\$f"\)" != "\$OBS_FLANNEL_MANIFEST_SHA256" \]\]; then/if false; then/' "$P" "closure: flannel manifest SHA-256 not compared"
 mut C5 $PN 's/if \[\[ "\$images" != "\$want" \]\]; then/if false; then/' "$P" "closure: flannel manifest images not compared with the pins"
-# ---- fetch-inputs.sh
-mut F1 $FE 's/\[\[ "\$allowed" == \*" \$\{BASH_REMATCH\[1\]\} "\* \]\] \|\|/true ||/' "$F" "fetch: redirect host allowlist not applied"
-mut F2 $FE 's/\[\[ "\$loc" =~ \^https:\/\/\(\[\^\/\]\+\)\/ \]\]/[[ "\$loc" =~ ^[a-z]*:?\/?\/?([^\/]*)\/ ]]/' "$F" "fetch: non-https or relative redirects accepted"
-mut F3 $FE 's/\(\(hop <= MAX_HOPS\)\) \|\|/true ||/' "$F" "fetch: redirect count not limited"
-mut F4 $FE 's/\[\[ "\$got" == "\$want" \]\] \|\| die/true || die/' "$F" "fetch: downloaded SHA-256 not compared"
-mut F5 $FE 's/ --proto =https --tlsv1\.2/ --tlsv1.2/' "$F" "fetch: curl not restricted to https"
-mut F6 $FE 's/--max-redirs 0/--location/' "$F" "fetch: curl follows redirects itself"
+# ---- download policy (scripts/lib/fetch.sh since T10b; used by fetch-inputs.sh)
+mut F1 $FL 's/if ! _lf_in "\$rh" "\$redir"; then/if false; then/' "$F" "fetch: redirect host allowlist not applied"
+mut F2 $FL 's/if ! \[\[ "\$loc" =~ \^https:\/\/\(\[\^\/\]\+\)\/ \]\]; then/if ! [[ "\$loc" =~ ^[a-z]*:?\/?\/?([^\/]*)\/ ]]; then/' "$F" "fetch: non-https or relative redirects accepted"
+mut F3 $FL 's/\(\(hop <= LAB_FETCH_MAX_HOPS\)\) \|\|/true ||/' "$F" "fetch: redirect count not limited"
+mut F4 $FL 's/\[\[ "\$got" == "\$want" \]\] \|\| \{ rm -f "\$part"/true || { rm -f "\$part"/' "$F" "fetch: downloaded SHA-256 not compared"
+mut F5 $FL 's/curl -q --globoff --proto =https --tlsv1\.2 --max-redirs 0 --connect-timeout 15 \\\n/curl -q --globoff --tlsv1.2 --max-redirs 0 --connect-timeout 15 \\\n/' "$F" "fetch: curl not restricted to https"
+mut F6 $FL 's/--max-redirs 0 --connect-timeout 15 \\\n/--location --connect-timeout 15 \\\n/' "$F" "fetch: curl follows redirects itself"
 mut F7 $FE 's/if \[\[ -f "\$dest" && ! -L "\$dest" && /if false \&\& [[ -f "\$dest" \&\& ! -L "\$dest" \&\& /' "$F" "fetch: already-cached inputs downloaded again"
 mut F8 $FE 's/\[\[ " \$\{LAB_CLUSTER_DEF_FILE_INPUTS\[\*\]\} " == \*" \$p "\* \]\] \|\| die/true || die/' "$F" "fetch: unknown input names accepted"
 # ---- bootstrap barrier (guard.sh)
@@ -107,8 +107,8 @@ mut O18 $OV 's/\n\t\tand all\(\.list\[\]; \(\.name \| length\) > 0 and \(\.state
 mut O19 $OV 's/if ! obs_inv_has "\$vm"; then OBS_CLASS=absent; return 0; fi\n\tstate="\$\(obs_inv_state "\$vm"\)"\n\tif \[\[ -z "\$state" \]\]; then\n\t\tOBS_CLASS=unverifiable/state="\$(obs_inv_state "\$vm")"\n\tif [[ -z "\$state" ]]; then\n\t\tOBS_CLASS=absent/' "$V" "classify: a row with an empty state treated as absent"
 mut O20 $OV 's/if \(\(rc != 0\)\); then OBS_DETAIL="cloud-init not done \(exit/if false; then OBS_DETAIL="cloud-init not done (exit/' "$V" "health: cloud-init exit code ignored"
 mut O21 $OV 's/obs_inv_has\(\) \{ jq -e --arg n "\$1" .any\(\.list\[\]; \.name == \$n\)./obs_inv_has() { jq -e --arg n "\$1" '"'"'any(.list[]; .name == \$n and .state != "")'"'"'/' "$V" "inventory: a row with an empty state reported as no row"
-mut F9 $FE 's/curl -q --globoff/curl --globoff/' "$F" "fetch: user curlrc not disabled (-q missing)"
-mut F10 $FE 's/curl -q --globoff/curl -q/' "$F" "fetch: URL globbing not disabled"
+mut F9 $FL 's/curl -q --globoff/curl --globoff/' "$F" "fetch: user curlrc not disabled (-q missing)"
+mut F10 $FL 's/curl -q --globoff/curl -q/' "$F" "fetch: URL globbing not disabled"
 # ---- vms.sh
 mut V1 $VM 's/\[\[ "\$answer" == "\$want" \]\] \|\| die/true || die/' "$V" "delete: typed confirmation not compared"
 mut V2 $VM 's/\tlab_guard_bootstrap delete "\$@" \|\| die "targets changed after the confirmation/\ttrue || die "targets changed after the confirmation/' "$V" "delete: targets not re-checked after the confirmation"

@@ -1,0 +1,250 @@
+SPEC-001 T10b G2: local checks after the Codex review fixes R9 and R26 (fake tools only; no network, no VMs, no installs)
+date: 2026-12-07
+branch: spec-001-a1-cni, base commit 2bf13a2; G2 changes uncommitted (working tree)
+supersedes: evidence/dev/2026-12-07-spec-001-t10b-g2-local-checks.txt (kept unchanged)
+
+## Fixes
+R9 (scripts/lib/resolve-g3a.sh):
+  - Packages read as deb822: continuation lines joined to their field; Pre-Depends and Depends both read.
+  - Only 'name' and 'name (OP version)' with OP in << <= = >= >> are evaluated; alternatives, architecture
+    qualifiers, the obsolete < and >, unknown operators, epochs and versions outside the comparable syntax stop the run.
+  - sort -V replaced by the deb-version(7) comparison (upstream and revision; ~ before the end, the end before
+    letters, letters before other characters; digit runs numeric). Epochs are refused, as before.
+  - A relation that cannot be compared stops the run instead of counting as not satisfied.
+R26: the install-cni-plugin init container must be exactly 'cp -f /flannel /opt/cni/bin/flannel' (word for word).
+
+New cases: c_dep_continuation, c_dep_continuation_constraint, c_predepends, c_dep_operator, c_dep_obsolete_gt,
+  c_dep_archq, c_dep_alternative, c_dep_tilde, c_dep_tilde_upper, c_dep_numeric, c_dep_revision, c_dep_epoch_want,
+  c_dep_bad_version, c_init_source, c_init_extra_arg, c_init_no_force (108 -> 124 cases).
+New or changed mutations: A6 (rewritten), A11-A18, Q11 (rewritten), Q14, Q15 (95 -> 105).
+
+working tree files changed or added:
+   M Makefile
+   M README.md
+   M scripts/cluster/fetch-inputs.sh
+   M scripts/lib/cluster-def.sh
+   M specs/001-lab-foundation/tasks.md
+   M tests/fetch_inputs_test.sh
+   M tests/lib/pins_fixture.sh
+   M tests/mutation/spec001_t10a.sh
+  ?? evidence/dev/2026-12-07-spec-001-t10b-g2-local-checks-2.txt
+  ?? evidence/dev/2026-12-07-spec-001-t10b-g2-local-checks.txt
+  ?? scripts/cluster/resolve-pins.sh
+  ?? scripts/cluster/t10b-evidence.sh
+  ?? scripts/lib/fetch.sh
+  ?? scripts/lib/resolve-core.sh
+  ?? scripts/lib/resolve-g3a.sh
+  ?? tests/fetch_lib_test.sh
+  ?? tests/lib/t10b_fixture.sh
+  ?? tests/mutation/spec001_t10b.sh
+  ?? tests/resolve_pins_test.sh
+  ?? tests/t10b_evidence_test.sh
+
+## make check (exit 0, 232s)
+  ok  	github.com/Franklin-Osede/observability-lab/workload/incident-workload	1.422s
+  shellcheck: ok
+  guard tests: 63 passed, 0 failed
+  doctor tests: 40 passed, 0 failed
+  pins tests: 244 passed, 0 failed
+  fetch-inputs tests: 16 passed, 0 failed
+  fetch library tests: 38 passed, 0 failed
+  resolve-pins tests: 141 passed, 0 failed (124 cases)
+  t10b-evidence tests: 19 passed, 0 failed
+  vms tests: 79 passed, 0 failed
+  label-nodes tests: 38 passed, 0 failed
+  load-image tests: 39 passed, 0 failed
+  deploy-workload tests: 47 passed, 0 failed
+
+## tests/mutation/spec001_t10a.sh (t10a rc=0 2346s)
+| ID | Mutation | Result | Failing tests |
+|---|---|---|---|
+| T1 | parser: any characters accepted in values | KILLED | pins_test.sh guard_test.sh |
+| T2 | parser: floating aliases (latest, current) accepted | KILLED | pins_test.sh |
+| T-name | parser: type name not validated | KILLED | guard_test.sh |
+| T-cpus | parser: type cpus not validated | KILLED | pins_test.sh |
+| T-size | parser: type size not validated | KILLED | pins_test.sh |
+| T-cidr | parser: type cidr not validated | KILLED | pins_test.sh |
+| T-sha256 | parser: type sha256 not validated | KILLED | pins_test.sh |
+| T-fpr | parser: type fpr not validated | KILLED | pins_test.sh |
+| T-kernel | parser: type kernel not validated | KILLED | pins_test.sh |
+| T-semver | parser: type semver not validated | KILLED | pins_test.sh |
+| T-debver | parser: type debver not validated | KILLED | pins_test.sh |
+| T-path | parser: type path not validated | KILLED | pins_test.sh |
+| T-digest | parser: type digest not validated | KILLED | pins_test.sh |
+| T-image | parser: type image not validated | KILLED | pins_test.sh |
+| T3 | parser: URL host not checked | KILLED | pins_test.sh |
+| T4 | parser: image URL not required in a dated release directory | KILLED | pins_test.sh |
+| T5 | parser: unknown keys accepted | KILLED | pins_test.sh guard_test.sh |
+| T6 | parser: duplicate keys accepted | KILLED | pins_test.sh guard_test.sh |
+| T7 | parser: missing keys of a requested group accepted | KILLED | pins_test.sh guard_test.sh |
+| C1 | closure: pins group not required | KILLED | pins_test.sh vms_test.sh |
+| C2 | closure: cached file SHA-256 not compared | KILLED | pins_test.sh |
+| C3 | closure: cached file may be a symlink | KILLED | pins_test.sh |
+| C4 | closure: flannel manifest SHA-256 not compared | KILLED | pins_test.sh |
+| C5 | closure: flannel manifest images not compared with the pins | KILLED | pins_test.sh |
+| F1 | fetch: redirect host allowlist not applied | KILLED | fetch_inputs_test.sh |
+| F2 | fetch: non-https or relative redirects accepted | KILLED | fetch_inputs_test.sh |
+| F3 | fetch: redirect count not limited | KILLED | fetch_inputs_test.sh |
+| F4 | fetch: downloaded SHA-256 not compared | KILLED | fetch_inputs_test.sh |
+| F5 | fetch: curl not restricted to https | KILLED | fetch_inputs_test.sh |
+| F6 | fetch: curl follows redirects itself | KILLED | fetch_inputs_test.sh |
+| F7 | fetch: already-cached inputs downloaded again | KILLED | fetch_inputs_test.sh |
+| F8 | fetch: unknown input names accepted | KILLED | fetch_inputs_test.sh |
+| B1 | barrier create: target identity skipped | KILLED | vms_test.sh |
+| B2 | barrier create: host closure skipped | KILLED | vms_test.sh |
+| B3 | barrier create: owned but unhealthy VM accepted | KILLED | vms_test.sh |
+| B4 | barrier create: target not re-checked as absent | KILLED | vms_test.sh |
+| B5 | barrier delete: target identity skipped | KILLED | vms_test.sh |
+| B6 | barrier delete: names not checked | KILLED | vms_test.sh |
+| B7 | barrier delete: ownership not required | KILLED | vms_test.sh |
+| B8 | barrier delete: private IPv4 not required | KILLED | vms_test.sh |
+| B9 | names: a VM named twice accepted | KILLED | vms_test.sh |
+| O1 | inventory: multipass list failure ignored | KILLED | vms_test.sh |
+| O2 | inventory: structure not validated | KILLED | vms_test.sh |
+| O3 | inventory: duplicate names accepted | KILLED | vms_test.sh |
+| O4 | classify: read failure reported as unmarked | KILLED | vms_test.sh |
+| O5 | classify: stopped VMs not distinguished | KILLED | vms_test.sh |
+| O6 | classify: marker digest not compared (any marker owned) | KILLED | vms_test.sh |
+| O7 | marker: not bound to the VM name | KILLED | vms_test.sh |
+| O8 | health: cloud-init status not checked | KILLED | vms_test.sh |
+| O9 | health: CPU count not checked | KILLED | vms_test.sh |
+| O10 | health: memory not checked | KILLED | vms_test.sh |
+| O11 | health: disk not checked | KILLED | vms_test.sh |
+| O12 | health: size above the pinned value accepted | KILLED | vms_test.sh |
+| O13 | health: private IPv4 not checked | KILLED | vms_test.sh |
+| O14 | lock: an existing lock is not respected | KILLED | vms_test.sh |
+| O15 | token: permissions not checked | KILLED | vms_test.sh |
+| O16 | intents: launch entries never found | KILLED | vms_test.sh |
+| O17 | intents: entries not written | KILLED | vms_test.sh |
+| O18 | inventory: empty name or state accepted | KILLED | vms_test.sh |
+| O19 | classify: a row with an empty state treated as absent | KILLED | vms_test.sh |
+| O20 | health: cloud-init exit code ignored | KILLED | vms_test.sh |
+| O21 | inventory: a row with an empty state reported as no row | KILLED | vms_test.sh |
+| F9 | fetch: user curlrc not disabled (-q missing) | KILLED | fetch_inputs_test.sh |
+| F10 | fetch: URL globbing not disabled | KILLED | fetch_inputs_test.sh |
+| V1 | delete: typed confirmation not compared | KILLED | vms_test.sh |
+| V2 | delete: targets not re-checked after the confirmation | KILLED | vms_test.sh |
+| V3 | delete: other VMs not verified unchanged | KILLED | vms_test.sh |
+| V4 | create: non-zero launch exit ignored when the VM looks healthy | KILLED | vms_test.sh |
+| V5 | create: barrier not evaluated again before each launch | KILLED | vms_test.sh |
+| V6 | create: closure not run before the token and multipass | KILLED | vms_test.sh |
+| V7 | create: launched VM not required to be owned | KILLED | vms_test.sh |
+| V8 | create: identity not checked before the lock and state directory | KILLED | vms_test.sh |
+
+mutations: 72, killed: 72, survived or not applied: 0
+
+## tests/mutation/spec001_t10b.sh (t10b rc=0 665s)
+| ID | Mutation | Result | Failing tests |
+|---|---|---|---|
+| M1 | memory: credential reflection not checked | KILLED | fetch_lib_test.sh resolve_pins_test.sh:c_ghcr_refl_hdr |
+| M2 | memory: size limit not enforced | KILLED | fetch_lib_test.sh |
+| M3 | memory: capture not bounded while reading | KILLED | fetch_lib_test.sh |
+| M4 | memory: HTTP 200 not required | KILLED | fetch_lib_test.sh resolve_pins_test.sh:c_ghcr_403 |
+| M5 | memory: Content-Length not compared | KILLED | fetch_lib_test.sh |
+| M6 | memory: pipeline status ignored | KILLED | fetch_lib_test.sh |
+| M7 | memory: more than one status line accepted | KILLED | fetch_lib_test.sh |
+| M8 | memory: non-ASCII header bytes accepted | KILLED | fetch_lib_test.sh |
+| M9 | memory: redirect hosts allowed | KILLED | fetch_lib_test.sh |
+| M10 | initial host not checked | KILLED | fetch_lib_test.sh |
+| M11 | credential passed as a curl argument | KILLED | fetch_lib_test.sh resolve_pins_test.sh:c_success |
+| M12 | tracing left on around the credential (fetch) | KILLED | fetch_lib_test.sh |
+| M13 | Content-Type not validated | KILLED | fetch_lib_test.sh |
+| M14 | header temp file kept after success | KILLED | fetch_lib_test.sh |
+| M15 | credential not sent on stdin | KILLED | fetch_lib_test.sh resolve_pins_test.sh:c_success |
+| G1 | key fingerprint not compared | KILLED | resolve_pins_test.sh:c_key_fpr |
+| G2 | key file may hold several primary keys | KILLED | resolve_pins_test.sh:c_key_two |
+| G3 | revoked key accepted | KILLED | resolve_pins_test.sh:c_key_revoked |
+| G4 | expired key accepted | KILLED | resolve_pins_test.sh:c_key_expired |
+| G5 | gpgv bad status lines ignored | KILLED | resolve_pins_test.sh:c_sums_expkeysig |
+| G6 | gpgv exit status ignored | KILLED | resolve_pins_test.sh:c_sums_exit |
+| G7 | several VALIDSIG lines accepted | KILLED | resolve_pins_test.sh:c_sums_two_validsig |
+| G8 | signing subkey compared instead of the primary key | KILLED | resolve_pins_test.sh:c_success |
+| G9 | signer not compared with the expected keys (defence in depth) | KILLED | b_runc_sig |
+| U1 | .manifest not compared with its signed line | KILLED | resolve_pins_test.sh:c_manifest_hash |
+| U2 | checksum line not required exactly once | KILLED | resolve_pins_test.sh:c_img_not_listed |
+| U3 | oldest release chosen instead of the newest | KILLED | resolve_pins_test.sh:c_success |
+| A1 | apt key change after first use accepted | KILLED | resolve_pins_test.sh:c_k8s_key_changed |
+| A2 | Packages not compared with InRelease | KILLED | resolve_pins_test.sh:c_packages_hash |
+| A3 | 1.37.2 revision not required exactly once | KILLED | resolve_pins_test.sh:c_kubeadm_two c_kubectl_missing |
+| A4 | unpinned same-repo dependency accepted | KILLED | resolve_pins_test.sh:c_unexpected_dep |
+| A5 | several satisfying versions accepted | KILLED | resolve_pins_test.sh:c_cni_two |
+| A6 | dependency version constraints ignored | KILLED | resolve_pins_test.sh:c_success |
+| A11 | Depends continuation lines dropped | KILLED | resolve_pins_test.sh:c_dep_continuation c_dep_continuation_constraint |
+| A12 | unsupported relation syntax skipped instead of refused | KILLED | resolve_pins_test.sh:c_dep_operator c_dep_obsolete_gt c_dep_archq c_dep_alternative |
+| A13 | tilde sorts after the end of the string (not Debian order) | KILLED | resolve_pins_test.sh:c_dep_tilde c_dep_tilde_upper |
+| A14 | digit runs compared as strings | KILLED | resolve_pins_test.sh:c_dep_numeric |
+| A15 | Debian revision ignored | KILLED | resolve_pins_test.sh:c_dep_revision |
+| A16 | uncomparable package versions accepted | KILLED | resolve_pins_test.sh:c_dep_bad_version |
+| A17 | uncomparable dependency version accepted | KILLED | resolve_pins_test.sh:c_dep_epoch_want |
+| A18 | Pre-Depends not read | KILLED | resolve_pins_test.sh:c_predepends |
+| A7 | kubernetes-cni size limit not applied | KILLED | resolve_pins_test.sh:c_cni_big |
+| A8 | .deb not compared with Packages | KILLED | resolve_pins_test.sh:c_deb_hash |
+| A9 | several data members accepted | KILLED | resolve_pins_test.sh:c_deb_two_members |
+| A10 | zstd presence not checked | KILLED | resolve_pins_test.sh:c_deb_zst_missing |
+| H1 | draft release accepted | KILLED | resolve_pins_test.sh:c_cd_draft |
+| H2 | prerelease accepted | KILLED | resolve_pins_test.sh:c_cd_prerelease c_fl_prerelease |
+| H3 | API digest not required | KILLED | resolve_pins_test.sh:c_cd_no_digest |
+| H4 | tag may resolve to something other than a commit | KILLED | resolve_pins_test.sh:c_tag_tree |
+| H5 | annotated tag not dereferenced | KILLED | resolve_pins_test.sh:c_tag_annotated |
+| H6 | containerd .sha256sum not compared with its API digest | KILLED | resolve_pins_test.sh:c_sum_vs_api |
+| H7 | tarball checksum line not compared | KILLED | resolve_pins_test.sh:c_sum_line |
+| H8 | runc-version may have several lines | KILLED | resolve_pins_test.sh:c_runc_version |
+| H9 | runc signature file not compared with its API digest | KILLED | resolve_pins_test.sh:c_runc_asc |
+| K1 | source regex may match several lines | KILLED | resolve_pins_test.sh:c_etcd_two c_delegate_two c_two_kernels |
+| K2 | agnhost VERSION not compared | KILLED | resolve_pins_test.sh:c_agnhost_version |
+| K3 | agnhost subcommands not required | KILLED | resolve_pins_test.sh:c_agnhost_subcmd |
+| K4 | agnhost entrypoint not checked | KILLED | resolve_pins_test.sh:c_agnhost_entrypoint |
+| K5 | connect --timeout not checked | KILLED | resolve_pins_test.sh:c_agnhost_timeout |
+| K6 | connect DNS class not checked | KILLED | resolve_pins_test.sh:c_agnhost_dns |
+| K7 | netexec --http-port not checked | KILLED | resolve_pins_test.sh:c_agnhost_port |
+| K8 | connect exit 1 not checked | KILLED | resolve_pins_test.sh:c_agnhost_exit |
+| K9 | agnhost COPY to /agnhost not checked | KILLED | resolve_pins_test.sh:c_agnhost_copy |
+| Q1 | flannel manifest not compared with its API digest | KILLED | resolve_pins_test.sh:c_fl_digest |
+| Q2 | flannel Network not compared with OBS_POD_CIDR | KILLED | resolve_pins_test.sh:c_fl_network |
+| Q3 | flannel image count not checked | KILLED | resolve_pins_test.sh:c_fl_three_images |
+| Q4 | flannel images outside ghcr.io accepted | KILLED | resolve_pins_test.sh:c_fl_dreg |
+| Q5 | explicit delegate.type ignored | KILLED | resolve_pins_test.sh:c_explicit_missing c_explicit_present |
+| Q6 | explicit delegate.ipam.type ignored | KILLED | resolve_pins_test.sh:c_explicit_ipam |
+| Q7 | loopback requirement dropped | KILLED | resolve_pins_test.sh:c_q1_loopback |
+| Q8 | required plugins not checked against the package | KILLED | resolve_pins_test.sh:c_q1_bridge c_q1_portmap |
+| Q9 | flannel in the package accepted | KILLED | resolve_pins_test.sh:c_q1_flannel |
+| Q10 | containerd CNI directory not compared | KILLED | resolve_pins_test.sh:c_bindir |
+| Q11 | init container argument list not checked | KILLED | resolve_pins_test.sh:c_init_path c_init_source c_init_extra_arg c_init_no_force |
+| Q14 | init container source path not checked | KILLED | resolve_pins_test.sh:c_init_source |
+| Q15 | extra init container arguments accepted | KILLED | resolve_pins_test.sh:c_init_extra_arg |
+| Q12 | other writers into /opt/cni/bin accepted | KILLED | resolve_pins_test.sh:c_other_writer |
+| Q13 | internal loopback assumed on | KILLED | resolve_pins_test.sh:c_success |
+| I1 | direct manifest accepted (D-SINGLE) | KILLED | resolve_pins_test.sh:c_reg_direct |
+| I2 | Docker-Content-Digest not compared | KILLED | resolve_pins_test.sh:c_reg_header |
+| I3 | several arm64 entries accepted | KILLED | resolve_pins_test.sh:c_reg_two_arm64 |
+| I4 | arm64 manifest not compared with the index entry | KILLED | resolve_pins_test.sh:c_reg_arm64_hash |
+| I5 | body mediaType not compared with Content-Type | KILLED | resolve_pins_test.sh:c_reg_mediatype |
+| I6 | index without an arm64 v8 entry accepted | KILLED | resolve_pins_test.sh:c_reg_v7 |
+| I7 | token reflection in the token response not checked | KILLED | resolve_pins_test.sh:c_ghcr_tok_refl |
+| I8 | tracing left on around the token (resolver) | KILLED | resolve_pins_test.sh:c_bash_x |
+| I9 | unexpected Content-Type accepted | KILLED | resolve_pins_test.sh:c_reg_ctype |
+| E1 | manifest hash not compared with run.ok first | KILLED | resolve_pins_test.sh:b_manifest_altered b_runok_other_m |
+| E2 | staged files not re-hashed | KILLED | resolve_pins_test.sh:b_staged_altered |
+| E3 | run.ok may be a symlink | KILLED | resolve_pins_test.sh:b_runok_symlink |
+| E4 | evidence need not end with resolver-exit: 0 | KILLED | resolve_pins_test.sh:b_evidence_tail |
+| E5 | unlisted staged files accepted | KILLED | resolve_pins_test.sh:b_unlisted_file |
+| E6 | G3b entry check skipped | KILLED | resolve_pins_test.sh:b_no_runok |
+| E7 | G3b accepts another apt key | KILLED | resolve_pins_test.sh:b_key_mismatch |
+| E8 | runc signature not verified in G3b | KILLED | resolve_pins_test.sh:b_runc_sig |
+| E9 | runc with a bad signature left in the cache | KILLED | resolve_pins_test.sh:b_runc_sig |
+| E10 | already present cache entries not recognised | KILLED | resolve_pins_test.sh:b_success |
+| E11 | dirty working tree accepted | KILLED | resolve_pins_test.sh:c_dirty_tree |
+| E12 | evidence not re-read before the marker | KILLED | resolve_pins_test.sh:c_fault_reread |
+| W1 | evidence file may be overwritten (noclobber off) | KILLED | t10b_evidence_test.sh |
+| W2 | evidence not re-read after the append | KILLED | t10b_evidence_test.sh |
+| W3 | marker manifest hash not compared | KILLED | t10b_evidence_test.sh |
+| W4 | a failed resolver may still be published | KILLED | t10b_evidence_test.sh |
+| W5 | failed append ignored | KILLED | t10b_evidence_test.sh |
+| W6 | marker.pending kept after a refusal | KILLED | t10b_evidence_test.sh |
+mutations: 105, killed: 105, survived or not applied: 0
+
+## Incident (recorded in the previous evidence file, repeated here)
+During debugging of the first G2 version one ad-hoc command ran with an empty work directory, so the real curl
+made one anonymous token request to ghcr.io (no credentials sent; the token was printed to the terminal only, not
+stored). Not part of any test run. Every ad-hoc command since then checks that the fake curl is first on PATH;
+no ad-hoc command outside the test scripts was run for these fixes.
