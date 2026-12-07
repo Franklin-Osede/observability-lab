@@ -85,8 +85,8 @@ mut G2 $RC '[[ "$pubs" == 1 ]] ||' "$T" "$R:c_key_two" "key file may hold severa
 mut G3 $RC '[[ "$validity" != r ]] ||' "$T" "$R:c_key_revoked" "revoked key accepted"
 mut G4 $RC '[[ -z "$expiry" || ("$expiry" =~ ^[0-9]+$ && "$expiry" -gt "$now") ]] ||' "$T" "$R:c_key_expired" "expired key accepted"
 mut G5 $RC 'if printf '"'"'%s\n'"'"' "$status" | grep -Eq' 'if false && printf '"'"'%s\n'"'"' "$status" | grep -Eq' "$R:c_sums_expkeysig" "gpgv bad status lines ignored"
-mut G6 $RC '((rc == 0)) || rp_die "gpgv exited $rc"' ':' "$R:c_sums_exit" "gpgv exit status ignored"
-mut G7 $RC '[[ "$n" == 1 ]] || rp_die "expected exactly one VALIDSIG' "$T rp_die \"x" "$R:c_sums_two_validsig" "several VALIDSIG lines accepted"
+mut G6 $RC '((rc == 0)) || rp_gpgv_fail "gpgv exited $rc"' ':' "$R:c_sums_exit" "gpgv exit status ignored"
+mut G7 $RC '[[ "$n" == 1 ]] || rp_gpgv_fail "expected exactly one VALIDSIG' "$T rp_gpgv_fail \"x" "$R:c_sums_two_validsig" "several VALIDSIG lines accepted"
 mut G8 $RC "primary=\"\$(echo \"\$line\" | awk '{print (NF >= 12 ? \$12 : \$3)}')\"" "primary=\"\$(echo \"\$line\" | awk '{print \$3}')\"" "$R:c_success" "signing subkey compared instead of the primary key"
 mut G9 $RC '[[ ",$expected," == *",$primary,"* ]] ||' "$T" "$R:c_sums_other_key b_runc_sig" "signer not compared with the expected keys (defence in depth)"
 # ---- Ubuntu and apt (R1-R10)
@@ -148,6 +148,12 @@ mut Q10 $RG '[[ "$bindir" == /opt/cni/bin ]] ||' "$T" "$R:c_bindir" "containerd 
 mut Q11 $RG "[[ \"\$words\" == \$'cp\\n-f\\n/flannel\\n/opt/cni/bin/flannel' ]] ||" "$T" "$R:c_init_path c_init_source c_init_extra_arg c_init_no_force" "init container argument list not checked"
 mut Q14 $RG "\$'cp\\n-f\\n/flannel\\n/opt/cni/bin/flannel' ]]" "\$'cp\\n-f\\n'*\$'\\n/opt/cni/bin/flannel' ]]" "$R:c_init_source" "init container source path not checked"
 mut Q15 $RG "\$'cp\\n-f\\n/flannel\\n/opt/cni/bin/flannel' ]]" "\$'cp\\n-f\\n/flannel\\n/opt/cni/bin/flannel'* ]]" "$R:c_init_extra_arg" "extra init container arguments accepted"
+# ---- rp_gpgv clearsigned output (G3a run 1: GnuPG 2.5 --output FILE writes FILE.part)
+mut V1 $RC '--status-fd 3 --output - --keyring' '--status-fd 3 --output "$out" --keyring' "$R:c_success,c_inrelease_stdout" "clearsigned text requested with --output FILE again"
+mut V2 $RC '[[ -f "$tmp" && ! -L "$tmp" && -s "$tmp" ]] ||' '[[ -f "$tmp" && ! -L "$tmp" ]] ||' "$R:c_inrelease_empty_text" "empty signed text accepted"
+mut V3 $RC '[[ -n "${tmp:-}" ]] && rm -f "$tmp"' ':' "$R:c_inrelease_badsig,c_inrelease_wrong_key,c_inrelease_empty_text" "temporary file left after a refusal"
+mut V4 $RC 'mv "$tmp" "$out" ||' 'cp "$tmp" "$out" ||' "$R:c_inrelease_stdout" "temporary file kept next to the verified text"
+mut V5 $RC '--status-fd 3 --output -' '--status-fd 1 --output -' "$R:c_success,c_inrelease_stdout" "status mixed into the signed text"
 mut Q12 $RG '[[ "$ndst" == 1 ]] ||' "$T" "$R:c_other_writer" "other writers into /opt/cni/bin accepted"
 mut Q13 $RG 'if [[ "$(rp_count_re "$cfg"' 'if true || [[ "$(rp_count_re "$cfg"' "$R:c_success" "internal loopback assumed on"
 # ---- registries and GHCR (R31-R52)

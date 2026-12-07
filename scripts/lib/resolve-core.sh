@@ -169,29 +169,49 @@ rp_keyring() {
 # VALIDSIG whose primary-key fingerprint (last field when a subkey signed,
 # else the first) is in EXPECTED (comma-separated); no bad status. Sets
 # RP_SIGNER (signing key) and RP_PRIMARY.
+# Detached signatures (R4, runc): status on stdout, nothing written.
+# Clearsigned files (--output FILE, R7): gpgv writes the signed text to
+# stdout (--output -; with "--output FILE" GnuPG 2.5 leaves FILE.part) into
+# FILE.verify.tmp in the staging directory, and the status goes to file
+# descriptor 3. FILE is created, by renaming the temporary file, only after
+# every check passed and the text is not empty; on any failure the temporary
+# file is removed and FILE stays absent.
 rp_gpgv() {
-	local keyring="$1" expected="$2" sig="$3" data="" out="" h status rc=0 n line primary
+	local keyring="$1" expected="$2" sig="$3" data="" out="" tmp="" h status rc=0 n line primary
 	shift 3
 	if [[ $# -gt 0 && "$1" != --output ]]; then data="$1"; shift; fi
 	if [[ "${1:-}" == --output ]]; then out="$2"; fi
 	h="$(rp_gpghome)"
-	local -a args=(--homedir "$h" --status-fd 1)
-	[[ -n "$out" ]] && args+=(--output "$out")
-	args+=(--keyring "$keyring" "$sig")
-	[[ -n "$data" ]] && args+=("$data")
-	status="$(gpgv "${args[@]}" 2>/dev/null)" || rc=$?
-	if printf '%s\n' "$status" | grep -Eq '^\[GNUPG:\] (BADSIG|ERRSIG|EXPKEYSIG|REVKEYSIG|EXPSIG|NO_PUBKEY)( |$)'; then
-		rp_die "signature check failed: $(printf '%s\n' "$status" | grep -Eo '(BADSIG|ERRSIG|EXPKEYSIG|REVKEYSIG|EXPSIG|NO_PUBKEY)' | head -1)"
+	if [[ -n "$out" ]]; then
+		tmp="$out.verify.tmp"
+		[[ ! -e "$out" && ! -e "$tmp" ]] || rp_die "$(basename "$out") or its temporary file already exists"
+		status="$(gpgv --homedir "$h" --status-fd 3 --output - --keyring "$keyring" "$sig" 3>&1 1>"$tmp" 2>/dev/null)" || rc=$?
+	else
+		local -a args=(--homedir "$h" --status-fd 1 --keyring "$keyring" "$sig")
+		[[ -n "$data" ]] && args+=("$data")
+		status="$(gpgv "${args[@]}" 2>/dev/null)" || rc=$?
 	fi
-	((rc == 0)) || rp_die "gpgv exited $rc"
+	if printf '%s\n' "$status" | grep -Eq '^\[GNUPG:\] (BADSIG|ERRSIG|EXPKEYSIG|REVKEYSIG|EXPSIG|NO_PUBKEY)( |$)'; then
+		rp_gpgv_fail "signature check failed: $(printf '%s\n' "$status" | grep -Eo '(BADSIG|ERRSIG|EXPKEYSIG|REVKEYSIG|EXPSIG|NO_PUBKEY)' | head -1)"
+	fi
+	((rc == 0)) || rp_gpgv_fail "gpgv exited $rc"
 	n="$(printf '%s\n' "$status" | grep -c '^\[GNUPG:\] VALIDSIG ' || true)"
-	[[ "$n" == 1 ]] || rp_die "expected exactly one VALIDSIG, found $n"
+	[[ "$n" == 1 ]] || rp_gpgv_fail "expected exactly one VALIDSIG, found $n"
 	line="$(printf '%s\n' "$status" | grep '^\[GNUPG:\] VALIDSIG ')"
 	RP_SIGNER="$(echo "$line" | awk '{print $3}')"
 	primary="$(echo "$line" | awk '{print (NF >= 12 ? $12 : $3)}')"
-	[[ "$primary" =~ ^[0-9A-F]{40}$ ]] || rp_die "VALIDSIG without a valid fingerprint"
-	[[ ",$expected," == *",$primary,"* ]] || rp_die "signed by $primary, not by the expected key"
+	[[ "$primary" =~ ^[0-9A-F]{40}$ ]] || rp_gpgv_fail "VALIDSIG without a valid fingerprint"
+	[[ ",$expected," == *",$primary,"* ]] || rp_gpgv_fail "signed by $primary, not by the expected key"
+	if [[ -n "$out" ]]; then
+		[[ -f "$tmp" && ! -L "$tmp" && -s "$tmp" ]] || rp_gpgv_fail "gpgv wrote no signed text for $(basename "$out")"
+		mv "$tmp" "$out" || rp_gpgv_fail "cannot rename the verified text to $(basename "$out")"
+	fi
 	RP_PRIMARY="$primary"
+}
+# rp_gpgv_fail REASON: removes rp_gpgv's temporary file (if any), then stops.
+rp_gpgv_fail() {
+	[[ -n "${tmp:-}" ]] && rm -f "$tmp"
+	rp_die "$1"
 }
 
 # ---- GitHub

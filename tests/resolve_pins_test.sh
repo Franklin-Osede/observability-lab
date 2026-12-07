@@ -319,6 +319,25 @@ c_inrelease_badsig() {
 	text_edit "$T10B_APT/InRelease" '$s/$/x/'
 	g3a
 	check "R7 InRelease altered: BADSIG, refused" "$(fails_g3a R7 "BADSIG" && echo yes)"
+	check "  no R7-Release and no temporary file left after the refusal" "$(r7_absent && echo yes)"
+}
+# r7_absent: neither the verified text nor its temporary file is in staging.
+r7_absent() { [[ -d "$RD" && ! -e "$RD/R7-Release" && ! -e "$RD/R7-Release.verify.tmp" && ! -e "$RD/R7-Release.part" ]]; }
+c_inrelease_empty_text() {
+	text_edit "$T10B_APT/InRelease" '1s/$/ text=empty/'
+	g3a
+	check "R7 good signature but no signed text written: refused at R7, R7-Release absent, Packages not requested" \
+		"$(fails_g3a R7 "gpgv wrote no signed text for R7-Release" && r7_absent && ! grep -q '/Packages' "$FAKE_LOG" && echo yes)"
+}
+c_inrelease_wrong_key() {
+	text_edit "$T10B_APT/InRelease" "1s/primary=$T10B_KFPR/primary=$T10B_UFPR/"
+	g3a
+	check "R7 InRelease signed by a key outside the keyring: refused, no temporary file left" "$(fails_g3a R7 "NO_PUBKEY" && r7_absent && echo yes)"
+}
+c_inrelease_stdout() {
+	g3a
+	check "R7: gpgv called with --output - and --status-fd 3; the text reaches R7-Release, not a .part file" \
+		"$(succeeded && grep -q -- '--status-fd 3 --output - ' "$FAKE_LOG.gpgv" && [[ -s $RD/R7-Release && ! -e $RD/R7-Release.part && ! -e $RD/R7-Release.verify.tmp ]] && grep -q '^R7-Release$' <(awk '{print $2}' "$RD/stage-manifest.sha256") && echo yes)"
 }
 c_packages_hash() {
 	text_edit "$T10B_APT/Packages" '1s/^/X/'

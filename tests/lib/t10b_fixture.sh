@@ -129,12 +129,16 @@ FAKE
 #!/usr/bin/env bash
 # Fake gpgv. Detached signature: "FAKESIG primary=<FPR> signer=<FPR> sha=<sha256 of data>".
 # Clearsigned: first line "FAKECLEARSIG ..." with sha of the rest. Optional
-# fields: status=<KEYWORD> (emitted), validsig=<n>, exit=<code>.
-home="" out="" keyring="" pos=()
+# fields: status=<KEYWORD> (emitted), validsig=<n>, exit=<code>, text=empty
+# (no signed text written). Like GnuPG 2.5.24: status lines go to the
+# --status-fd descriptor; "--output -" writes the signed text to stdout,
+# "--output FILE" writes FILE.part and never FILE.
+printf 'gpgv %s\n' "$*" >>"${FAKE_LOG:-/dev/null}.gpgv"
+home="" out="" keyring="" sfd=2 pos=()
 while (($#)); do
 	case $1 in
 		--homedir) home=$2; shift ;;
-		--status-fd) shift ;;
+		--status-fd) sfd=$2; shift ;;
 		--output) out=$2; shift ;;
 		--keyring) keyring=$2; shift ;;
 		--version) echo "gpgv (GnuPG) fake"; exit 0 ;;
@@ -147,19 +151,22 @@ done
 sig=${pos[0]} data=${pos[1]:-}
 first=$(head -1 "$sig")
 field() { printf '%s\n' "$first" | tr ' ' '\n' | sed -n "s/^$1=//p"; }
-primary=$(field primary) signer=$(field signer) want=$(field sha) status=$(field status) nv=$(field validsig) ex=$(field exit)
+primary=$(field primary) signer=$(field signer) want=$(field sha) status=$(field status) nv=$(field validsig) ex=$(field exit) text=$(field text)
+st() { echo "$*" >&"$sfd"; }
 case $first in
 	FAKECLEARSIG*) got=$(tail -n +2 "$sig" | shasum -a 256 | awk '{print $1}') ;;
 	FAKESIG*) got=$(shasum -a 256 "$data" | awk '{print $1}') ;;
-	*) echo "[GNUPG:] NODATA 1"; exit 2 ;;
+	*) st "[GNUPG:] NODATA 1"; exit 2 ;;
 esac
-grep -q "^pub:[^:]*:[^:]*:$primary\$" "$keyring" || { echo "[GNUPG:] NO_PUBKEY ${primary:24}"; exit 2; }
-[[ $got == "$want" ]] || { echo "[GNUPG:] BADSIG ${signer:24} fake"; exit 1; }
-echo "[GNUPG:] NEWSIG"
-[[ -n $status ]] && echo "[GNUPG:] $status ${signer:24} fake"
-echo "[GNUPG:] GOODSIG ${signer:24} fake"
-for ((i = 0; i < ${nv:-1}; i++)); do echo "[GNUPG:] VALIDSIG $signer 2026-12-01 1764547200 0 4 0 1 10 00 $primary"; done
-[[ -n $out ]] && tail -n +2 "$sig" >"$out"
+grep -q "^pub:[^:]*:[^:]*:$primary\$" "$keyring" || { st "[GNUPG:] NO_PUBKEY ${primary:24}"; exit 2; }
+[[ $got == "$want" ]] || { st "[GNUPG:] BADSIG ${signer:24} fake"; exit 1; }
+st "[GNUPG:] NEWSIG"
+[[ -n $status ]] && st "[GNUPG:] $status ${signer:24} fake"
+st "[GNUPG:] GOODSIG ${signer:24} fake"
+for ((i = 0; i < ${nv:-1}; i++)); do st "[GNUPG:] VALIDSIG $signer 2026-12-01 1764547200 0 4 0 1 10 00 $primary"; done
+if [[ -n $out && $text != empty ]]; then
+	if [[ $out == - ]]; then tail -n +2 "$sig"; else tail -n +2 "$sig" >"$out.part"; fi
+fi
 exit "${ex:-0}"
 FAKE
 	cat >"$b/ar" <<'FAKE'

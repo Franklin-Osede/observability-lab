@@ -1,0 +1,82 @@
+SPEC-001 T10b rp_gpgv fix after G3a run 1: local checks (no network, no VMs, no installs)
+date: 2026-12-07
+branch: spec-001-t10b-gpgv, base commit 081c3d9; changes uncommitted (working tree) when the checks ran
+failed run: evidence/dev/2026-12-07-spec-001-t10b-metadata.txt (RESULT: FAIL at R8, resolver-exit: 1; kept unchanged)
+
+## Problem
+R7 called gpgv with "--output R7-Release". GnuPG 2.5.24 verified the signature (exit 0, one VALIDSIG) but wrote
+the signed text only to R7-Release.part, so R8 read a missing R7-Release and stopped ("InRelease lists neither
+Packages nor Packages.gz exactly once"). The fake gpgv wrote the final file directly, so the tests missed it.
+
+## Fix (scripts/lib/resolve-core.sh, rp_gpgv)
+Clearsigned path (--output FILE, used only by R7): gpgv --status-fd 3 --output -; the signed text goes to stdout,
+redirected to FILE.verify.tmp in staging; the status goes to descriptor 3. The checks are unchanged (no bad
+status, exit 0, exactly one VALIDSIG, primary fingerprint expected). Only then must the temporary file be a
+regular, non-empty file, and it is renamed to FILE. Any failure removes the temporary file (rp_gpgv_fail) and
+leaves FILE absent; the reason is recorded at R7. FILE or its temporary file existing beforehand stops the run.
+Detached path (R4, runc): unchanged (status on stdout, nothing written).
+Fake gpgv (tests/lib/t10b_fixture.sh) now behaves like 2.5.24: status to the --status-fd descriptor,
+"--output -" to stdout, "--output FILE" writes FILE.part only; new field text=empty; arguments logged.
+New cases: c_inrelease_empty_text, c_inrelease_wrong_key, c_inrelease_stdout; c_inrelease_badsig also checks that
+no R7-Release, temporary or .part file is left (131 -> 134 cases).
+Mutations: V1-V5 added; G6 and G7 texts follow the rename to rp_gpgv_fail (112 -> 117).
+
+## Real GnuPG check (gpgv 2.5.24, local copies of the run 1 InRelease and keyring; no network)
+The patched rp_gpgv and release_entry were sourced from the working tree and run on the copies.
+  gpgv: /opt/homebrew/bin/gpgv, gpgv (GnuPG) 2.5.24
+  input sha256: InRelease 5fef5dca6d2d061e9fd7a8bff33d2a0c18d0941d1e9b4852a40b2b5a613ab4e8, keyring 5c463ffcfcb24088da4b049ac7b2c7b61dd9d6a7fa4f24e74eb0a533c53bfa17
+  -- 1. raw interface: gpgv --status-fd 3 --output - (stdout -> file, fd 3 -> file)
+  exit: 0
+  stdout bytes: 656; [GNUPG:] lines on stdout: 0
+  fd 3 VALIDSIG lines: 1; primary (last field): DE15B14486CD377B9E876E1A234654DA9A296436
+  files next to the inputs after the call: R6-k8s-keyring.gpg R7-InRelease 
+  -- 2. rp_gpgv (patched) with --output R7-Release
+  RP_PRIMARY=DE15B14486CD377B9E876E1A234654DA9A296436
+  subshell exit: 0
+  staging after the call: R7-Release 
+  R7-Release equals the raw stdout text: yes
+  release_entry Packages (SHA256 section, exactly once): c9569fb10302ad54cf395a7eaf6d54fbe9ffca85c8fb24d577f892e177fcd2be 34059
+  release_entry Packages.gz: e5080e596faf572f36bb26a97a00734acd1393bbc3ca0e8692c9cb839e86b0f2 6845
+  Packages lines in the SHA256 section: 1
+  -- 3. rp_gpgv with a wrong expected key: refused, nothing left
+  subshell exit: 1; reason: signed by DE15B14486CD377B9E876E1A234654DA9A296436, not by the expected key
+  staging after the refusal: []
+
+## Results
+make check: exit 0
+  shellcheck: ok
+  guard tests: 63 passed, 0 failed
+  doctor tests: 40 passed, 0 failed
+  pins tests: 244 passed, 0 failed
+  fetch-inputs tests: 16 passed, 0 failed
+  fetch library tests: 38 passed, 0 failed
+  resolve-pins tests: 153 passed, 0 failed (134 cases)
+  t10b-evidence tests: 19 passed, 0 failed
+  vms tests: 79 passed, 0 failed
+  label-nodes tests: 38 passed, 0 failed
+  load-image tests: 39 passed, 0 failed
+  deploy-workload tests: 47 passed, 0 failed
+tests/mutation/spec001_t10b.sh: exit 0, mutations: 117, killed: 117, survived or not applied: 0
+  | G6 | gpgv exit status ignored | KILLED | resolve_pins_test.sh:c_sums_exit |
+  | G7 | several VALIDSIG lines accepted | KILLED | resolve_pins_test.sh:c_sums_two_validsig |
+  | V1 | clearsigned text requested with --output FILE again | KILLED | resolve_pins_test.sh:c_success,c_inrelease_stdout |
+  | V2 | empty signed text accepted | KILLED | resolve_pins_test.sh:c_inrelease_empty_text |
+  | V3 | temporary file left after a refusal | KILLED | resolve_pins_test.sh:c_inrelease_badsig,c_inrelease_wrong_key,c_inrelease_empty_text |
+  | V4 | temporary file kept next to the verified text | KILLED | resolve_pins_test.sh:c_inrelease_stdout |
+  | V5 | status mixed into the signed text | KILLED | resolve_pins_test.sh:c_success,c_inrelease_stdout |
+T10a mutations not re-run: the change touches only resolve-core.sh (rp_gpgv), the T10b fixture, its tests and the
+T10b mutation suite.
+
+## Retry inputs (for the next G3a run, which needs its own approval)
+UBUNTU_RELEASE=20261017 (observed in run 1)
+K8S_KEY_SHA256=7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d (observed in run 1, R6)
+Not yet observed: the flannel version and the registry.k8s.io redirect host (R31).
+
+working tree files changed or added:
+   M scripts/lib/resolve-core.sh
+   M tests/lib/t10b_fixture.sh
+   M tests/mutation/spec001_t10b.sh
+   M tests/resolve_pins_test.sh
+  ?? evidence/dev/2026-12-07-spec-001-t10b-gpgv-local-checks.txt
+  ?? evidence/dev/2026-12-07-spec-001-t10b-metadata.txt
+  ?? evidence/dev/2026-12-07-spec-001-t10b-gpgv-local-checks.txt
