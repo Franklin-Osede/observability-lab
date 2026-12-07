@@ -125,9 +125,11 @@ writes `proposed-pins.env` for review; it never writes
 verified result. Checks include the Ubuntu signature on `SHA256SUMS`, the
 signed Kubernetes apt index, upstream checksums and API digests, the CNI
 plugin coverage of amendment A1, and image digests per registry. The
-network targets need the owner's approval for each run, and GnuPG
-(`gpg`, `gpgv`) is not installed on the host yet. So far everything is
-tested with fake tools only.
+network targets need the owner's approval for each run and GnuPG 2.x
+(`gpg`, `gpgv`) on the host; GnuPG 2.5.24 was installed with Homebrew on
+2026-12-07 ([evidence](evidence/dev/2026-12-07-spec-001-t10b-g1-gnupg.txt)).
+So far the resolver is tested with fake tools only; the first network run
+(G3a, metadata) is next and has not been run.
 
 ## Lab setup (modifies the cluster, guarded)
 
