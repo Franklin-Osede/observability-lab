@@ -125,9 +125,10 @@ availability, no additional components.
   1. **Host closure, before any VM is created:** `cluster/obs-cluster.env`
      has a value for every pin below and no empty value, alias or `latest`;
      version strings and digests match their expected formats; every file
-     input fetched on the host (cloud image, containerd, runc and CNI plugin
-     tarballs, the flannel manifest) is present and its SHA-256 matches. One
-     check covers the whole list, so a pin cannot be skipped by omission.
+     input fetched on the host (cloud image, Kubernetes apt key, containerd
+     tarball, containerd systemd unit, runc binary, the flannel manifest) is
+     present and its SHA-256 matches. One check covers the whole list, so a
+     pin cannot be skipped by omission.
      Container image pins can only be checked for format here; their content
      is checked when pulled by digest (point 2) and at runtime (point 3).
   2. **Phase closure, inside a VM, before that phase's mutation:** the exact
@@ -159,12 +160,24 @@ availability, no additional components.
     when the pins are written (T10b) from the packages' declared dependencies;
     other dependencies come from the pinned Ubuntu image's archive and are
     recorded per node, not pinned;
-  - containerd 2.2.1 and runc, plus the CNI plugins the CNI manifest needs, at
-    exact versions with SHA-256. containerd comes from the upstream release
-    tarball for linux/arm64 (decision D2): the artefact and its SHA-256 are
-    verified when the pin is written (T10b), before it enters
-    `cluster/obs-cluster.env`; runc, the CNI plugins and the systemd unit
-    are pinned alongside it;
+  - containerd 2.2.1 and runc at exact versions with SHA-256. containerd
+    comes from the upstream release tarball for linux/arm64 (decision D2):
+    the artefact and its SHA-256 are verified when the pin is written
+    (T10b), before it enters `cluster/obs-cluster.env`; runc and the
+    systemd unit are pinned alongside it;
+  - the CNI plugins come from the pinned `kubernetes-cni` package, except
+    the `flannel` binary, which the pinned flannel CNI plugin image
+    installs; no other source writes `/opt/cni/bin` (amendment A1,
+    2026-12-07). Before the pins are written, T10b proves that the package
+    contains every plugin needed by the pinned flannel manifest's
+    effective CNI configuration (explicit `delegate.type` and `ipam.type`
+    when set, otherwise the defaults of the flannel CNI plugin source at
+    the pinned tag) and by containerd (defaults of the containerd source at
+    the pinned tag), and that the package does not ship the `flannel`
+    binary. T11 repeats the check inside the VM and compares containerd's
+    effective CNI directory and loopback mode before the manifest is
+    applied. The source reading shows the behaviour of the published code;
+    it does not verify the provenance of the binaries in the images;
   - the kernel shipped by the pinned image, kept: unattended-upgrades and
     automatic kernel installation disabled at creation, kernel packages held;
     the kernel must be identical on the three nodes;
@@ -261,10 +274,10 @@ does not prove the size requested when the VMs were created.
   measurement.
 - **D2 containerd: upstream release tarball of containerd 2.2.1** for
   linux/arm64, after verifying the arm64 artefact and its SHA-256 before the
-  pin is written (T10b). runc, the CNI plugins and the upstream systemd unit
-  are pinned with it. If the arm64 artefact or its checksum cannot be
-  verified, T10b stops and the owner decides; the version or the origin is
-  not changed silently.
+  pin is written (T10b). runc and the upstream systemd unit are pinned with
+  it (the CNI plugins come from the `kubernetes-cni` package, amendment A1).
+  If the arm64 artefact or its checksum cannot be verified, T10b stops and
+  the owner decides; the version or the origin is not changed silently.
 - **D3 obs-cp and obs-w2: 4G each.** Budgets. T13 verifies the memory
   actually assigned to each VM, and T7 whether obs-w2's is enough for
   monitoring.
