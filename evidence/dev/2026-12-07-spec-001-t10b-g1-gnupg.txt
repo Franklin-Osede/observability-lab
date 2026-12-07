@@ -1,0 +1,27 @@
+SPEC-001 T10b G1: GnuPG installation
+date: 2026-12-07T17:04:57Z
+commit: c57edae
+host: arm64, macOS 27.2.1
+local tool output (not in git): bin/t10b-g1/20261207T170457Z-5764
+
+## before
+gpg: absent
+gpgv: absent
+$HOME/.gnupg: absent
+brew --version exit 0: Homebrew 7.0.19
+
+## install
+brew info gnupg exit 0: stable 2.5.24
+brew deps gnupg exit 0: ca-certificates gettext gmp gnutls json-c libassuan libgcrypt libgpg-error libidn2 libksba libtasn1 libunistring libusb nettle npth p11-kit pinentry readline
+brew install gnupg exit 0
+
+## after
+gpg: present (/opt/homebrew/bin)
+gpgv: present (/opt/homebrew/bin)
+gpg --version exit 0: gpg (GnuPG) 2.5.24
+gpgv --version exit 0: gpgv (GnuPG) 2.5.24
+brew list --versions gnupg exit 0: gnupg 2.5.24_1
+$HOME/.gnupg: absent (before: absent)
+
+RESULT: PASS gnupg 2.5.24_1; gpg and gpgv 2.x
+checks-exit: 0
