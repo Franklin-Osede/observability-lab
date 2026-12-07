@@ -155,6 +155,58 @@ c_dirty_tree() {
 	check "working tree not clean: refused at R0, zero requests" "$(fails_g3a R0 "working tree not clean" && [[ ! -s $FAKE_LOG ]] && echo yes)"
 }
 
+# real_git: the case's LAB_ROOT becomes a real Git repository with one commit
+# (bin/ ignored, as in the lab), and $C/git-bin holds only a link to the real
+# git, put in front of the closed PATH; curl and every other tool stay fake.
+REAL_GIT="$(command -v git)"
+real_git() {
+	mkdir -p "$C/git-bin"
+	ln -s "$REAL_GIT" "$C/git-bin/git"
+	export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+	printf 'bin/\n' >"$LAB_ROOT/.gitignore"
+	git -C "$LAB_ROOT" init -q &&
+		git -C "$LAB_ROOT" add -A &&
+		git -C "$LAB_ROOT" -c user.name=t -c user.email=t@t commit -qm fixture
+}
+c_git_own_evidence() {
+	real_git || { no "real Git fixture"; return; }
+	SAFE_PATH="$C/git-bin:$SAFE_PATH" g3a
+	check "real Git, clean tree: the run's own new evidence file does not stop R0; run.ok published" \
+		"$(succeeded && cache_same && grep -q "^working tree: clean except this run's evidence ${EV#"$LAB_ROOT/"} (untracked)" "$EV" && grep -q "^revision: $(git -C "$LAB_ROOT" rev-parse HEAD)" "$EV" && echo yes)"
+	check "  closed PATH with real Git: curl is still the fake" "$([[ "$(PATH="$C/git-bin:$SAFE_PATH" command -v curl)" == "$BASE/bin/curl" ]] && echo yes)"
+}
+c_git_other_untracked() {
+	real_git || { no "real Git fixture"; return; }
+	printf 'x\n' >"$LAB_ROOT/notes.txt"
+	SAFE_PATH="$C/git-bin:$SAFE_PATH" g3a
+	check "real Git: another untracked file next to the own evidence: refused at R0, zero requests" \
+		"$(fails_g3a R0 "working tree not clean (1 entries besides this run's evidence)" && [[ ! -s $FAKE_LOG ]] && echo yes)"
+}
+c_git_prior_evidence() {
+	real_git || { no "real Git fixture"; return; }
+	mkdir -p "$LAB_ROOT/evidence/dev"
+	: >"$LAB_ROOT/evidence/dev/2026-01-01-spec-001-t10b-metadata.txt"
+	SAFE_PATH="$C/git-bin:$SAFE_PATH" g3a
+	check "real Git: an earlier uncommitted evidence file is not excluded: refused at R0, zero requests" \
+		"$(fails_g3a R0 "working tree not clean (1 entries" && [[ ! -s $FAKE_LOG ]] && [[ $EV != */2026-01-01-spec-001-t10b-metadata.txt ]] && echo yes)"
+}
+c_git_untracked_dir() {
+	real_git || { no "real Git fixture"; return; }
+	mkdir -p "$LAB_ROOT/evidence/dev/new"
+	printf 'x\n' >"$LAB_ROOT/evidence/dev/new/a.txt"
+	printf 'x\n' >"$LAB_ROOT/evidence/dev/new/b.txt"
+	SAFE_PATH="$C/git-bin:$SAFE_PATH" g3a
+	check "real Git: files in an untracked directory are listed one by one and stop R0" \
+		"$(fails_g3a R0 "working tree not clean (2 entries" && [[ ! -s $FAKE_LOG ]] && echo yes)"
+}
+c_git_modified() {
+	real_git || { no "real Git fixture"; return; }
+	printf '# edit\n' >>"$LAB_ROOT/cluster/obs-cluster.env"
+	SAFE_PATH="$C/git-bin:$SAFE_PATH" g3a
+	check "real Git: a modified tracked file stops R0 even with the own evidence excluded" \
+		"$(fails_g3a R0 "working tree not clean (1 entries" && [[ ! -s $FAKE_LOG ]] && echo yes)"
+}
+
 c_never_publishes() {
 	direct bash
 	check "resolver alone: marker.pending written, never run.ok, never an exit line in the evidence" \

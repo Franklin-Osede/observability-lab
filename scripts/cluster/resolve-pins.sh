@@ -172,7 +172,7 @@ tool_version() {
 }
 
 preflight() {
-	local rev status t d
+	local rev status other t d
 	: >"$RP_TMP/start"
 	cache_listing >"$RP_TMP/cache.before"
 	rp_log "SPEC-001 T10b resolver, phase $PHASE ($([[ $PHASE == metadata ]] && echo G3a || echo G3b))"
@@ -180,10 +180,18 @@ preflight() {
 	rp_log "date (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 	RP_STEP=R0
 	rev="$(git -C "$LAB_ROOT" rev-parse HEAD 2>/dev/null)" || rp_die "cannot read the revision"
-	status="$(git -C "$LAB_ROOT" status --porcelain 2>/dev/null)" || rp_die "cannot read the working tree status"
+	status="$(git -C "$LAB_ROOT" status --porcelain --untracked-files=all 2>/dev/null)" || rp_die "cannot read the working tree status"
 	rp_log "revision: $rev"
-	[[ -z "$status" ]] || rp_die "working tree not clean"
-	rp_log "working tree: clean"
+	# t10b-evidence.sh has just created this run's evidence file, so it is
+	# untracked; only that exact path is excluded. Untracked files are listed
+	# one by one (--untracked-files=all), never as a collapsed directory.
+	other="$(printf '%s\n' "$status" | awk -v own="?? $EV_ARG" 'NF && $0 != own')"
+	[[ -z "$other" ]] || rp_die "working tree not clean ($(printf '%s\n' "$other" | wc -l | tr -d ' ') entries besides this run's evidence)"
+	if [[ -n "$status" ]]; then
+		rp_log "working tree: clean except this run's evidence $EV_ARG (untracked)"
+	else
+		rp_log "working tree: clean"
+	fi
 	for t in curl gpgv gpg jq shasum tar ar zstd; do rp_log "tool $(tool_version "$t")"; done
 	rp_log "inputs: UBUNTU_RELEASE=${UBUNTU_RELEASE:-none} FLANNEL_VERSION=${FLANNEL_VERSION:-none} K8S_KEY_SHA256=${K8S_KEY_SHA256:-none} REGISTRY_REDIRECT_HOST=${RP_REGISTRY_REDIRECT_HOST:-none} RUN=${G3A_RUN:-none}"
 	rp_log "Ubuntu signing key source (O1): https://ubuntu.com/docs/public-images/public-images-how-to/verify-image-checksum/ read 2026-12-07"

@@ -1,0 +1,39 @@
+SPEC-001 T10b R0 fix: local checks before G3a (fake curl and fake tools; real Git only in the new R0 cases; no network, no VMs, no installs)
+date: 2026-12-07
+branch: spec-001-t10b-r0, base commit 4693220; changes uncommitted (working tree) when the checks ran
+
+## Problem (Codex review of the G3a proposal, BLOCKING)
+t10b-evidence.sh creates the run's evidence file under evidence/dev/ before it calls the resolver, and R0 required
+an empty "git status --porcelain". The new, untracked evidence file would have stopped the first real G3a run at R0.
+The existing tests did not catch it because they use a fake git that prints FAKE_GIT_STATUS.
+
+## Fix
+R0 (scripts/cluster/resolve-pins.sh) reads "git status --porcelain --untracked-files=all" and ignores exactly one
+entry: "?? <EV_ARG>", the evidence path passed by the wrapper (already validated by a strict regex). Any other
+entry stops the run: "working tree not clean (N entries besides this run's evidence)". The noclobber reservation
+in t10b-evidence.sh is unchanged.
+New cases (real Git repository, real git first on the closed PATH, curl still the fake):
+  c_git_own_evidence (clean tree: R0 passes, run.ok published), c_git_other_untracked, c_git_prior_evidence,
+  c_git_untracked_dir (2 files in a new directory counted one by one), c_git_modified; 126 -> 131 cases.
+Mutations: E11 updated; new E13, E14, E15, E16 (108 -> 112).
+
+## Results
+make check: exit 0
+  shellcheck: ok
+  resolve-pins tests: 149 passed, 0 failed (131 cases)
+  t10b-evidence tests: 19 passed, 0 failed
+  all other suites: 0 failed
+tests/mutation/spec001_t10b.sh: exit 0, mutations: 112, killed: 112, survived or not applied: 0
+  E11 KILLED (c_dirty_tree, c_git_other_untracked)
+  E13 KILLED (c_git_own_evidence)
+  E14 KILLED (c_git_other_untracked, c_git_prior_evidence)
+  E15 KILLED (c_git_prior_evidence, c_git_untracked_dir)
+  E16 KILLED (c_git_untracked_dir)
+T10a mutations not re-run: the change touches only resolve-pins.sh, its tests and the T10b mutation suite.
+
+working tree files changed or added:
+   M scripts/cluster/resolve-pins.sh
+   M tests/mutation/spec001_t10b.sh
+   M tests/resolve_pins_test.sh
+  ?? evidence/dev/2026-12-07-spec-001-t10b-r0-local-checks.txt
+  ?? evidence/dev/2026-12-07-spec-001-t10b-r0-local-checks.txt

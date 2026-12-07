@@ -171,8 +171,12 @@ mut E7 $RS '[[ "$OBS_K8S_APT_KEY_SHA256" == "$K8S_KEY_SHA256" ]] ||' "$T" "$R:b_
 mut E8 $RS $'\trp_gpgv "$g3a_dir/R18-runc-keyring.gpg"' $'\ttrue "$g3a_dir/R18-runc-keyring.gpg"' "$R:b_runc_sig" "runc signature not verified in G3b"
 mut E9 $RS 'RP_REMOVE_ON_FAIL=("$(lab_cache_path OBS_RUNC)")' 'RP_REMOVE_ON_FAIL=()' "$R:b_runc_sig" "runc with a bad signature left in the cache"
 mut E10 $RS $'if [[ -f "$dest" && ! -L "$dest" && "$(rp_sha "$dest")" == "${!sha_var}" ]]; then\n\t\trp_log "$id' $'if false; then\n\t\trp_log "$id' "$R:b_success" "already present cache entries not recognised"
-mut E11 $RS '[[ -z "$status" ]] ||' "$T" "$R:c_dirty_tree" "dirty working tree accepted"
+mut E11 $RS '[[ -z "$other" ]] ||' "$T" "$R:c_dirty_tree,c_git_other_untracked" "dirty working tree accepted"
 mut E12 $RS 'if [[ "${LAB_TEST_FAULT:-}" == close-reread ]] || ! grep -q "^$f" "$RP_EV"; then' 'if false; then' "$R:c_fault_reread" "evidence not re-read before the marker"
+mut E13 $RS "'NF && \$0 != own'" "'NF'" "$R:c_git_own_evidence" "R0 counts the run's own evidence file as dirty"
+mut E14 $RS "'NF && \$0 != own'" "'NF && \$0 !~ /^[?][?] /'" "$R:c_git_other_untracked,c_git_prior_evidence" "R0 ignores every untracked file"
+mut E15 $RS "'NF && \$0 != own'" "'NF && index(\$0, \"?? evidence/dev/\") != 1'" "$R:c_git_prior_evidence,c_git_untracked_dir" "R0 ignores every untracked evidence file"
+mut E16 $RS 'status --porcelain --untracked-files=all' 'status --porcelain' "$R:c_git_untracked_dir" "untracked directories collapsed to one entry"
 # ---- evidence wrapper (plan section 6)
 mut W1 $WR $'set -C\nuntil' $'set +C\nuntil' "$E" "evidence file may be overwritten (noclobber off)"
 mut W2 $WR '[[ "$last" == "resolver-exit: $rc" ]] ||' "$T" "$E" "evidence not re-read after the append"
