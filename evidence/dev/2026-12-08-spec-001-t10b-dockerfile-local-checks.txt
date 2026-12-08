@@ -1,0 +1,86 @@
+SPEC-001 T10b R24c agnhost Dockerfile, final stage: local checks (fake tools; no network, no VMs, no installs)
+date: 2026-12-08
+branch: spec-001-t10b-agnhost-dockerfile, base commit 3c09493 (run 4 evidence on top of a0fbac6); changes uncommitted when the checks ran
+failed run: evidence/dev/2026-12-08-spec-001-t10b-metadata-3.txt (RESULT: FAIL at R24c, resolver-exit: 1; kept unchanged)
+
+## Problem
+The Kubernetes v1.37.2 agnhost Dockerfile (run 4 staging, R24c-Dockerfile) has two stages,
+"FROM golang@sha256:... AS preparer" and "FROM $BASEIMAGE AS main" (ARG BASEIMAGE=alpine). The final stage adds the
+binary with "ADD agnhost agnhost" (relative destination, no WORKDIR in the file) and sets ENTRYPOINT ["/agnhost"].
+R24c required "COPY agnhost /agnhost" anywhere in the file, so it matched 0 times.
+
+## Fix
+Codex review 1 (approve with changes): check both instructions in the final stage only; treat a relative destination
+as a source check. Codex review 2 (approve with changes): a later ENTRYPOINT must not override the checked one;
+recognize indented or lower-case FROM, ENTRYPOINT and WORKDIR. Both applied.
+R24c (scripts/lib/resolve-g3a.sh):
+  - a Dockerfile with no FROM (any case, any indentation) stops the run;
+  - the final stage (after the last FROM) is normalized with awk to "KEYWORD args": keyword upper case, fields joined
+    by single spaces; a comment line never matches a keyword;
+  - every ADD or COPY whose source is agnhost is read: exactly one, and it must be "ADD|COPY agnhost /agnhost" or
+    "ADD|COPY agnhost agnhost";
+  - every ENTRYPOINT is read: exactly one, equal to ["/agnhost"] (spaces removed before the comparison);
+  - a relative destination with any WORKDIR in that stage stops the run.
+A relative destination is recorded in the evidence as a source check only: its effective path depends on the working
+directory of the base image (FROM $BASEIMAGE); that /agnhost starts in the pinned image is left to the connectivity
+and DNS test (AC-001-16). Nothing in G3a builds or inspects the image.
+Checked by hand against the run 4 Dockerfile with the final normalizer: the final stage holds "ADD agnhost agnhost"
+and 'ENTRYPOINT ["/agnhost"]' once each, and no WORKDIR.
+Fixture: the Dockerfile follows the real shape (ARG BASEIMAGE, preparer stage, "FROM $BASEIMAGE AS main",
+ADD agnhost agnhost, ENTRYPOINT, CMD). c_success checks the source-check line.
+Cases (141 -> 157):
+  review 1: c_agnhost_copy (no ADD in the final stage), c_agnhost_copy_abs (COPY agnhost /agnhost accepted, no note),
+    c_agnhost_workdir, c_agnhost_other_dest (/usr/bin/agnhost), c_agnhost_two_adds, c_agnhost_earlier_stage (ADD and
+    ENTRYPOINT only in an earlier stage), c_agnhost_add_earlier, c_agnhost_entry_earlier, c_agnhost_no_from;
+  review 2: c_agnhost_second_entrypoint (ENTRYPOINT ["/other"] after ["/agnhost"]), c_agnhost_lower_override
+    (indented lower-case entrypoint ["/bin/sh"]), c_agnhost_lower_from (final stage started by "from"),
+    c_agnhost_lower_indented (indented lower-case from, add and entrypoint accepted), c_agnhost_lower_workdir,
+    c_agnhost_extra_copy (second COPY of agnhost to /usr/bin/agnhost), c_agnhost_comment (# ENTRYPOINT and # FROM
+    comments ignored), c_agnhost_only_lower_from (single stage started by "from" accepted).
+Mutations (124 -> 137): K4 and K9 rewritten for the new code, new D1-D13.
+Docs: README and tasks.md record run 4 (stopped at R24c, no run.ok), the final-stage rule and the source-check limit.
+History: the first make check of review 1 failed on shellcheck SC2016 (info) for the literal $BASEIMAGE in the fixture;
+a scoped "shellcheck disable=SC2016" comment was added. The results below are from the run after review 2.
+
+## Results
+make check: exit: 0
+  shellcheck: ok
+  guard tests: 63 passed, 0 failed
+  doctor tests: 40 passed, 0 failed
+  pins tests: 244 passed, 0 failed
+  fetch-inputs tests: 16 passed, 0 failed
+  fetch library tests: 38 passed, 0 failed
+  resolve-pins tests: 179 passed, 0 failed (157 cases)
+  t10b-evidence tests: 19 passed, 0 failed
+  vms tests: 79 passed, 0 failed
+  label-nodes tests: 38 passed, 0 failed
+  load-image tests: 39 passed, 0 failed
+  deploy-workload tests: 47 passed, 0 failed
+tests/mutation/spec001_t10b.sh: exit: 0, mutations: 137, killed: 137, survived or not applied: 0
+  | K4 | agnhost entrypoint value not checked | KILLED | resolve_pins_test.sh:c_agnhost_entrypoint |
+  | K9 | agnhost ADD or COPY destination not checked | KILLED | resolve_pins_test.sh:c_agnhost_other_dest |
+  | D1 | only the first ADD or COPY of agnhost checked | KILLED | resolve_pins_test.sh:c_agnhost_two_adds,c_agnhost_extra_copy |
+  | D2 | earlier stages kept in the final-stage text | KILLED | resolve_pins_test.sh:c_agnhost_earlier_stage,c_agnhost_add_earlier,c_agnhost_entry_earlier |
+  | D3 | ADD agnhost agnhost (real v1.37.2 form) refused again | KILLED | resolve_pins_test.sh:c_success |
+  | D4 | relative destination agnhost refused again | KILLED | resolve_pins_test.sh:c_success |
+  | D5 | WORKDIR with a relative destination accepted | KILLED | resolve_pins_test.sh:c_agnhost_workdir,c_agnhost_lower_workdir |
+  | D6 | relative destination not recorded as a source-only check | KILLED | resolve_pins_test.sh:c_success |
+  | D7 | Dockerfile without FROM accepted | KILLED | resolve_pins_test.sh:c_agnhost_no_from |
+  | D8 | only the first ENTRYPOINT checked (a later one overrides it) | KILLED | resolve_pins_test.sh:c_agnhost_second_entrypoint,c_agnhost_lower_override |
+  | D9 | lower-case instructions in the stage text not recognized | KILLED | resolve_pins_test.sh:c_agnhost_lower_from,c_agnhost_lower_indented |
+  | D10 | source-only note tied to the wrong destination | KILLED | resolve_pins_test.sh:c_success,c_agnhost_copy_abs |
+  | D11 | a lower-case from not counted as a stage | KILLED | resolve_pins_test.sh:c_agnhost_only_lower_from |
+  | D12 | stage text not normalized (case, indentation, spacing) | KILLED | resolve_pins_test.sh:c_agnhost_lower_indented |
+  | D13 | spaces in the ENTRYPOINT line not removed before the comparison | KILLED | resolve_pins_test.sh:c_success,c_agnhost_lower_indented |
+T10a mutations not re-run: the change touches only resolve-g3a.sh (R24c), the T10b fixture, its tests and the T10b
+mutation suite.
+git diff --check: clean
+
+working tree files changed or added:
+   M README.md
+   M scripts/lib/resolve-g3a.sh
+   M specs/001-lab-foundation/tasks.md
+   M tests/lib/t10b_fixture.sh
+   M tests/mutation/spec001_t10b.sh
+   M tests/resolve_pins_test.sh
+  ?? evidence/dev/2026-12-08-spec-001-t10b-dockerfile-local-checks.txt

@@ -371,8 +371,33 @@ g3a_k8s_source() {
 		[[ "$(rp_count_re "$RP_FILE" "rootCmd\.AddCommand\(${f//./\\.}\)")" == 1 ]] || rp_die "agnhost contract: subcommand $f not registered exactly once"
 	done
 	rp_raw R24c Dockerfile kubernetes/kubernetes "$ck" test/images/agnhost/Dockerfile
-	[[ "$(rp_count_re "$RP_FILE" '^COPY[[:space:]]+agnhost[[:space:]]+/agnhost[[:space:]]*$')" == 1 ]] || rp_die "agnhost contract: no COPY of the binary to /agnhost"
-	[[ "$(rp_count_re "$RP_FILE" '^ENTRYPOINT[[:space:]]*\["/agnhost"\]')" == 1 ]] || rp_die "agnhost contract: ENTRYPOINT is not [\"/agnhost\"]"
+	# Both instructions are checked in the final stage only (after the last
+	# FROM): an earlier stage does not install anything in the image.
+	# Instructions are case-insensitive and may be indented: the stage is
+	# normalized to "KEYWORD args" (keyword upper case, single spaces); a
+	# comment line never matches a keyword. Every ENTRYPOINT, every ADD or
+	# COPY of agnhost and every WORKDIR of the stage is read, so a later
+	# instruction cannot override the checked one.
+	local final dst line n
+	[[ "$(awk 'toupper($1) == "FROM" {n++} END {print n + 0}' "$RP_FILE")" -ge 1 ]] || rp_die "agnhost contract: Dockerfile has no FROM"
+	final="$(awk '{k = toupper($1)} k == "FROM" {s = ""; next} {$1 = k; s = s $0 "\n"} END {printf "%s", s}' "$RP_FILE")"
+	n="$(printf '%s' "$final" | awk '($1 == "ADD" || $1 == "COPY") && $2 == "agnhost" {n++} END {print n + 0}')"
+	line="$(printf '%s' "$final" | awk '($1 == "ADD" || $1 == "COPY") && $2 == "agnhost"')"
+	[[ "$n" == 1 && "$line" =~ ^(ADD|COPY)\ agnhost\ (/?agnhost)$ ]] ||
+		rp_die "agnhost contract: the final stage does not add the binary exactly once as ADD or COPY agnhost to /agnhost or agnhost ($n ADD or COPY of agnhost)"
+	dst="${BASH_REMATCH[2]}"
+	n="$(printf '%s' "$final" | awk '$1 == "ENTRYPOINT" {n++} END {print n + 0}')"
+	line="$(printf '%s' "$final" | awk '$1 == "ENTRYPOINT"')"
+	# The argument is parsed as JSON (slurped, so trailing values count) and
+	# must be exactly the array ["/agnhost"]; spaces inside a string are kept.
+	if [[ "$n" != 1 ]] || ! jq -e -s '. == [["/agnhost"]]' <<<"${line#ENTRYPOINT }" >/dev/null 2>&1; then
+		rp_die "agnhost contract: ENTRYPOINT of the final stage is not exactly one [\"/agnhost\"] ($n ENTRYPOINT instructions)"
+	fi
+	if [[ "$dst" != /agnhost ]]; then
+		[[ "$(printf '%s' "$final" | awk '$1 == "WORKDIR" {n++} END {print n + 0}')" == 0 ]] ||
+			rp_die "agnhost contract: the final stage sets WORKDIR and adds agnhost to a relative path"
+		rp_log "  source check only (R24c): the final stage adds agnhost to the relative path agnhost with no WORKDIR; the effective path depends on the working directory of the base image (FROM \$BASEIMAGE); that /agnhost starts in the pinned image is left to the connectivity and DNS test (AC-001-16)"
+	fi
 	rp_raw R25a connect.go kubernetes/kubernetes "$ck" test/images/agnhost/connect/connect.go
 	[[ "$(rp_count_re "$RP_FILE" 'Flags\(\)\.DurationVar\(&[A-Za-z]+, "timeout"')" == 1 ]] || rp_die "agnhost contract: connect has no duration flag timeout"
 	[[ "$(rp_count_re "$RP_FILE" '"DNS"')" == 1 ]] || rp_die "agnhost contract: connect has no DNS error class"

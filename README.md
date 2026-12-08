@@ -26,7 +26,7 @@ Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 
 | Spec | Scope | Status |
 |---|---|---|
-| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs. Guard and doctor hardened for it (T9). VM lifecycle, typed pin list and host closure implemented and tested locally with fake tools (T10a). The resolver for the real pins is written and tested with fake tools (T10b code); its first three network runs (G3a, 2026-12-07 and 2026-12-08) stopped at R8, R9 and R23 without publishing `run.ok`; each cause is fixed and tested locally, and the next run is pending; real pins, bootstrap (T11) and provisioning not done yet. Monitoring pending, on `obs-w2` |
+| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs. Guard and doctor hardened for it (T9). VM lifecycle, typed pin list and host closure implemented and tested locally with fake tools (T10a). The resolver for the real pins is written and tested with fake tools (T10b code); its first three network runs (G3a, 2026-12-07 and 2026-12-08) stopped at R8, R9, R23 and R24c without publishing `run.ok`; each cause is fixed and tested locally, and the next run is pending; real pins, bootstrap (T11) and provisioning not done yet. Monitoring pending, on `obs-w2` |
 | [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done and review fixes applied; Linux timing check passes in a VM; on-node timing check fails on node01 of the old cluster (2 of 3 acceptance runs pass; 9 of 10 in a later characterisation; cause unconfirmed), to be re-run on `obs-w1`; image and deploy scripts prepared and tested locally with fake tools, not yet run on the lab; on-node calibration pending |
 | 003 CPU throttling | EP01 scenario | Not started (needs approval) |
 | 004 Experimental evidence | Repetitions, mitigation comparison | Planned (V2) |
@@ -153,6 +153,19 @@ were resolved; for runc, G3a compared `runc.sha256sum` and `runc.arm64.asc`
 with their GitHub API digests, and the signature check of the `runc.arm64`
 binary is done in G3b. R23 now accepts `X.Y` and `X.Y.Z` (tested with fake
 tools, [evidence](evidence/dev/2026-12-08-spec-001-t10b-agnhost-local-checks.txt)).
+The fourth run (2026-12-08) passed R1-R24b and stopped at R24c without
+publishing `run.ok`: the agnhost Dockerfile adds the binary with
+`ADD agnhost agnhost`, and the resolver required `COPY agnhost /agnhost`
+([evidence](evidence/dev/2026-12-08-spec-001-t10b-metadata-3.txt)). R24c
+now checks only the final build stage, with instructions read in any case
+and indentation: it must add `agnhost` exactly once to `/agnhost` or
+`agnhost`, and have exactly one `ENTRYPOINT`, whose argument parsed with
+jq is exactly `["/agnhost"]`, so a later instruction cannot override it. A relative
+destination is accepted only without `WORKDIR` in that stage, and is
+recorded as a check of the source: its effective path depends on the base
+image, so that `/agnhost` starts in the pinned image is left to the
+connectivity and DNS test (AC-001-16). Tested with fake tools
+([evidence](evidence/dev/2026-12-08-spec-001-t10b-dockerfile-local-checks.txt)).
 A full G3a run is still pending and needs its own approval; G3b follows.
 
 ## Lab setup (modifies the cluster, guarded)

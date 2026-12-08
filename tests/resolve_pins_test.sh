@@ -132,6 +132,8 @@ c_success() {
 	check "  CNI inventory recorded; Q1: delegate bridge and IPAM host-local from source defaults, loopback needed" \
 		"$(grep -qx bridge "$RD/R10-cni-inventory.txt" && grep -q 'delegate.type absent (absent)' "$EV" && grep -q 'flannel delegate bridge (default at' "$EV" && grep -q 'required \[bridge flannel host-local loopback portmap\]' "$EV" && echo yes)"
 	check "  agnhost 2.66.1 (three parts, as in the real v1.37.2 manifest) read at R23 and matched by VERSION" "$(grep -q '^  ok: agnhost 2.66.1 at ' "$EV" && echo yes)"
+	check "  R24c: final stage adds agnhost with ADD agnhost agnhost (real v1.37.2 form); recorded as a source check, /agnhost startup left to AC-001-16" \
+		"$(grep -q '^  source check only (R24c): the final stage adds agnhost to the relative path agnhost with no WORKDIR; .*(AC-001-16)$' "$EV" && echo yes)"
 	check "  ten image pins and their arm64 digests are typed (parser rules)" \
 		"$([[ $(grep -c '^OBS_IMG_' "$RD/metadata.env") == 20 ]] && echo yes)"
 	check "  staging: metadata.env, provenance.tsv, stage-manifest.sha256 listing every other staged file" \
@@ -626,9 +628,120 @@ c_agnhost_entrypoint() {
 	check "R24c ENTRYPOINT is not /agnhost: refused" "$(fails_g3a R24c "ENTRYPOINT" && echo yes)"
 }
 c_agnhost_copy() {
-	text_edit "$KSRC/test/images/agnhost/Dockerfile" '/^COPY/d'
+	text_edit "$KSRC/test/images/agnhost/Dockerfile" '/^ADD agnhost/d'
 	g3a
-	check "R24c no COPY of the binary to /agnhost: refused" "$(fails_g3a R24c "no COPY" && echo yes)"
+	check "R24c final stage never adds the binary: refused" "$(fails_g3a R24c "does not add the binary exactly once" && echo yes)"
+}
+c_agnhost_copy_abs() {
+	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^ADD agnhost agnhost$|COPY agnhost /agnhost|'
+	g3a
+	check "R24c COPY agnhost /agnhost in the final stage: accepted, no source-only note" \
+		"$(grep -q '^  ok: agnhost 2.66.1 at ' "$EV" && ! grep -q 'source check only (R24c)' "$EV" && ! grep -q '^RESULT: FAIL at R24c' "$EV" && echo yes)"
+}
+c_agnhost_workdir() {
+	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^(FROM \$BASEIMAGE AS main)$|\1\nWORKDIR /app|'
+	g3a
+	check "R24c relative destination with WORKDIR /app in the final stage: refused" "$(fails_g3a R24c "sets WORKDIR and adds agnhost to a relative path" && echo yes)"
+}
+c_agnhost_other_dest() {
+	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^ADD agnhost agnhost$|ADD agnhost /usr/bin/agnhost|'
+	g3a
+	check "R24c ADD agnhost /usr/bin/agnhost: refused" "$(fails_g3a R24c "does not add the binary exactly once" && echo yes)"
+}
+c_agnhost_two_adds() {
+	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^(ADD agnhost agnhost)$|\1\nCOPY agnhost /agnhost|'
+	g3a
+	check "R24c binary added twice in the final stage: refused" "$(fails_g3a R24c "does not add the binary exactly once" && echo yes)"
+}
+c_agnhost_earlier_stage() {
+	t10b_raw kubernetes/kubernetes "$T10B_CK" test/images/agnhost/Dockerfile \
+		"$(printf 'FROM golang AS preparer\nADD agnhost agnhost\nENTRYPOINT ["/agnhost"]\nFROM $BASEIMAGE AS main\nCMD ["pause"]\n' | put df)"
+	g3a
+	check "R24c ADD and ENTRYPOINT only in an earlier stage: refused" "$(fails_g3a R24c "does not add the binary exactly once" && echo yes)"
+}
+c_agnhost_add_earlier() {
+	t10b_raw kubernetes/kubernetes "$T10B_CK" test/images/agnhost/Dockerfile \
+		"$(printf 'FROM golang AS preparer\nADD agnhost agnhost\nFROM $BASEIMAGE AS main\nENTRYPOINT ["/agnhost"]\n' | put df)"
+	g3a
+	check "R24c ADD only in an earlier stage, ENTRYPOINT in the final stage: refused" "$(fails_g3a R24c "does not add the binary exactly once" && echo yes)"
+}
+c_agnhost_entry_earlier() {
+	t10b_raw kubernetes/kubernetes "$T10B_CK" test/images/agnhost/Dockerfile \
+		"$(printf 'FROM golang AS preparer\nENTRYPOINT ["/agnhost"]\nFROM $BASEIMAGE AS main\nADD agnhost agnhost\n' | put df)"
+	g3a
+	check "R24c ENTRYPOINT only in an earlier stage: refused" "$(fails_g3a R24c "ENTRYPOINT of the final stage" && echo yes)"
+}
+c_agnhost_second_entrypoint() {
+	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^(ENTRYPOINT \["/agnhost"\])$|\1\nENTRYPOINT ["/other"]|'
+	g3a
+	check "R24c a second ENTRYPOINT [\"/other\"] after [\"/agnhost\"] in the final stage: refused" "$(fails_g3a R24c "ENTRYPOINT of the final stage is not exactly one" && grep -q '(2 ENTRYPOINT instructions)' "$EV" && echo yes)"
+}
+c_agnhost_lower_override() {
+	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^(CMD .*)$|\1\n  entrypoint ["/bin/sh"]|'
+	g3a
+	check "R24c an indented lower-case entrypoint overriding /agnhost: refused" "$(fails_g3a R24c "ENTRYPOINT of the final stage is not exactly one" && echo yes)"
+}
+c_agnhost_lower_from() {
+	t10b_raw kubernetes/kubernetes "$T10B_CK" test/images/agnhost/Dockerfile \
+		"$(printf 'FROM golang AS preparer\nADD agnhost agnhost\nENTRYPOINT ["/agnhost"]\nfrom $BASEIMAGE AS main\nCMD ["pause"]\n' | put df)"
+	g3a
+	check "R24c final stage started by a lower-case from, ADD and ENTRYPOINT only before it: refused" "$(fails_g3a R24c "does not add the binary exactly once" && echo yes)"
+}
+c_agnhost_lower_indented() {
+	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^FROM (\$BASEIMAGE AS main)$|  from \1|; s|^ADD agnhost agnhost$|\tadd   agnhost agnhost|; s|^ENTRYPOINT \["/agnhost"\]$|  entrypoint [ "/agnhost" ]|'
+	g3a
+	check "R24c lower-case, indented from, add and entrypoint in the final stage: accepted as the same contract" \
+		"$(grep -q '^  ok: agnhost 2.66.1 at ' "$EV" && grep -q 'source check only (R24c)' "$EV" && ! grep -q '^RESULT: FAIL at R24c' "$EV" && echo yes)"
+}
+c_agnhost_lower_workdir() {
+	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^(ADD agnhost agnhost)$|\tworkdir /app\n\1|'
+	g3a
+	check "R24c an indented lower-case workdir with a relative destination: refused" "$(fails_g3a R24c "sets WORKDIR and adds agnhost to a relative path" && echo yes)"
+}
+c_agnhost_extra_copy() {
+	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^(ADD agnhost agnhost)$|\1\nCOPY agnhost /usr/bin/agnhost|'
+	g3a
+	check "R24c a second ADD or COPY of agnhost to another path in the final stage: refused" "$(fails_g3a R24c "(2 ADD or COPY of agnhost)" && echo yes)"
+}
+c_agnhost_comment() {
+	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^(CMD .*)$|\1\n  # ENTRYPOINT ["/other"]\n# FROM other|'
+	g3a
+	check "R24c comment lines (# ENTRYPOINT, # FROM) in the final stage: ignored, accepted" \
+		"$(grep -q '^  ok: agnhost 2.66.1 at ' "$EV" && ! grep -q '^RESULT: FAIL at R24c' "$EV" && echo yes)"
+}
+c_agnhost_only_lower_from() {
+	t10b_raw kubernetes/kubernetes "$T10B_CK" test/images/agnhost/Dockerfile \
+		"$(printf 'from base\nCOPY agnhost /agnhost\nENTRYPOINT ["/agnhost"]\n' | put df)"
+	g3a
+	check "R24c a single stage started by a lower-case from: accepted" \
+		"$(grep -q '^  ok: agnhost 2.66.1 at ' "$EV" && ! grep -q '^RESULT: FAIL at R24c' "$EV" && echo yes)"
+}
+c_agnhost_entry_inner_space() {
+	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^ENTRYPOINT \["/agnhost"\]$|ENTRYPOINT ["/agn host"]|'
+	g3a
+	check "R24c ENTRYPOINT [\"/agn host\"] (space inside the JSON string): refused" "$(fails_g3a R24c "ENTRYPOINT of the final stage is not exactly one" && echo yes)"
+}
+c_agnhost_entry_json_spaces() {
+	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^ENTRYPOINT \["/agnhost"\]$|ENTRYPOINT   [ "/agnhost" ]  |'
+	g3a
+	check "R24c ENTRYPOINT with spaces around the JSON delimiters ([ \"/agnhost\" ]): accepted" \
+		"$(grep -q '^  ok: agnhost 2.66.1 at ' "$EV" && ! grep -q '^RESULT: FAIL at R24c' "$EV" && echo yes)"
+}
+c_agnhost_entry_trailing() {
+	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^ENTRYPOINT \["/agnhost"\]$|ENTRYPOINT ["/other"] ["/agnhost"]|'
+	g3a
+	check "R24c ENTRYPOINT with a second JSON value after the first: refused" "$(fails_g3a R24c "ENTRYPOINT of the final stage is not exactly one" && echo yes)"
+}
+c_agnhost_entry_shell_form() {
+	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^ENTRYPOINT \["/agnhost"\]$|ENTRYPOINT /agnhost|'
+	g3a
+	check "R24c ENTRYPOINT in shell form (/agnhost, not JSON): refused" "$(fails_g3a R24c "ENTRYPOINT of the final stage is not exactly one" && echo yes)"
+}
+c_agnhost_no_from() {
+	t10b_raw kubernetes/kubernetes "$T10B_CK" test/images/agnhost/Dockerfile \
+		"$(printf 'ADD agnhost agnhost\nENTRYPOINT ["/agnhost"]\n' | put df)"
+	g3a
+	check "R24c Dockerfile without FROM: refused" "$(fails_g3a R24c "has no FROM" && echo yes)"
 }
 c_agnhost_timeout() {
 	text_edit "$KSRC/test/images/agnhost/connect/connect.go" 's/"timeout"/"deadline"/'

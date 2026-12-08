@@ -294,7 +294,8 @@ t10b_world() {
 	t10b_raw $k "$T10B_CK" test/utils/image/manifest.go "$(printf 'var registry = RegistryList{\n\tPromoterE2eRegistry: "registry.k8s.io/e2e-test-images",\n}\nfunc initImageConfigs(list RegistryList) {\n\tconfigs[Agnhost] = Config{list.PromoterE2eRegistry, "agnhost", "%s"}\n}\n' "$T10B_A" | t10b_put manifest.go)"
 	t10b_raw $k "$T10B_CK" test/images/agnhost/VERSION "$(printf '%s\n' "$T10B_A" | t10b_put VERSION)"
 	t10b_raw $k "$T10B_CK" test/images/agnhost/agnhost.go "$(printf '\trootCmd.AddCommand(connect.CmdConnect)\n\trootCmd.AddCommand(netexec.CmdNetexec)\n\trootCmd.AddCommand(pause.CmdPause)\n' | t10b_put agnhost.go)"
-	t10b_raw $k "$T10B_CK" test/images/agnhost/Dockerfile "$(printf 'FROM base\nCOPY agnhost /agnhost\nENTRYPOINT ["/agnhost"]\n' | t10b_put Dockerfile)"
+	# shellcheck disable=SC2016 # $BASEIMAGE is Dockerfile text
+	t10b_raw $k "$T10B_CK" test/images/agnhost/Dockerfile "$(printf 'ARG BASEIMAGE=alpine\nFROM golang AS preparer\nCOPY fakeregistryserver/images.txt /images.txt\nFROM $BASEIMAGE AS main\nADD agnhost agnhost\nCOPY --from=preparer /registry /var/registry\nENTRYPOINT ["/agnhost"]\nCMD ["pause"]\n' | t10b_put Dockerfile)"
 	t10b_raw $k "$T10B_CK" test/images/agnhost/connect/connect.go "$(printf '\tCmdConnect.Flags().DurationVar(&timeout, "timeout", 0, "")\n\tfmt.Fprintf(os.Stderr, "%%s: %%v\\n", "DNS", err)\n\tos.Exit(1)\n' | t10b_put connect.go)"
 	t10b_raw $k "$T10B_CK" test/images/agnhost/netexec/netexec.go "$(printf '\tCmdNetexec.Flags().IntVar(&httpPort, "http-port", 8080, "")\n' | t10b_put netexec.go)"
 

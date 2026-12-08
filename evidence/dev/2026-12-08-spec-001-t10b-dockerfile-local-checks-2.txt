@@ -1,0 +1,72 @@
+SPEC-001 T10b R24c ENTRYPOINT compared as JSON: local checks (fake tools; no network, no VMs, no installs)
+date: 2026-12-08
+branch: spec-001-t10b-agnhost-dockerfile, base commit 3c09493 (run 4 evidence on top of a0fbac6); changes uncommitted when the checks ran
+previous checks: evidence/dev/2026-12-08-spec-001-t10b-dockerfile-local-checks.txt (Codex reviews 1 and 2; kept unchanged)
+
+## Problem (Codex review 3, approve with changes, BLOCKING)
+R24c compared the ENTRYPOINT line with every space removed (${line// /}), so ENTRYPOINT ["/agn host"] became
+ENTRYPOINT["/agnhost"] and was accepted.
+
+## Fix
+R24c (scripts/lib/resolve-g3a.sh): the number of ENTRYPOINT instructions in the final stage must still be exactly 1;
+the argument after the keyword is parsed with jq in slurp mode and must equal [["/agnhost"]], i.e. one JSON value,
+exactly the array ["/agnhost"]. Spaces inside a string are kept; spaces around the JSON delimiters are accepted;
+a second JSON value after the first, or the shell form (ENTRYPOINT /agnhost), is refused. jq is already a resolver
+tool. The stage normalizer joins fields with single spaces, so runs of whitespace inside a string shrink to one space;
+such a string still differs from /agnhost.
+Checked by hand against the run 4 Dockerfile: the final-stage ENTRYPOINT argument gives jq "true".
+The first make check of this round failed on shellcheck SC2015 (info) for "[[ ]] && jq || rp_die"; it was rewritten
+as an if statement and both suites were re-run. The results below are from that re-run.
+New cases (157 -> 161): c_agnhost_entry_inner_space (["/agn host"] refused), c_agnhost_entry_json_spaces
+([ "/agnhost" ] with extra spaces accepted), c_agnhost_entry_trailing (["/other"] ["/agnhost"] refused),
+c_agnhost_entry_shell_form (ENTRYPOINT /agnhost refused).
+Mutations (137 -> 139): K4 and D13 rewritten for jq, D8 rewritten (two adjacent lines: only the first ENTRYPOINT
+counted and checked; the single-line form survived because jq already refuses two lines), new D14 (no slurp) and
+D15 (keyword left in the JSON argument).
+Docs: README and tasks.md say the ENTRYPOINT argument is parsed with jq and must be exactly ["/agnhost"].
+
+## Results
+make check: exit: 0
+  shellcheck: ok
+  guard tests: 63 passed, 0 failed
+  doctor tests: 40 passed, 0 failed
+  pins tests: 244 passed, 0 failed
+  fetch-inputs tests: 16 passed, 0 failed
+  fetch library tests: 38 passed, 0 failed
+  resolve-pins tests: 183 passed, 0 failed (161 cases)
+  t10b-evidence tests: 19 passed, 0 failed
+  vms tests: 79 passed, 0 failed
+  label-nodes tests: 38 passed, 0 failed
+  load-image tests: 39 passed, 0 failed
+  deploy-workload tests: 47 passed, 0 failed
+tests/mutation/spec001_t10b.sh: exit: 0, mutations: 139, killed: 139, survived or not applied: 0
+  | K4 | agnhost entrypoint value not checked | KILLED | resolve_pins_test.sh:c_agnhost_entrypoint |
+  | K9 | agnhost ADD or COPY destination not checked | KILLED | resolve_pins_test.sh:c_agnhost_other_dest |
+  | D1 | only the first ADD or COPY of agnhost checked | KILLED | resolve_pins_test.sh:c_agnhost_two_adds,c_agnhost_extra_copy |
+  | D2 | earlier stages kept in the final-stage text | KILLED | resolve_pins_test.sh:c_agnhost_earlier_stage,c_agnhost_add_earlier,c_agnhost_entry_earlier |
+  | D3 | ADD agnhost agnhost (real v1.37.2 form) refused again | KILLED | resolve_pins_test.sh:c_success |
+  | D4 | relative destination agnhost refused again | KILLED | resolve_pins_test.sh:c_success |
+  | D5 | WORKDIR with a relative destination accepted | KILLED | resolve_pins_test.sh:c_agnhost_workdir,c_agnhost_lower_workdir |
+  | D6 | relative destination not recorded as a source-only check | KILLED | resolve_pins_test.sh:c_success |
+  | D7 | Dockerfile without FROM accepted | KILLED | resolve_pins_test.sh:c_agnhost_no_from |
+  | D8 | only the first ENTRYPOINT counted and checked (a later one overrides it) | KILLED | resolve_pins_test.sh:c_agnhost_second_entrypoint,c_agnhost_lower_override |
+  | D9 | lower-case instructions in the stage text not recognized | KILLED | resolve_pins_test.sh:c_agnhost_lower_from,c_agnhost_lower_indented |
+  | D10 | source-only note tied to the wrong destination | KILLED | resolve_pins_test.sh:c_success,c_agnhost_copy_abs |
+  | D11 | a lower-case from not counted as a stage | KILLED | resolve_pins_test.sh:c_agnhost_only_lower_from |
+  | D12 | stage text not normalized (case, indentation, spacing) | KILLED | resolve_pins_test.sh:c_agnhost_lower_indented |
+  | D13 | ENTRYPOINT compared with every space removed (/agn host accepted) | KILLED | resolve_pins_test.sh:c_agnhost_entry_inner_space |
+  | D14 | ENTRYPOINT JSON not slurped (a trailing value decides) | KILLED | resolve_pins_test.sh:c_agnhost_entry_trailing |
+  | D15 | ENTRYPOINT keyword left in the JSON argument | KILLED | resolve_pins_test.sh:c_success |
+T10a mutations not re-run: the change touches only resolve-g3a.sh (R24c), the T10b fixture, its tests and the T10b
+mutation suite.
+git diff --check: clean
+
+working tree files changed or added:
+   M README.md
+   M scripts/lib/resolve-g3a.sh
+   M specs/001-lab-foundation/tasks.md
+   M tests/lib/t10b_fixture.sh
+   M tests/mutation/spec001_t10b.sh
+   M tests/resolve_pins_test.sh
+  ?? evidence/dev/2026-12-08-spec-001-t10b-dockerfile-local-checks-2.txt
+  ?? evidence/dev/2026-12-08-spec-001-t10b-dockerfile-local-checks.txt
