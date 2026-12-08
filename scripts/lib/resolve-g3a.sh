@@ -361,7 +361,7 @@ g3a_k8s_source() {
 	f="$RP_FILE"
 	[[ "$(rp_count_re "$f" 'PromoterE2eRegistry:[[:space:]]*"registry\.k8s\.io/e2e-test-images"')" == 1 ]] ||
 		rp_die "agnhost contract: e2e registry registry.k8s.io/e2e-test-images not declared exactly once"
-	a="$(rp_one_match "$f" '^[[:space:]]*configs\[Agnhost\][[:space:]]*=[[:space:]]*Config\{list\.PromoterE2eRegistry,[[:space:]]*"agnhost",[[:space:]]*"([0-9]+\.[0-9]+)"\}' "agnhost entry")"
+	a="$(rp_one_match "$f" '^[[:space:]]*configs\[Agnhost\][[:space:]]*=[[:space:]]*Config\{list\.PromoterE2eRegistry,[[:space:]]*"agnhost",[[:space:]]*"([0-9]+\.[0-9]+(\.[0-9]+)?)"\}' "agnhost entry")"
 	RP_AGNHOST="$a"
 	rp_raw R24a VERSION kubernetes/kubernetes "$ck" test/images/agnhost/VERSION
 	ver="$(tr -d ' \n\r' <"$RP_FILE")"

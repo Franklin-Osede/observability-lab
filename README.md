@@ -26,7 +26,7 @@ Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 
 | Spec | Scope | Status |
 |---|---|---|
-| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs. Guard and doctor hardened for it (T9). VM lifecycle, typed pin list and host closure implemented and tested locally with fake tools (T10a). The resolver for the real pins is written and tested with fake tools (T10b code); its first two network runs (G3a, 2026-12-07 and 2026-12-08) stopped at R8 and R9 without publishing `run.ok`; both causes are fixed and tested locally, and the next run is pending; real pins, bootstrap (T11) and provisioning not done yet. Monitoring pending, on `obs-w2` |
+| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs. Guard and doctor hardened for it (T9). VM lifecycle, typed pin list and host closure implemented and tested locally with fake tools (T10a). The resolver for the real pins is written and tested with fake tools (T10b code); its first three network runs (G3a, 2026-12-07 and 2026-12-08) stopped at R8, R9 and R23 without publishing `run.ok`; each cause is fixed and tested locally, and the next run is pending; real pins, bootstrap (T11) and provisioning not done yet. Monitoring pending, on `obs-w2` |
 | [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done and review fixes applied; Linux timing check passes in a VM; on-node timing check fails on node01 of the old cluster (2 of 3 acceptance runs pass; 9 of 10 in a later characterisation; cause unconfirmed), to be re-run on `obs-w1`; image and deploy scripts prepared and tested locally with fake tools, not yet run on the lab; on-node calibration pending |
 | 003 CPU throttling | EP01 scenario | Not started (needs approval) |
 | 004 Experimental evidence | Repetitions, mitigation comparison | Planned (V2) |
@@ -144,6 +144,15 @@ Amendment A2 makes cri-tools an explicit lab pin: the only arm64 version in
 the Kubernetes minor series that satisfies every declared relation
 (tested with fake tools,
 [evidence](evidence/dev/2026-12-08-spec-001-t10b-cri-local-checks.txt)).
+The third run (2026-12-08) passed R1-R22 and stopped at R23 without
+publishing `run.ok`: the Kubernetes v1.37.2 e2e manifest declares agnhost
+`2.66.1` and the resolver accepted only two-part versions
+([evidence](evidence/dev/2026-12-08-spec-001-t10b-metadata-2.txt)). In that
+run the package versions, containerd, runc and the kubeadm image versions
+were resolved; for runc, G3a compared `runc.sha256sum` and `runc.arm64.asc`
+with their GitHub API digests, and the signature check of the `runc.arm64`
+binary is done in G3b. R23 now accepts `X.Y` and `X.Y.Z` (tested with fake
+tools, [evidence](evidence/dev/2026-12-08-spec-001-t10b-agnhost-local-checks.txt)).
 A full G3a run is still pending and needs its own approval; G3b follows.
 
 ## Lab setup (modifies the cluster, guarded)

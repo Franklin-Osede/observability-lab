@@ -131,6 +131,7 @@ c_success() {
 		"$(grep -qx OBS_RUNC_VERSION=1.3.4 "$RD/metadata.env" && grep -qx "OBS_CONTAINERD_UNIT_URL=https://raw.githubusercontent.com/containerd/containerd/$T10B_CC/containerd.service" "$RD/metadata.env" && echo yes)"
 	check "  CNI inventory recorded; Q1: delegate bridge and IPAM host-local from source defaults, loopback needed" \
 		"$(grep -qx bridge "$RD/R10-cni-inventory.txt" && grep -q 'delegate.type absent (absent)' "$EV" && grep -q 'flannel delegate bridge (default at' "$EV" && grep -q 'required \[bridge flannel host-local loopback portmap\]' "$EV" && echo yes)"
+	check "  agnhost 2.66.1 (three parts, as in the real v1.37.2 manifest) read at R23 and matched by VERSION" "$(grep -q '^  ok: agnhost 2.66.1 at ' "$EV" && echo yes)"
 	check "  ten image pins and their arm64 digests are typed (parser rules)" \
 		"$([[ $(grep -c '^OBS_IMG_' "$RD/metadata.env") == 20 ]] && echo yes)"
 	check "  staging: metadata.env, provenance.tsv, stage-manifest.sha256 listing every other staged file" \
@@ -591,6 +592,23 @@ c_agnhost_entry() {
 	text_edit "$KSRC/test/utils/image/manifest.go" '/configs\[Agnhost\]/d'
 	g3a
 	check "R23 agnhost entry missing: refused" "$(fails_g3a R23 "agnhost entry" && echo yes)"
+}
+c_agnhost_two_part() {
+	text_edit "$KSRC/test/utils/image/manifest.go" 's/"agnhost", "2\.66\.1"/"agnhost", "2.59"/'
+	t10b_raw kubernetes/kubernetes "$T10B_CK" test/images/agnhost/VERSION "$(printf '2.59\n' | put v)"
+	g3a
+	check "R23 a two-part agnhost version (2.59) is still accepted; R24 and R25 checks pass for it" \
+		"$(grep -q '^  ok: agnhost 2.59 at ' "$EV" && ! grep -qE '^RESULT: FAIL at R2[345]' "$EV" && echo yes)"
+}
+c_agnhost_four_part() {
+	text_edit "$KSRC/test/utils/image/manifest.go" 's/"agnhost", "2\.66\.1"/"agnhost", "2.66.1.1"/'
+	g3a
+	check "R23 agnhost 2.66.1.1 (four parts): refused, VERSION not requested" "$(fails_g3a R23 "agnhost entry: pattern matched 0 times" && ! grep -q 'agnhost/VERSION' "$FAKE_LOG" && echo yes)"
+}
+c_agnhost_suffix() {
+	text_edit "$KSRC/test/utils/image/manifest.go" 's/"agnhost", "2\.66\.1"/"agnhost", "2.66.1-rc1"/'
+	g3a
+	check "R23 agnhost 2.66.1-rc1 (suffix): refused, VERSION not requested" "$(fails_g3a R23 "agnhost entry: pattern matched 0 times" && ! grep -q 'agnhost/VERSION' "$FAKE_LOG" && echo yes)"
 }
 c_agnhost_version() {
 	t10b_raw kubernetes/kubernetes "$T10B_CK" test/images/agnhost/VERSION "$(printf '2.60\n' | put v)"

@@ -160,6 +160,9 @@ mut C2 $RG '[[ "$n" == 1 ]] || rp_die "$c: $n arm64 versions in the Kubernetes m
 mut C3 $RG 'for cand in $ok; do [[' 'for cand in $(awk -F'"'"'\t'"'"' -v k="$c" '"'"'$1 == k {print $2}'"'"' "$recs"); do [[' "$R:c_cri_constraint_excludes,c_dep_continuation_constraint" "declared cri-tools constraints ignored by the lab rule"
 mut C4 $RG 'only arm64 version in the Kubernetes minor series $series (lab rule, amendment A2)' 'only arm64 version satisfying the dependencies' "$R:c_success" "provenance does not record the lab rule"
 mut C5 $RG 'local series="${RP_K8S_VERSION%.*}"' 'local series="${RP_K8S_VERSION%%.*}"' "$R:c_success" "series reduced to the major version"
+# ---- R23 agnhost version syntax (G3a run 3)
+mut N1 $RG '"agnhost",[[:space:]]*"([0-9]+\.[0-9]+(\.[0-9]+)?)"' '"agnhost",[[:space:]]*"([0-9]+\.[0-9]+)"' "$R:c_success" "agnhost version limited to X.Y again"
+mut N2 $RG '"agnhost",[[:space:]]*"([0-9]+\.[0-9]+(\.[0-9]+)?)"' '"agnhost",[[:space:]]*"([0-9][0-9.a-z-]*)"' "$R:c_agnhost_four_part,c_agnhost_suffix" "agnhost version accepts any suffix"
 mut Q12 $RG '[[ "$ndst" == 1 ]] ||' "$T" "$R:c_other_writer" "other writers into /opt/cni/bin accepted"
 mut Q13 $RG 'if [[ "$(rp_count_re "$cfg"' 'if true || [[ "$(rp_count_re "$cfg"' "$R:c_success" "internal loopback assumed on"
 # ---- registries and GHCR (R31-R52)
