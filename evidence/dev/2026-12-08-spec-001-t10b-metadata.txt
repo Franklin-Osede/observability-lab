@@ -1,0 +1,53 @@
+SPEC-001 T10b resolver, phase metadata (G3a)
+run-id: 20261208T071818Z-metadata-baa947
+date (UTC): 2026-12-08T07:18:18Z
+revision: 9473381b9daf02f47dd2e0792c4c81c481e98ecb
+working tree: clean except this run's evidence evidence/dev/2026-12-08-spec-001-t10b-metadata.txt (untracked)
+tool curl: curl 8.7.1 (x86_64-apple-darwin26.0) libcurl/8.7.1 (SecureTransport) LibreSSL/3.3.6 zlib/1.2.12 nghttp2/1.69.0
+tool gpgv: gpgv (GnuPG) 2.5.24
+tool gpg: gpg (GnuPG) 2.5.24
+tool jq: jq-1.8.2
+tool shasum: 6.02
+tool tar: bsdtar 3.5.3 - libarchive 3.7.4 zlib/1.2.12 liblzma/5.4.3 bz2lib/1.0.8 
+tool ar: present (no version option)
+tool zstd: *** Zstandard CLI (64-bit) v1.5.7, by Yann Collet ***
+inputs: UBUNTU_RELEASE=20261017 FLANNEL_VERSION=none K8S_KEY_SHA256=7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d REGISTRY_REDIRECT_HOST=none RUN=none
+Ubuntu signing key source (O1): https://ubuntu.com/docs/public-images/public-images-how-to/verify-image-checksum/ read 2026-12-07
+--- BEFORE STATE
+staging: bin/t10b/20261208T071818Z-metadata-baa947 (did not exist)
+existing run: 20261207T210536Z-metadata-537ae3
+cache: bin/cache
+cluster/obs-cluster.env sha256: 1c99c029de33efe2deddde7656bc1e9bd477ec5b9cda6da339d75d10a94365e7
+--- END BEFORE STATE
+R1 GET https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0xD2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81 hops: keyserver.ubuntu.com:200 -> 927138de292fac4d861105a052cf56e9c5921987da385c844d88f34d19b39ab0
+  ok: Ubuntu key: one primary key, fingerprint D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81, not revoked or expired
+R2 skipped: UBUNTU_RELEASE=20261017 given
+R3 GET https://cloud-images.ubuntu.com/releases/noble/release-20261017/SHA256SUMS hops: cloud-images.ubuntu.com:200 -> 0449a33b78dddb301a3ce2b80398984bc3e1f7880e27b86a31e58bdcbd3d3816
+R4 GET https://cloud-images.ubuntu.com/releases/noble/release-20261017/SHA256SUMS.gpg hops: cloud-images.ubuntu.com:200 -> 68aae716a548e466e58afddd8b767c54c791f40f1d20d1d12e27c471edb535e5
+  ok: SHA256SUMS signed by primary key D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81 (signing key D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81)
+  ok: signed list has exactly one line each for ubuntu-24.04-server-cloudimg-arm64.img and ubuntu-24.04-server-cloudimg-arm64.manifest
+R5 GET https://cloud-images.ubuntu.com/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-arm64.manifest hops: cloud-images.ubuntu.com:200 -> 820cdc3ef86f90ed996308913718960b6dbd1bccf8cd7cfad4032d0344f60711
+  ok: .manifest matches its signed line; one kernel package: 6.8.0-147-generic
+R6 GET https://pkgs.k8s.io/core:/stable:/v1.37/deb/Release.key hops: pkgs.k8s.io:302 prod-cdn.packages.k8s.io:200 -> 7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d
+  ok: Kubernetes apt key: one primary key DE15B14486CD377B9E876E1A234654DA9A296436, SHA-256 7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d (trust on first use over HTTPS)
+R7 GET https://pkgs.k8s.io/core:/stable:/v1.37/deb/InRelease hops: pkgs.k8s.io:302 prod-cdn.packages.k8s.io:200 -> 5fef5dca6d2d061e9fd7a8bff33d2a0c18d0941d1e9b4852a40b2b5a613ab4e8
+  ok: InRelease signed by the first-use key DE15B14486CD377B9E876E1A234654DA9A296436
+R8 GET https://pkgs.k8s.io/core:/stable:/v1.37/deb/Packages hops: pkgs.k8s.io:302 prod-cdn.packages.k8s.io:200 -> c9569fb10302ad54cf395a7eaf6d54fbe9ffca85c8fb24d577f892e177fcd2be
+  ok: package index matches its InRelease entry
+--- AFTER STATE
+staging: bin/t10b/20261208T071818Z-metadata-baa947
+  R1-ubuntu-key.asc 3325 927138de292fac4d861105a052cf56e9c5921987da385c844d88f34d19b39ab0
+  R1-ubuntu-keyring.gpg 2363 7d3205c5554f6690006751edae92f147c0c26d4e0bc33ce04709f3f94ca3679d
+  R3-SHA256SUMS 7843 0449a33b78dddb301a3ce2b80398984bc3e1f7880e27b86a31e58bdcbd3d3816
+  R4-SHA256SUMS.gpg 833 68aae716a548e466e58afddd8b767c54c791f40f1d20d1d12e27c471edb535e5
+  R5-ubuntu-24.04-server-cloudimg-arm64.manifest 21160 820cdc3ef86f90ed996308913718960b6dbd1bccf8cd7cfad4032d0344f60711
+  R6-Release.key 1738 7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d
+  R6-k8s-keyring.gpg 1200 5c463ffcfcb24088da4b049ac7b2c7b61dd9d6a7fa4f24e74eb0a533c53bfa17
+  R7-InRelease 1227 5fef5dca6d2d061e9fd7a8bff33d2a0c18d0941d1e9b4852a40b2b5a613ab4e8
+  R7-Release 656 ed0e9942058415fb539e2352925e9ab504e4a27796e7c73858e1b921f8735a9a
+  R8-Packages 34059 c9569fb10302ad54cf395a7eaf6d54fbe9ffca85c8fb24d577f892e177fcd2be
+cache: bin/cache
+cache difference: added: [] changed: [] removed: []
+--- END AFTER STATE
+RESULT: FAIL at R9: cri-tools: 2 arm64 versions satisfy the dependencies, expected exactly 1
+resolver-exit: 1
