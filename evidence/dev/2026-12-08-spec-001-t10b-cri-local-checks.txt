@@ -1,0 +1,63 @@
+SPEC-001 T10b amendment A2 (cri-tools lab rule in R9): local checks (fake tools; no network, no VMs, no installs)
+date: 2026-12-08
+branch: spec-001-t10b-cri, base commit 30bd89b (run 2 evidence on top of 9473381); changes uncommitted when the checks ran
+failed run: evidence/dev/2026-12-08-spec-001-t10b-metadata.txt (RESULT: FAIL at R9, resolver-exit: 1; kept unchanged)
+
+## Problem
+The rule "one arm64 cri-tools version satisfying the kubeadm/kubelet/kubectl dependencies" assumed that a package
+declares cri-tools. In the real v1.37 index (read from run 2 staging, R8-Packages, sha256 c9569fb1...) kubeadm and
+kubectl have no Depends, kubelet depends on kubernetes-cni and system packages only, and cri-tools has two arm64
+versions, 1.36.0-1.1 and 1.37.0-1.1. Both satisfied the (empty) constraint set. The fake index had a
+kubeadm -> cri-tools (>= 1.30.0) relation that the real index does not have.
+
+## Fix (Codex verdict 2026-12-08: option 1, approve with changes)
+R9 (scripts/lib/resolve-g3a.sh): every declared relation is still applied to every cri-tools candidate (and an
+uncomparable version still stops the run); then only versions in the Kubernetes minor series (1.37.*) are kept.
+Exactly one must remain: "cri-tools: N arm64 versions in the Kubernetes minor series 1.37 satisfy the
+dependencies, expected exactly 1" otherwise. Provenance: "only arm64 version in the Kubernetes minor series 1.37
+(lab rule, amendment A2) satisfying every declared dependency". kubernetes-cni keeps the original rule; the final
+check of all relations between the five pins is unchanged.
+Fixture (tests/lib/t10b_fixture.sh) follows the real index: no package declares cri-tools; cri-tools 1.36.0-1.1 and
+1.37.0-1.1. Cases that relied on the old kubeadm -> cri-tools relation now add their own relation:
+c_dep_continuation, c_dep_continuation_constraint (<< 1.37.0 on a continuation line: refused), c_dep_tilde
+(1.37.0~rc1 vs >= 1.37.0), c_dep_numeric (1.37.10 vs >= 1.37.9). c_success checks the selection, the provenance
+text and that the index declares no cri-tools relation.
+New cases: c_cri_two_in_series, c_cri_none_in_series, c_cri_constraint_excludes, c_cri_constraint_selects_old
+(134 -> 138 cases). New mutations C1-C5 (117 -> 122).
+Docs: FR-009 (spec.md), tasks.md (T10b row and notes), README, plan v7 note (git-ignored). AC-001-12 already
+treats cri-tools as a pinned dependency; unchanged.
+Not done: the new rule was not run on the real run 2 index outside the resolver; the next G3a run does that.
+
+## Results
+make check: exit 0
+  shellcheck: ok
+  guard tests: 63 passed, 0 failed
+  doctor tests: 40 passed, 0 failed
+  pins tests: 244 passed, 0 failed
+  fetch-inputs tests: 16 passed, 0 failed
+  fetch library tests: 38 passed, 0 failed
+  resolve-pins tests: 158 passed, 0 failed (138 cases)
+  t10b-evidence tests: 19 passed, 0 failed
+  vms tests: 79 passed, 0 failed
+  label-nodes tests: 38 passed, 0 failed
+  load-image tests: 39 passed, 0 failed
+  deploy-workload tests: 47 passed, 0 failed
+tests/mutation/spec001_t10b.sh: exit 0, mutations: 122, killed: 122, survived or not applied: 0
+  | C1 | cri-tools taken from any minor series | KILLED | resolve_pins_test.sh:c_success |
+  | C2 | several cri-tools versions in the series accepted | KILLED | resolve_pins_test.sh:c_cri_two_in_series |
+  | C3 | declared cri-tools constraints ignored by the lab rule | KILLED | resolve_pins_test.sh:c_cri_constraint_excludes,c_dep_continuation_constraint |
+  | C4 | provenance does not record the lab rule | KILLED | resolve_pins_test.sh:c_success |
+  | C5 | series reduced to the major version | KILLED | resolve_pins_test.sh:c_success |
+T10a mutations not re-run: the change touches only resolve-g3a.sh (R9), the T10b fixture, its tests and the T10b
+mutation suite.
+
+working tree files changed or added:
+   M README.md
+   M scripts/lib/resolve-g3a.sh
+   M specs/001-lab-foundation/spec.md
+   M specs/001-lab-foundation/tasks.md
+   M tests/lib/t10b_fixture.sh
+   M tests/mutation/spec001_t10b.sh
+   M tests/resolve_pins_test.sh
+  ?? evidence/dev/2026-12-08-spec-001-t10b-cri-local-checks.txt
+  ?? evidence/dev/2026-12-08-spec-001-t10b-cri-local-checks.txt

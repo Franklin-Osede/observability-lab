@@ -230,6 +230,20 @@ g3a_apt() {
 			done
 			[[ -n "$sat" ]] && ok+="$cand "
 		done < <(awk -F'\t' -v k="$c" '$1 == k {print $2}' "$recs" | sort -u)
+		if [[ "$c" == cri-tools ]]; then
+			# Lab rule (amendment A2): no package in the index needs to declare
+			# cri-tools, so the lab pins it explicitly and keeps only the
+			# versions in the Kubernetes minor series (1.37.*). The declared
+			# relations above still apply to every candidate.
+			local series="${RP_K8S_VERSION%.*}" inser=""
+			for cand in $ok; do [[ "$cand" == "$series".* ]] && inser+="$cand "; done
+			n="$(echo "$inser" | wc -w | tr -d ' ')"
+			[[ "$n" == 1 ]] || rp_die "$c: $n arm64 versions in the Kubernetes minor series $series satisfy the dependencies, expected exactly 1"
+			v="${inser% }"
+			rp_meta "OBS_PKG_CRI_TOOLS" "$v"
+			rp_prov "OBS_PKG_CRI_TOOLS" "$v" "R8 Packages" "only arm64 version in the Kubernetes minor series $series (lab rule, amendment A2) satisfying every declared dependency" "hash binding to the signed index (TOFU root)"
+			continue
+		fi
 		n="$(echo "$ok" | wc -w | tr -d ' ')"
 		[[ "$n" == 1 ]] || rp_die "$c: $n arm64 versions satisfy the dependencies, expected exactly 1"
 		v="${ok% }"

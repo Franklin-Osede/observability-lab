@@ -347,9 +347,11 @@ t10b_cni_deb() {
 }
 
 # t10b_packages [EXTRA-STANZAS]: Packages, Release and InRelease (signed).
+# Like the real v1.37 index (G3a run 2): no package declares cri-tools, and
+# two cri-tools series are present (1.36.0-1.1, 1.37.0-1.1).
 t10b_packages() {
 	local p r st pk
-	pk="$(printf 'Package: kubeadm\nVersion: 1.37.2-1.1\nArchitecture: arm64\nFilename: arm64/kubeadm_1.37.2-1.1_arm64.deb\nSHA256: %s\nSize: 100\nDepends: cri-tools (>= 1.30.0), kubelet (>= 1.30.0), kubectl (>= 1.30.0), kubernetes-cni (>= 1.2.0)\n' \
+	pk="$(printf 'Package: kubeadm\nVersion: 1.37.2-1.1\nArchitecture: arm64\nFilename: arm64/kubeadm_1.37.2-1.1_arm64.deb\nSHA256: %s\nSize: 100\nDepends: kubelet (>= 1.30.0), kubectl (>= 1.30.0), kubernetes-cni (>= 1.2.0)\n' \
 		aaaa000000000000000000000000000000000000000000000000000000000001)"
 	{
 		printf '%s\n\n' "$pk"
@@ -358,7 +360,7 @@ t10b_packages() {
 		printf 'Package: kubelet\nVersion: 1.37.2-1.1\nArchitecture: arm64\nFilename: arm64/kubelet_1.37.2-1.1_arm64.deb\nSHA256: %s\nSize: 100\nDepends: iptables (>= 1.4.21), kubernetes-cni (>= 1.2.0), iproute2, socat, util-linux, mount, ebtables, ethtool, conntrack\n\n' aaaa000000000000000000000000000000000000000000000000000000000004
 		printf 'Package: kubectl\nVersion: 1.37.2-1.1\nArchitecture: arm64\nFilename: arm64/kubectl_1.37.2-1.1_arm64.deb\nSHA256: %s\nSize: 100\n\n' aaaa000000000000000000000000000000000000000000000000000000000005
 		printf 'Package: cri-tools\nVersion: 1.37.0-1.1\nArchitecture: arm64\nFilename: arm64/cri-tools_1.37.0-1.1_arm64.deb\nSHA256: %s\nSize: 100\n\n' aaaa000000000000000000000000000000000000000000000000000000000006
-		printf 'Package: cri-tools\nVersion: 1.29.0-1.1\nArchitecture: arm64\nFilename: arm64/cri-tools_1.29.0-1.1_arm64.deb\nSHA256: %s\nSize: 100\n\n' aaaa000000000000000000000000000000000000000000000000000000000007
+		printf 'Package: cri-tools\nVersion: 1.36.0-1.1\nArchitecture: arm64\nFilename: arm64/cri-tools_1.36.0-1.1_arm64.deb\nSHA256: %s\nSize: 100\n\n' aaaa000000000000000000000000000000000000000000000000000000000007
 		printf 'Package: kubernetes-cni\nVersion: 1.7.1-1.1\nArchitecture: arm64\nFilename: arm64/kubernetes-cni_1.7.1-1.1_arm64.deb\nSHA256: %s\nSize: %s\n\n' "$(t10b_sha "$T10B_DEB")" "$(wc -c <"$T10B_DEB" | tr -d ' ')"
 		printf 'Package: kubernetes-cni\nVersion: 1.1.1-1.1\nArchitecture: arm64\nFilename: arm64/kubernetes-cni_1.1.1-1.1_arm64.deb\nSHA256: %s\nSize: 100\n' aaaa000000000000000000000000000000000000000000000000000000000008
 		if [[ -n "${1:-}" ]]; then printf '\n%s\n' "$1"; fi

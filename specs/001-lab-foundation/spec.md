@@ -154,12 +154,16 @@ availability, no additional components.
     SHA-256, launched from that file (not the `24.04` alias);
   - Kubernetes v1.37.2: kubeadm, kubelet, kubectl at exact package versions
     from pkgs.k8s.io, held; their dependencies that come from the same
-    repository and can vary between installs (for example cri-tools and
-    kubernetes-cni, if the packages depend on them) are pinned and held
-    too, and installs use `--no-install-recommends`. The full list is fixed
-    when the pins are written (T10b) from the packages' declared dependencies;
-    other dependencies come from the pinned Ubuntu image's archive and are
-    recorded per node, not pinned;
+    repository and can vary between installs (for example kubernetes-cni)
+    are pinned and held too, and installs use `--no-install-recommends`.
+    The list is fixed when the pins are written (T10b) from the packages'
+    declared dependencies, plus cri-tools, which the lab pins explicitly
+    because no package in the v1.37 index declares it (amendment A2,
+    2026-12-08). Its version is the only arm64 cri-tools in the Kubernetes
+    minor series (1.37.*) that satisfies every declared relation; zero or
+    several candidates stop T10b. Every relation between the five pinned
+    packages must hold for the pinned versions. Other dependencies come from
+    the pinned Ubuntu image's archive and are recorded per node, not pinned;
   - containerd 2.2.1 and runc at exact versions with SHA-256. containerd
     comes from the upstream release tarball for linux/arm64 (decision D2):
     the artefact and its SHA-256 are verified when the pin is written

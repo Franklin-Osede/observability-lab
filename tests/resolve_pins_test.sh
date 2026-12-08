@@ -123,7 +123,9 @@ c_success() {
 	check "G3a: all checks pass, run.ok published by the wrapper, cache unchanged" "$(succeeded && cache_same && echo yes)"
 	check "  newest dated release chosen (20261201), kernel from the signed .manifest" \
 		"$(grep -qx META_UBUNTU_RELEASE=20261201 "$RD/metadata.env" && grep -qx OBS_KERNEL=6.8.0-90-generic "$RD/metadata.env" && echo yes)"
-	check "  packages: kubeadm/kubelet/kubectl 1.37.2-1.1, cri-tools 1.37.0-1.1 (1.29 does not satisfy), kubernetes-cni 1.7.1-1.1" \
+	check "  cri-tools: no package declares it, 1.36.0-1.1 and 1.37.0-1.1 present; lab rule picks the 1.37 series, recorded as a lab rule" \
+		"$(grep -qx OBS_PKG_CRI_TOOLS=1.37.0-1.1 "$RD/metadata.env" && grep -q '^OBS_PKG_CRI_TOOLS	1.37.0-1.1	R8 Packages	only arm64 version in the Kubernetes minor series 1.37 (lab rule, amendment A2)' "$RD/provenance.tsv" && ! grep -q 'cri-tools (' "$RD/R8-Packages" && echo yes)"
+	check "  packages: kubeadm/kubelet/kubectl 1.37.2-1.1, cri-tools 1.37.0-1.1, kubernetes-cni 1.7.1-1.1" \
 		"$(grep -qx OBS_PKG_CRI_TOOLS=1.37.0-1.1 "$RD/metadata.env" && grep -qx OBS_PKG_KUBERNETES_CNI=1.7.1-1.1 "$RD/metadata.env" && grep -qx OBS_PKG_KUBECTL=1.37.2-1.1 "$RD/metadata.env" && echo yes)"
 	check "  runc version from containerd's runc-version at the pinned commit; unit URL names that commit" \
 		"$(grep -qx OBS_RUNC_VERSION=1.3.4 "$RD/metadata.env" && grep -qx "OBS_CONTAINERD_UNIT_URL=https://raw.githubusercontent.com/containerd/containerd/$T10B_CC/containerd.service" "$RD/metadata.env" && echo yes)"
@@ -372,15 +374,15 @@ c_unexpected_dep() {
 	check "R9 same-repo dependency that is not a pinned key: refused" "$(fails_g3a R9 "unexpected same-repo dependency: kubelet-extra" && echo yes)"
 }
 c_dep_continuation() {
-	packages_edit '{ if ($0 ~ /^Package: kubeadm\nVersion: 1.37.2-1.1\nArchitecture: arm64/) { sub(/Depends: cri-tools \(>= 1.30.0\), /, "Depends: kubelet (>= 1.30.0),\n kubectl (>= 1.30.0),\n cri-tools (>= 1.30.0),\n kubeadm-extra (>= 1.0), "); sub(/kubelet \(>= 1.30.0\), kubectl \(>= 1.30.0\), kubernetes-cni/, "kubernetes-cni") }; print }
+	packages_edit '{ if ($0 ~ /^Package: kubeadm\nVersion: 1.37.2-1.1\nArchitecture: arm64/) { sub(/Depends: kubelet \(>= 1.30.0\), kubectl \(>= 1.30.0\), /, "Depends: kubelet (>= 1.30.0),\n kubectl (>= 1.30.0),\n kubeadm-extra (>= 1.0), ") }; print }
 		END { printf "Package: kubeadm-extra\nVersion: 1.0\nArchitecture: arm64\nFilename: arm64/x.deb\nSHA256: %s\nSize: 1\n\n", "'"$ZERO64"'" }'
 	g3a
 	check "R9 dependency on a Depends continuation line: read, unexpected same-repo dependency refused" "$(fails_g3a R9 "unexpected same-repo dependency: kubeadm-extra" && echo yes)"
 }
 c_dep_continuation_constraint() {
-	packages_edit '{ if ($0 ~ /^Package: kubeadm\nVersion: 1.37.2-1.1\nArchitecture: arm64/) sub(/Depends: cri-tools \(>= 1.30.0\), /, "Depends:\n cri-tools (>= 1.30.0),\n "); print }'
+	packages_edit '{ if ($0 ~ /^Package: kubeadm\nVersion: 1.37.2-1.1\nArchitecture: arm64/) sub(/Depends: kubelet/, "Depends:\n cri-tools (<< 1.37.0),\n kubelet"); print }'
 	g3a
-	check "R9 cri-tools constraint on a continuation line: applied (only 1.37.0 satisfies)" "$(succeeded && grep -q '^OBS_PKG_CRI_TOOLS=1.37.0-1.1$' "$RD/metadata.env" && echo yes)"
+	check "R9 cri-tools constraint on a continuation line is applied: << 1.37.0 leaves no 1.37 version, refused" "$(fails_g3a R9 "cri-tools: 0 arm64 versions in the Kubernetes minor series 1.37 satisfy" && echo yes)"
 }
 c_predepends() {
 	packages_edit '{ if ($0 ~ /^Package: kubeadm\nVersion: 1.37.2-1.1\nArchitecture: arm64/) sub(/Size: 100\n/, "Size: 100\nPre-Depends: kubeadm-extra\n"); print }
@@ -419,9 +421,10 @@ c_dep_alternative() {
 	check "R9 alternative dependency: refused" "$(fails_g3a R9 "unsupported dependency syntax: conntrack | conntrack-tools" && echo yes)"
 }
 c_dep_tilde() {
-	t10b_packages "$(printf 'Package: cri-tools\nVersion: 1.30.0~rc1-1.1\nArchitecture: arm64\nFilename: arm64/cri-tools_1.30.0~rc1-1.1_arm64.deb\nSHA256: %s\nSize: 1\n' "$ZERO64")"
+	packages_edit '{ if ($0 ~ /^Package: kubeadm\nVersion: 1.37.2-1.1\nArchitecture: arm64/) sub(/Depends: /, "Depends: cri-tools (>= 1.37.0), "); print }
+		END { printf "Package: cri-tools\nVersion: 1.37.0~rc1-1.1\nArchitecture: arm64\nFilename: arm64/x.deb\nSHA256: %s\nSize: 1\n\n", "'"$ZERO64"'" }'
 	g3a
-	check "R9 1.30.0~rc1 sorts before 1.30.0 (Debian order): does not satisfy >= 1.30.0" "$(succeeded && grep -q '^OBS_PKG_CRI_TOOLS=1.37.0-1.1$' "$RD/metadata.env" && echo yes)"
+	check "R9 1.37.0~rc1 sorts before 1.37.0 (Debian order): does not satisfy >= 1.37.0, 1.37.0-1.1 selected" "$(succeeded && grep -q '^OBS_PKG_CRI_TOOLS=1.37.0-1.1$' "$RD/metadata.env" && echo yes)"
 }
 c_dep_tilde_upper() {
 	packages_edit '{ if ($0 ~ /^Package: kubelet\nVersion: 1.37.2/) sub(/kubernetes-cni \(>= 1.2.0\)/, "kubernetes-cni (<< 1.7.1)"); print }
@@ -430,9 +433,10 @@ c_dep_tilde_upper() {
 	check "R9 with >= 1.2.0 and << 1.7.1 only 1.7.1~rc1 satisfies (Debian order): selected" "$(fails_g3a R10 "request to pkgs.k8s.io failed" && grep -q 'kubernetes-cni 1.7.1~rc1-1.1; same-repo' "$EV" && echo yes)"
 }
 c_dep_numeric() {
-	t10b_packages "$(printf 'Package: cri-tools\nVersion: 1.9.0-1.1\nArchitecture: arm64\nFilename: arm64/x.deb\nSHA256: %s\nSize: 1\n' "$ZERO64")"
+	packages_edit '{ if ($0 ~ /^Package: kubeadm\nVersion: 1.37.2-1.1\nArchitecture: arm64/) sub(/Depends: /, "Depends: cri-tools (>= 1.37.9), "); print }
+		END { printf "Package: cri-tools\nVersion: 1.37.10-1.1\nArchitecture: arm64\nFilename: arm64/x.deb\nSHA256: %s\nSize: 1\n\n", "'"$ZERO64"'" }'
 	g3a
-	check "R9 digit runs compare as numbers: 1.9.0 does not satisfy >= 1.30.0" "$(succeeded && grep -q '^OBS_PKG_CRI_TOOLS=1.37.0-1.1$' "$RD/metadata.env" && echo yes)"
+	check "R9 digit runs compare as numbers: 1.37.10 satisfies >= 1.37.9 (1.37.0 does not), selected" "$(succeeded && grep -q '^OBS_PKG_CRI_TOOLS=1.37.10-1.1$' "$RD/metadata.env" && echo yes)"
 }
 c_dep_revision() {
 	packages_edit '{ if ($0 ~ /^Package: kubelet\nVersion: 1.37.2/) sub(/kubernetes-cni \(>= 1.2.0\)/, "kubernetes-cni (>> 1.7.1-1.0)"); print }'
@@ -448,6 +452,26 @@ c_dep_bad_version() {
 	t10b_packages "$(printf 'Package: cri-tools\nVersion: 1.38_beta\nArchitecture: arm64\nFilename: arm64/x.deb\nSHA256: %s\nSize: 1\n' "$ZERO64")"
 	g3a
 	check "R9 a version outside the comparable syntax: refused" "$(fails_g3a R9 "cannot be compared by this resolver" && echo yes)"
+}
+c_cri_two_in_series() {
+	t10b_packages "$(printf 'Package: cri-tools\nVersion: 1.37.1-1.1\nArchitecture: arm64\nFilename: arm64/x.deb\nSHA256: %s\nSize: 1\n' "$ZERO64")"
+	g3a
+	check "R9 two cri-tools versions in the 1.37 series: refused" "$(fails_g3a R9 "cri-tools: 2 arm64 versions in the Kubernetes minor series 1.37 satisfy" && echo yes)"
+}
+c_cri_none_in_series() {
+	packages_edit '{ if ($0 !~ /^Package: cri-tools\nVersion: 1.37.0-1.1/) print }'
+	g3a
+	check "R9 only cri-tools 1.36.0-1.1 in the index: no 1.37 version, refused (no fallback to another series)" "$(fails_g3a R9 "cri-tools: 0 arm64 versions in the Kubernetes minor series 1.37 satisfy" && echo yes)"
+}
+c_cri_constraint_excludes() {
+	packages_edit '{ if ($0 ~ /^Package: kubelet\nVersion: 1.37.2/) sub(/Depends: /, "Depends: cri-tools (>= 1.38.0), "); print }'
+	g3a
+	check "R9 a declared cri-tools constraint that the 1.37 series cannot meet: refused" "$(fails_g3a R9 "cri-tools: 0 arm64 versions in the Kubernetes minor series 1.37 satisfy" && echo yes)"
+}
+c_cri_constraint_selects_old() {
+	packages_edit '{ if ($0 ~ /^Package: kubelet\nVersion: 1.37.2/) sub(/Depends: /, "Depends: cri-tools (<< 1.37.0), "); print }'
+	g3a
+	check "R9 constraint allowing only 1.36.0-1.1: the lab rule does not fall back to it, refused" "$(fails_g3a R9 "cri-tools: 0 arm64 versions in the Kubernetes minor series 1.37 satisfy" && echo yes)"
 }
 c_cni_two() {
 	t10b_packages "$(printf 'Package: kubernetes-cni\nVersion: 1.6.0-1.1\nArchitecture: arm64\nFilename: arm64/kubernetes-cni_1.6.0-1.1_arm64.deb\nSHA256: %s\nSize: 1\n' "$ZERO64")"

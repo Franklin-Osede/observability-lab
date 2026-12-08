@@ -154,6 +154,12 @@ mut V2 $RC '[[ -f "$tmp" && ! -L "$tmp" && -s "$tmp" ]] ||' '[[ -f "$tmp" && ! -
 mut V3 $RC '[[ -n "${tmp:-}" ]] && rm -f "$tmp"' ':' "$R:c_inrelease_badsig,c_inrelease_wrong_key,c_inrelease_empty_text" "temporary file left after a refusal"
 mut V4 $RC 'mv "$tmp" "$out" ||' 'cp "$tmp" "$out" ||' "$R:c_inrelease_stdout" "temporary file kept next to the verified text"
 mut V5 $RC '--status-fd 3 --output -' '--status-fd 1 --output -' "$R:c_success,c_inrelease_stdout" "status mixed into the signed text"
+# ---- R9 cri-tools lab rule (amendment A2, G3a run 2)
+mut C1 $RG '[[ "$cand" == "$series".* ]] && inser+=' 'inser+=' "$R:c_success" "cri-tools taken from any minor series"
+mut C2 $RG '[[ "$n" == 1 ]] || rp_die "$c: $n arm64 versions in the Kubernetes minor series' '[[ "$n" -ge 1 ]] || rp_die "$c: $n arm64 versions in the Kubernetes minor series' "$R:c_cri_two_in_series" "several cri-tools versions in the series accepted"
+mut C3 $RG 'for cand in $ok; do [[' 'for cand in $(awk -F'"'"'\t'"'"' -v k="$c" '"'"'$1 == k {print $2}'"'"' "$recs"); do [[' "$R:c_cri_constraint_excludes,c_dep_continuation_constraint" "declared cri-tools constraints ignored by the lab rule"
+mut C4 $RG 'only arm64 version in the Kubernetes minor series $series (lab rule, amendment A2)' 'only arm64 version satisfying the dependencies' "$R:c_success" "provenance does not record the lab rule"
+mut C5 $RG 'local series="${RP_K8S_VERSION%.*}"' 'local series="${RP_K8S_VERSION%%.*}"' "$R:c_success" "series reduced to the major version"
 mut Q12 $RG '[[ "$ndst" == 1 ]] ||' "$T" "$R:c_other_writer" "other writers into /opt/cni/bin accepted"
 mut Q13 $RG 'if [[ "$(rp_count_re "$cfg"' 'if true || [[ "$(rp_count_re "$cfg"' "$R:c_success" "internal loopback assumed on"
 # ---- registries and GHCR (R31-R52)

@@ -26,7 +26,7 @@ Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 
 | Spec | Scope | Status |
 |---|---|---|
-| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs. Guard and doctor hardened for it (T9). VM lifecycle, typed pin list and host closure implemented and tested locally with fake tools (T10a). The resolver for the real pins is written and tested with fake tools (T10b code); its first network run (G3a, 2026-12-07) stopped at R8 without publishing `run.ok`, the cause is fixed and tested locally, and the retry is pending; real pins, bootstrap (T11) and provisioning not done yet. Monitoring pending, on `obs-w2` |
+| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs. Guard and doctor hardened for it (T9). VM lifecycle, typed pin list and host closure implemented and tested locally with fake tools (T10a). The resolver for the real pins is written and tested with fake tools (T10b code); its first two network runs (G3a, 2026-12-07 and 2026-12-08) stopped at R8 and R9 without publishing `run.ok`; both causes are fixed and tested locally, and the next run is pending; real pins, bootstrap (T11) and provisioning not done yet. Monitoring pending, on `obs-w2` |
 | [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done and review fixes applied; Linux timing check passes in a VM; on-node timing check fails on node01 of the old cluster (2 of 3 acceptance runs pass; 9 of 10 in a later characterisation; cause unconfirmed), to be re-run on `obs-w1`; image and deploy scripts prepared and tested locally with fake tools, not yet run on the lab; on-node calibration pending |
 | 003 CPU throttling | EP01 scenario | Not started (needs approval) |
 | 004 Experimental evidence | Repetitions, mitigation comparison | Planned (V2) |
@@ -137,6 +137,13 @@ resolver now reads that text from `gpgv --output -` and publishes it only
 after every signature check; this is tested with fake tools and with the
 real `gpgv` on local copies, without network
 ([evidence](evidence/dev/2026-12-07-spec-001-t10b-gpgv-local-checks.txt)).
+The second run (2026-12-08) passed R1-R8 and stopped at R9: no package in
+the index declares cri-tools, and two versions (1.36.0-1.1, 1.37.0-1.1)
+were left ([evidence](evidence/dev/2026-12-08-spec-001-t10b-metadata.txt)).
+Amendment A2 makes cri-tools an explicit lab pin: the only arm64 version in
+the Kubernetes minor series that satisfies every declared relation
+(tested with fake tools,
+[evidence](evidence/dev/2026-12-08-spec-001-t10b-cri-local-checks.txt)).
 A full G3a run is still pending and needs its own approval; G3b follows.
 
 ## Lab setup (modifies the cluster, guarded)
