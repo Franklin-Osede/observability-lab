@@ -1,0 +1,103 @@
+SPEC-001 T10b resolver, phase metadata (G3a)
+run-id: 20261208T075315Z-metadata-a8ef32
+date (UTC): 2026-12-08T07:53:15Z
+revision: 55cb9986944544cbbdfc0d0791557034a5728a6d
+working tree: clean except this run's evidence evidence/dev/2026-12-08-spec-001-t10b-metadata-2.txt (untracked)
+tool curl: curl 8.7.1 (x86_64-apple-darwin26.0) libcurl/8.7.1 (SecureTransport) LibreSSL/3.3.6 zlib/1.2.12 nghttp2/1.69.0
+tool gpgv: gpgv (GnuPG) 2.5.24
+tool gpg: gpg (GnuPG) 2.5.24
+tool jq: jq-1.8.2
+tool shasum: 6.02
+tool tar: bsdtar 3.5.3 - libarchive 3.7.4 zlib/1.2.12 liblzma/5.4.3 bz2lib/1.0.8 
+tool ar: present (no version option)
+tool zstd: *** Zstandard CLI (64-bit) v1.5.7, by Yann Collet ***
+inputs: UBUNTU_RELEASE=20261017 FLANNEL_VERSION=none K8S_KEY_SHA256=7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d REGISTRY_REDIRECT_HOST=none RUN=none
+Ubuntu signing key source (O1): https://ubuntu.com/docs/public-images/public-images-how-to/verify-image-checksum/ read 2026-12-07
+--- BEFORE STATE
+staging: bin/t10b/20261208T075315Z-metadata-a8ef32 (did not exist)
+existing run: 20261207T210536Z-metadata-537ae3
+existing run: 20261208T071818Z-metadata-baa947
+cache: bin/cache
+cluster/obs-cluster.env sha256: 1c99c029de33efe2deddde7656bc1e9bd477ec5b9cda6da339d75d10a94365e7
+--- END BEFORE STATE
+R1 GET https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0xD2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81 hops: keyserver.ubuntu.com:200 -> 927138de292fac4d861105a052cf56e9c5921987da385c844d88f34d19b39ab0
+  ok: Ubuntu key: one primary key, fingerprint D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81, not revoked or expired
+R2 skipped: UBUNTU_RELEASE=20261017 given
+R3 GET https://cloud-images.ubuntu.com/releases/noble/release-20261017/SHA256SUMS hops: cloud-images.ubuntu.com:200 -> 0449a33b78dddb301a3ce2b80398984bc3e1f7880e27b86a31e58bdcbd3d3816
+R4 GET https://cloud-images.ubuntu.com/releases/noble/release-20261017/SHA256SUMS.gpg hops: cloud-images.ubuntu.com:200 -> 68aae716a548e466e58afddd8b767c54c791f40f1d20d1d12e27c471edb535e5
+  ok: SHA256SUMS signed by primary key D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81 (signing key D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81)
+  ok: signed list has exactly one line each for ubuntu-24.04-server-cloudimg-arm64.img and ubuntu-24.04-server-cloudimg-arm64.manifest
+R5 GET https://cloud-images.ubuntu.com/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-arm64.manifest hops: cloud-images.ubuntu.com:200 -> 820cdc3ef86f90ed996308913718960b6dbd1bccf8cd7cfad4032d0344f60711
+  ok: .manifest matches its signed line; one kernel package: 6.8.0-147-generic
+R6 GET https://pkgs.k8s.io/core:/stable:/v1.37/deb/Release.key hops: pkgs.k8s.io:302 prod-cdn.packages.k8s.io:200 -> 7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d
+  ok: Kubernetes apt key: one primary key DE15B14486CD377B9E876E1A234654DA9A296436, SHA-256 7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d (trust on first use over HTTPS)
+R7 GET https://pkgs.k8s.io/core:/stable:/v1.37/deb/InRelease hops: pkgs.k8s.io:302 prod-cdn.packages.k8s.io:200 -> 5fef5dca6d2d061e9fd7a8bff33d2a0c18d0941d1e9b4852a40b2b5a613ab4e8
+  ok: InRelease signed by the first-use key DE15B14486CD377B9E876E1A234654DA9A296436
+R8 GET https://pkgs.k8s.io/core:/stable:/v1.37/deb/Packages hops: pkgs.k8s.io:302 prod-cdn.packages.k8s.io:200 -> c9569fb10302ad54cf395a7eaf6d54fbe9ffca85c8fb24d577f892e177fcd2be
+  ok: package index matches its InRelease entry
+  ok: arm64: kubeadm, kubelet, kubectl 1.37.2-1.1; cri-tools 1.37.0-1.1; kubernetes-cni 1.9.1-1.1; same-repo dependencies all pinned and satisfied by the pins
+R10 GET https://pkgs.k8s.io/core:/stable:/v1.37/deb/arm64/kubernetes-cni_1.9.1-1.1_arm64.deb hops: pkgs.k8s.io:302 prod-cdn.packages.k8s.io:200 -> fbe479bf9b303fc88bd7c61769687235efa36f684e8ec5e97d45d08669dd1d4d
+  ok: kubernetes-cni .deb matches Packages; data.tar.xz lists 20 files in /opt/cni/bin: LICENSE README.md bandwidth bridge dhcp dummy firewall host-device host-local ipvlan loopback macvlan portmap ptp sbr static tap tuning vlan vrf
+R11 GET https://api.github.com/repos/containerd/containerd/releases/tags/v2.2.1 hops: api.github.com:200 -> 3fefac5b7c5d20d04caa055fd1b309547cd39ef026d04d7f15ac5fe3c22eef93
+  ok: containerd/containerd release v2.2.1: published, not draft, not prerelease
+R12 GET https://api.github.com/repos/containerd/containerd/git/ref/tags/v2.2.1 hops: api.github.com:200 -> cc9b2e86997a4aac03f7e7fce886d21754fe9db35394fdf97bdf1c2dab38fc53
+R12b GET https://api.github.com/repos/containerd/containerd/git/tags/b4360bae32f7d0571150dab8258809695f684834 hops: api.github.com:200 -> 6939480b51a04b14a08c4242807e2fee10c0e90380ff7011d7fe8c2a95dd1f27
+  ok: containerd/containerd tag v2.2.1 -> commit dea7da592f5d1d2b7755e3a161be07f43fad8f75
+R13 GET https://github.com/containerd/containerd/releases/download/v2.2.1/containerd-2.2.1-linux-arm64.tar.gz.sha256sum hops: github.com:302 release-assets.githubusercontent.com:200 -> a34f29a61b81e789794943323b13304297d5b5731d59190c1de46880684510ae
+  ok: containerd: .sha256sum equals its API digest; tarball line equals the tarball API digest
+R14 GET https://raw.githubusercontent.com/containerd/containerd/dea7da592f5d1d2b7755e3a161be07f43fad8f75/containerd.service hops: raw.githubusercontent.com:200 -> 1941362cbaa89dd591b99c32b050d82c583d3cd2e5fa63085d7017457ec5fca8
+  ok: containerd.service at commit dea7da592f5d1d2b7755e3a161be07f43fad8f75 recorded (no upstream checksum exists)
+R15 GET https://raw.githubusercontent.com/containerd/containerd/dea7da592f5d1d2b7755e3a161be07f43fad8f75/script/setup/runc-version hops: raw.githubusercontent.com:200 -> e5d776b185286c0429e7810a775b5734447413d0a14a6b34f1ed9516f0144164
+  ok: containerd dea7da592f5d1d2b7755e3a161be07f43fad8f75 names runc v1.3.4
+R16 GET https://api.github.com/repos/opencontainers/runc/releases/tags/v1.3.4 hops: api.github.com:200 -> fca8e1b988d3ea1f2b3e3382f82b388a815f52735126b01ca76deb152b0a7250
+  ok: opencontainers/runc release v1.3.4: published, not draft, not prerelease
+R17 GET https://api.github.com/repos/opencontainers/runc/git/ref/tags/v1.3.4 hops: api.github.com:200 -> 779d772f01250d328c2d6168e073b32c4ca8980dfc9b58b8b03ff8bd35fe9063
+R17b GET https://api.github.com/repos/opencontainers/runc/git/tags/9bff280f57e19935f24d2bf9fe6ec930785e72c2 hops: api.github.com:200 -> a71309a82bdb8a24ab70306a98897e59f353c9ce20ce287a3212e0583353a1c6
+  ok: opencontainers/runc tag v1.3.4 -> commit d6d73eb8c60246978da649ffe75ce5c8bca8f856
+R18 GET https://raw.githubusercontent.com/opencontainers/runc/d6d73eb8c60246978da649ffe75ce5c8bca8f856/runc.keyring hops: raw.githubusercontent.com:200 -> 886b1952dbf5c08403d708f96db53e5ea8c23ffc9291fb9e026c18ea5aac4027
+  ok: runc keyring at d6d73eb8c60246978da649ffe75ce5c8bca8f856: primary keys 5F36C6C61B5460124A75F5A69E18AA267DDB8DB4,C9C370B246B09F6DBCFC744C34401015D1D2D386,C2428CD75720FACDCF76B6EA17DE5ECB75A1100E,C020EA876CE4E06C7AB95AEF49524C6F9F638F1A
+R19 GET https://github.com/opencontainers/runc/releases/download/v1.3.4/runc.sha256sum hops: github.com:302 release-assets.githubusercontent.com:200 -> e3d0202ed0cdb9fdadd732c603e788bf3f7e9facf14c9d5553ffefa7da39fc6e
+R20 GET https://github.com/opencontainers/runc/releases/download/v1.3.4/runc.arm64.asc hops: github.com:302 release-assets.githubusercontent.com:200 -> f7108f865e49972864e783f72af9be151d606dddcfd1b98f709569916bfa9095
+  ok: runc: runc.sha256sum and runc.arm64.asc equal their API digests; runc.arm64 line equals its API digest
+R21 GET https://api.github.com/repos/kubernetes/kubernetes/git/ref/tags/v1.37.2 hops: api.github.com:200 -> f6584d66a0ea6d74366df0dc602ef0707fa1ed907579648346e93b0c6467f729
+R21b GET https://api.github.com/repos/kubernetes/kubernetes/git/tags/1755f07c19a1d4a25955616aabdfdd66e0fbe224 hops: api.github.com:200 -> 49a1876c32c685d0152aa982d878d633d7e5bdca6c6b1bc418241df381e7c188
+  ok: kubernetes/kubernetes tag v1.37.2 -> commit c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32
+R22 GET https://raw.githubusercontent.com/kubernetes/kubernetes/c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32/cmd/kubeadm/app/constants/constants.go hops: raw.githubusercontent.com:200 -> bf2834117f8ba167c3b8da742fefd33d37cc52a2598471de15bc22651edc31e2
+  ok: kubeadm constants at c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32: etcd 3.7.0-0, pause 3.10.2, CoreDNS v1.14.6
+R23 GET https://raw.githubusercontent.com/kubernetes/kubernetes/c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32/test/utils/image/manifest.go hops: raw.githubusercontent.com:200 -> 2a88edeb3558c2324e90fdeba4d872bcdd36c199ffcbb6bc40ad85f5be1fc235
+--- AFTER STATE
+staging: bin/t10b/20261208T075315Z-metadata-a8ef32
+  R1-ubuntu-key.asc 3325 927138de292fac4d861105a052cf56e9c5921987da385c844d88f34d19b39ab0
+  R1-ubuntu-keyring.gpg 2363 7d3205c5554f6690006751edae92f147c0c26d4e0bc33ce04709f3f94ca3679d
+  R10-cni-inventory.txt 145 b4edfc2d8d1f0a621a6792eb5bb7f69432c5cde0c07324694d387e499dc1f1eb
+  R10-kubernetes-cni.deb 36052076 fbe479bf9b303fc88bd7c61769687235efa36f684e8ec5e97d45d08669dd1d4d
+  R11-release.json 73980 3fefac5b7c5d20d04caa055fd1b309547cd39ef026d04d7f15ac5fe3c22eef93
+  R12-ref.json 384 cc9b2e86997a4aac03f7e7fce886d21754fe9db35394fdf97bdf1c2dab38fc53
+  R12b-tag.json 53107 6939480b51a04b14a08c4242807e2fee10c0e90380ff7011d7fe8c2a95dd1f27
+  R13-containerd-2.2.1-linux-arm64.tar.gz.sha256sum 102 a34f29a61b81e789794943323b13304297d5b5731d59190c1de46880684510ae
+  R14-containerd.service 1248 1941362cbaa89dd591b99c32b050d82c583d3cd2e5fa63085d7017457ec5fca8
+  R15-runc-version 7 e5d776b185286c0429e7810a775b5734447413d0a14a6b34f1ed9516f0144164
+  R16-release.json 41010 fca8e1b988d3ea1f2b3e3382f82b388a815f52735126b01ca76deb152b0a7250
+  R17-ref.json 380 779d772f01250d328c2d6168e073b32c4ca8980dfc9b58b8b03ff8bd35fe9063
+  R17b-tag.json 3761 a71309a82bdb8a24ab70306a98897e59f353c9ce20ce287a3212e0583353a1c6
+  R18-runc-keyring.gpg 8253 2d299e0b2e34b4c7a980d54ee3ac47ba211dfceef1bbf3b58a2483e1cec1ce90
+  R18-runc.keyring 12649 886b1952dbf5c08403d708f96db53e5ea8c23ffc9291fb9e026c18ea5aac4027
+  R19-runc.sha256sum 1010 e3d0202ed0cdb9fdadd732c603e788bf3f7e9facf14c9d5553ffefa7da39fc6e
+  R20-runc.arm64.asc 265 f7108f865e49972864e783f72af9be151d606dddcfd1b98f709569916bfa9095
+  R21-ref.json 386 f6584d66a0ea6d74366df0dc602ef0707fa1ed907579648346e93b0c6467f729
+  R21b-tag.json 838 49a1876c32c685d0152aa982d878d633d7e5bdca6c6b1bc418241df381e7c188
+  R22-constants.go 35554 bf2834117f8ba167c3b8da742fefd33d37cc52a2598471de15bc22651edc31e2
+  R23-manifest.go 13888 2a88edeb3558c2324e90fdeba4d872bcdd36c199ffcbb6bc40ad85f5be1fc235
+  R3-SHA256SUMS 7843 0449a33b78dddb301a3ce2b80398984bc3e1f7880e27b86a31e58bdcbd3d3816
+  R4-SHA256SUMS.gpg 833 68aae716a548e466e58afddd8b767c54c791f40f1d20d1d12e27c471edb535e5
+  R5-ubuntu-24.04-server-cloudimg-arm64.manifest 21160 820cdc3ef86f90ed996308913718960b6dbd1bccf8cd7cfad4032d0344f60711
+  R6-Release.key 1738 7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d
+  R6-k8s-keyring.gpg 1200 5c463ffcfcb24088da4b049ac7b2c7b61dd9d6a7fa4f24e74eb0a533c53bfa17
+  R7-InRelease 1227 5fef5dca6d2d061e9fd7a8bff33d2a0c18d0941d1e9b4852a40b2b5a613ab4e8
+  R7-Release 656 ed0e9942058415fb539e2352925e9ab504e4a27796e7c73858e1b921f8735a9a
+  R8-Packages 34059 c9569fb10302ad54cf395a7eaf6d54fbe9ffca85c8fb24d577f892e177fcd2be
+cache: bin/cache
+cache difference: added: [] changed: [] removed: []
+--- END AFTER STATE
+RESULT: FAIL at R23: agnhost entry: pattern matched 0 times in R23-manifest.go, expected once
+resolver-exit: 1
