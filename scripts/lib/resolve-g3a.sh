@@ -454,16 +454,47 @@ g3a_flannel() {
 	rp_check "flannel delegate $dtype ($dsrc); IPAM $itype ($isrc)"
 
 	rp_raw R29a config.go containerd/containerd "$RP_CC" internal/cri/config/config.go
-	local cfg="$RP_FILE" loop bindir
-	[[ "$(rp_count_re "$cfg" '^[[:space:]]*UseInternalLoopback[[:space:]]+bool')" == 1 ]] || rp_die "containerd UseInternalLoopback field not found exactly once"
+	# The loopback default is read from code only (rp_go_code drops Go
+	# comments and the contents of literals; the name inside a literal stops
+	# R29 as ambiguous). config.go may hold nothing but the field declaration;
+	# config_unix.go either never sets the field (Go zero value false) or sets
+	# it once, as a plain true/false field of the CniConfig initializer.
+	# Anything else (a string, a second assignment, another struct, a
+	# statement) is ambiguous and stops R29.
+	local cfg="$RP_FILE" loop bindir code nref line why
+	code="$RP_TMP/R29a-config.go.code"
+	rp_go_code "$cfg" >"$code"
+	rp_go_code "$cfg" lit >"$code.lit"
+	[[ "$(rp_count_re "$code.lit" 'UseInternalLoopback')" == 0 ]] || rp_die "containerd config.go: UseInternalLoopback inside a string literal (ambiguous default)"
+	[[ "$(rp_count_re "$code" '^[[:space:]]*UseInternalLoopback[[:space:]]+bool([[:space:]]|$)')" == 1 ]] || rp_die "containerd UseInternalLoopback field not found exactly once"
+	nref="$(rp_count_re "$code" 'UseInternalLoopback')"
+	[[ "$nref" == 1 ]] || rp_die "containerd config.go: UseInternalLoopback on $nref code lines, expected only the field declaration (ambiguous default)"
 	rp_raw R29b config_unix.go containerd/containerd "$RP_CC" internal/cri/config/config_unix.go
-	if [[ "$(rp_count_re "$cfg" 'UseInternalLoopback:[[:space:]]*true')" != 0 || "$(rp_count_re "$RP_FILE" 'UseInternalLoopback:[[:space:]]*true')" != 0 ]]; then
-		loop=internal
+	code="$RP_TMP/R29b-config_unix.go.code"
+	rp_go_code "$RP_FILE" >"$code"
+	rp_go_code "$RP_FILE" lit >"$code.lit"
+	[[ "$(rp_count_re "$code.lit" 'UseInternalLoopback')" == 0 ]] || rp_die "containerd config_unix.go: UseInternalLoopback inside a string literal (ambiguous default)"
+	nref="$(rp_count_re "$code" 'UseInternalLoopback')"
+	if [[ "$nref" == 0 ]]; then
+		loop=binary why="UseInternalLoopback not set in config_unix.go code, Go zero value false"
 	else
-		loop=binary
+		[[ "$nref" == 1 ]] || rp_die "containerd config_unix.go: UseInternalLoopback on $nref code lines (ambiguous default)"
+		line="$(grep -E 'UseInternalLoopback' "$code")"
+		[[ "$line" =~ ^[[:space:]]*UseInternalLoopback:[[:space:]]*(true|false),?[[:space:]]*$ ]] ||
+			rp_die "containerd config_unix.go: UseInternalLoopback is not a plain true/false field (ambiguous default)"
+		if [[ "${BASH_REMATCH[1]}" == true ]]; then loop=internal; else loop=binary; fi
+		[[ "$(awk '
+			/^[[:space:]]*CniConfig:[[:space:]]*CniConfig\{[[:space:]]*$/ { starts++; if (starts == 1) { depth = 1; next } }
+			depth > 0 {
+				if (index($0, "UseInternalLoopback") && depth == 1) found = 1
+				o = gsub(/\{/, "{"); c = gsub(/\}/, "}"); depth += o - c
+			}
+			END { print (starts == 1 && found) ? "yes" : "no" }' "$code")" == yes ]] ||
+			rp_die "containerd config_unix.go: UseInternalLoopback is not a direct field of the single CniConfig initializer (ambiguous default)"
+		why="UseInternalLoopback: ${BASH_REMATCH[1]} in the CniConfig initializer"
 	fi
 	bindir="$(rp_one_match "$RP_FILE" '^[[:space:]]*NetworkPluginBinDirs?:[[:space:]]*(\[\]string\{)?"(/[^"]*)"' "containerd CNI binary directory" 2)"
-	rp_check "containerd at $RP_CC: loopback $([[ $loop == binary ]] && echo 'from the binary (internal loopback off by default)' || echo internal); CNI binary directory $bindir"
+	rp_check "containerd at $RP_CC: loopback $([[ $loop == binary ]] && echo 'from the binary' || echo internal) ($why); CNI binary directory $bindir"
 
 	RP_STEP=R30
 	local inv="$RP_RUN_DIR/R10-cni-inventory.txt" req="" r

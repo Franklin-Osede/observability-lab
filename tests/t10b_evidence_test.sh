@@ -39,11 +39,12 @@ echo "staged" >"$d/a.txt"
 echo "META_X=1" >"$d/metadata.env"
 (cd "$d" && shasum -a 256 a.txt metadata.env) >"$d/stage-manifest.sha256"
 m=$(shasum -a 256 "$d/stage-manifest.sha256" | awk '{print $1}')
-printf '%s\n' "--- BEFORE STATE" "--- END BEFORE STATE" "--- AFTER STATE" "--- END AFTER STATE" "RESULT: CHECKS VERIFIED (1 checks; marker pending)" >>"$LAB_ROOT/$ev"
+printf '%s\n' "run-id: $id" "--- BEFORE STATE" "--- END BEFORE STATE" "--- AFTER STATE" "--- END AFTER STATE" "RESULT: CHECKS VERIFIED (1 checks; marker pending)" >>"$LAB_ROOT/$ev"
 case ${FAKE_MODE:-ok} in
 	fail) printf 'RESULT: FAIL at R7: test\n' >>"$LAB_ROOT/$ev"; exit 3 ;;
 	nomarker) exit 0 ;;
 	badm) m=0000000000000000000000000000000000000000000000000000000000000000 ;;
+	manlink) mv "$d/stage-manifest.sha256" "$d.manifest" && ln -s "$d.manifest" "$d/stage-manifest.sha256" ;;
 esac
 printf 'run-id: %s\nmanifest-sha256: %s\nevidence: %s\n' "$id" "$m" "$ev" >"$d/marker.pending"
 [[ ${FAKE_MODE:-ok} == readonly ]] && chmod 444 "$LAB_ROOT/$ev"
@@ -113,6 +114,11 @@ check "  next phase refuses" "$(next_refuses && echo yes)"
 
 FAKE_MODE=badm wrap
 check "M in marker.pending differs from stage-manifest.sha256: exit 72, no run.ok, marker removed" \
+	"$([[ $rc -eq 72 && ! -e $RD/run.ok && ! -e $RD/marker.pending && $(last_line) == "marker: NOT published"* ]] && echo yes)"
+check "  next phase refuses" "$(next_refuses && echo yes)"
+
+FAKE_MODE=manlink wrap
+check "stage-manifest.sha256 is a symlink (M matches its target): exit 72, no run.ok, marker removed" \
 	"$([[ $rc -eq 72 && ! -e $RD/run.ok && ! -e $RD/marker.pending && $(last_line) == "marker: NOT published"* ]] && echo yes)"
 check "  next phase refuses" "$(next_refuses && echo yes)"
 

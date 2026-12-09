@@ -9,7 +9,8 @@
 # 2. Runs scripts/cluster/resolve-pins.sh with --evidence and a new --run-id.
 # 3. Appends "resolver-exit: <rc>" (the resolver's code) and re-reads it.
 # 4. Only if rc is 0: checks marker.pending (regular file, M equal to the
-#    SHA-256 of stage-manifest.sha256) and publishes it with
+#    SHA-256 of stage-manifest.sha256, itself a regular file, not a link)
+#    and publishes it with
 #    mv marker.pending run.ok, the single place run.ok is created.
 #
 # Exit: 0 only if all of the above succeeded; otherwise the resolver's code
@@ -67,7 +68,8 @@ last="$(tail -n 1 "$EV" 2>/dev/null)" || last=""
 m="$RUN_DIR/marker.pending"
 [[ -f "$m" && ! -L "$m" ]] || refuse 72 "marker.pending missing or not a regular file"
 want="$(sed -n 's/^manifest-sha256: //p' "$m")"
-[[ "$want" =~ ^[0-9a-f]{64}$ && -f "$RUN_DIR/stage-manifest.sha256" ]] || refuse 72 "marker.pending has no valid manifest hash"
+[[ "$want" =~ ^[0-9a-f]{64}$ ]] || refuse 72 "marker.pending has no valid manifest hash"
+[[ -f "$RUN_DIR/stage-manifest.sha256" && ! -L "$RUN_DIR/stage-manifest.sha256" ]] || refuse 72 "stage-manifest.sha256 missing or not a regular file"
 got="$(shasum -a 256 "$RUN_DIR/stage-manifest.sha256" | awk '{print $1}')"
 [[ "$got" == "$want" ]] || refuse 72 "manifest hash in marker.pending differs from stage-manifest.sha256"
 mv "$m" "$RUN_DIR/run.ok" 2>/dev/null || refuse 73 "mv marker.pending run.ok failed"

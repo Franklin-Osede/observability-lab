@@ -1,0 +1,62 @@
+SPEC-001 T10b review fixes H2 and H3, revision 2: local checks (fake tools; no network, no VMs, no installs)
+date: 2026-12-09
+branch: spec-001-h2-h3, base commit f146340; changes uncommitted when the checks ran
+approval: Codex verdict 2026-12-09 on revision 1 (approve with changes; BLOCKING: R29b still read raw-string
+contents as code, so a raw string holding a whole CniConfig initializer could pass and R30 drop loopback; H3
+accepted). Revision 1 checks: evidence/dev/2026-12-09-spec-001-t10b-h2-h3-local-checks.txt (unchanged).
+
+## Changes since revision 1
+scripts/lib/resolve-core.sh: rp_go_code FILE [code|lit] splits Go source by lexical state. "code" removes
+comments and the contents of interpreted strings, raw strings (also over several lines) and runes, keeping the
+delimiters, so names, braces and lines inside literals never count as code. "lit" prints only those contents.
+scripts/lib/resolve-g3a.sh: R29a and R29b stop when UseInternalLoopback appears inside a literal ("inside a string
+literal (ambiguous default)"); the field, the initializer and the brace depth are read from "code" only.
+Tests (156 -> 160 cases): c_loop_raw_init (a whole CniConfig initializer in a multi-line raw string: refused at
+R29b, no Q1 coverage line, so R30 is never reached), c_loop_go_string (the name in a config.go string: refused at
+R29a), c_loop_brace_literals (braces in an interpreted and a raw string inside the initializer: depth unchanged,
+internal loopback read), c_loop_expr (UseInternalLoopback: defaultLoopback: refused); c_loop_string now expects
+the literal message.
+Mutations (139 -> 143): H8 retargeted to c_loop_expr; new H12, H13 (literal checks), H14, H15 (literal contents
+counted as code).
+Docs: README and tasks.md describe the lexical split.
+
+## Results
+make check: exit: 0
+  shellcheck: ok
+  guard tests: 63 passed, 0 failed
+  doctor tests: 40 passed, 0 failed
+  pins tests: 244 passed, 0 failed
+  fetch-inputs tests: 16 passed, 0 failed
+  fetch library tests: 38 passed, 0 failed
+  resolve-pins tests: 181 passed, 0 failed (160 cases)
+  t10b-evidence tests: 21 passed, 0 failed
+  vms tests: 79 passed, 0 failed
+  label-nodes tests: 38 passed, 0 failed
+  load-image tests: 39 passed, 0 failed
+  deploy-workload tests: 47 passed, 0 failed
+tests/mutation/spec001_t10b.sh: exit: 0, mutations: 143, killed: 143, survived or not applied: 0
+  | H1 | Go line comments read as code | KILLED | resolve_pins_test.sh:c_loop_line_comment,c_loop_trailing_comment,c_loop_doc_comment |
+  | H2 | Go block comments read as code | KILLED | resolve_pins_test.sh:c_loop_block_comment |
+  | H3 | raw strings not recognised: a /* inside one hides code | KILLED | resolve_pins_test.sh:c_loop_raw_string |
+  | H4 | interpreted strings not recognised: a /* inside one hides code | KILLED | resolve_pins_test.sh:c_loop_raw_string |
+  | H5 | config_unix.go read with its comments | KILLED | resolve_pins_test.sh:c_loop_line_comment |
+  | H6 | config.go code references besides the declaration accepted | KILLED | resolve_pins_test.sh:c_loop_go_ref |
+  | H7 | several UseInternalLoopback assignments accepted | KILLED | resolve_pins_test.sh:c_loop_two |
+  | H8 | UseInternalLoopback set from an expression accepted | KILLED | resolve_pins_test.sh:c_loop_expr |
+  | H9 | UseInternalLoopback: false read as internal | KILLED | resolve_pins_test.sh:c_loop_false |
+  | Q13 | internal loopback assumed on | KILLED | resolve_pins_test.sh:c_success,c_q1_loopback |
+  | H10 | nested struct field accepted as the CniConfig field | KILLED | resolve_pins_test.sh:c_loop_nested |
+  | H12 | UseInternalLoopback inside a config_unix.go literal accepted | KILLED | resolve_pins_test.sh:c_loop_string,c_loop_raw_init |
+  | H13 | UseInternalLoopback inside a config.go literal accepted | KILLED | resolve_pins_test.sh:c_loop_go_string |
+  | H14 | raw string contents counted as code | KILLED | resolve_pins_test.sh:c_loop_brace_literals |
+  | H15 | interpreted string contents counted as code | KILLED | resolve_pins_test.sh:c_loop_brace_literals |
+  | H11 | assignment outside the CniConfig initializer accepted | KILLED | resolve_pins_test.sh:c_loop_outside,c_loop_nested |
+  | E17 | evidence named in run.ok may be a symlink | KILLED | resolve_pins_test.sh:b_evidence_symlink |
+  | E18 | evidence of another run accepted | KILLED | resolve_pins_test.sh:b_evidence_other_runid,b_evidence_two_runid |
+  | E19 | evidence with a second RESULT line accepted | KILLED | resolve_pins_test.sh:b_evidence_two_results |
+  | E20 | hidden entries in the run directory ignored | KILLED | resolve_pins_test.sh:b_hidden_file |
+  | E21 | an unmatched hidden-entry pattern read as a staged file | KILLED | resolve_pins_test.sh:b_success |
+  | W7 | stage-manifest.sha256 may be a symlink when run.ok is published | KILLED | t10b_evidence_test.sh |
+T10a mutations not re-run: the change touches resolve-core.sh, resolve-g3a.sh, t10b-evidence.sh, the T10b
+tests and the T10b mutation suite.
+git diff --check: clean

@@ -720,6 +720,90 @@ c_loop_internal() {
 	g3a
 	check "internal loopback on by default: loopback binary not required" "$(succeeded && grep -q 'required \[bridge flannel host-local portmap\]' "$EV" && echo yes)"
 }
+# H2: the loopback default is read from Go code only; comments never set it,
+# and anything that is not one plain field of the CniConfig initializer stops.
+loop_binary() { # NAME: loopback still required (from the binary) after the edit
+	cni_pkg "bridge host-local portmap"
+	g3a
+	check "$1" "$(fails_g3a R30 "required CNI plugin loopback" && echo yes)"
+}
+CDU="$CDSRC/config_unix.go"
+c_loop_line_comment() {
+	text_edit "$CDU" 's#(NetworkPluginConfDir.*)#\1\n\t\t\t// UseInternalLoopback: true,#'
+	loop_binary "UseInternalLoopback: true in a line comment: ignored, loopback binary required"
+}
+c_loop_trailing_comment() {
+	text_edit "$CDU" 's#(NetworkPluginConfDir.*)#\1 // UseInternalLoopback: true#'
+	loop_binary "UseInternalLoopback: true in a trailing comment: ignored, loopback binary required"
+}
+c_loop_block_comment() {
+	text_edit "$CDU" 's#(NetworkPluginConfDir.*)#\1\n\t\t\t/*\n\t\t\tUseInternalLoopback: true,\n\t\t\t*/#'
+	loop_binary "UseInternalLoopback: true inside a block comment: ignored, loopback binary required"
+}
+c_loop_doc_comment() {
+	text_edit "$CDSRC/config.go" 's#^(.*UseInternalLoopback bool.*)$#\t// UseInternalLoopback: true sets lo up without the plugin.\n\1#'
+	loop_binary "config.go documents UseInternalLoopback in a comment: accepted, loopback binary required"
+}
+c_loop_false() {
+	text_edit "$CDU" 's#(NetworkPluginConfDir.*)#\1\n\t\t\tUseInternalLoopback: false,#'
+	loop_binary "UseInternalLoopback: false in the CniConfig initializer: loopback binary required"
+}
+c_loop_raw_string() {
+	text_edit "$CDU" 's#^(.*return PluginConfig.*)$#\tnote := `a /* b` + "/* c"\n\t_ = note\n\1#; s#(NetworkPluginConfDir.*)#\1\n\t\t\tUseInternalLoopback: true,#'
+	cni_pkg "bridge host-local portmap"
+	g3a
+	check "comment markers inside a raw and an interpreted string do not hide the real assignment: internal loopback" \
+		"$(succeeded && grep -q 'required \[bridge flannel host-local portmap\]' "$EV" && echo yes)"
+}
+c_loop_string() {
+	text_edit "$CDU" 's#(NetworkPluginConfDir.*)#\1\n\t\t\tNetworkPluginConfTemplate: "UseInternalLoopback: true",#'
+	g3a
+	check "UseInternalLoopback text inside a string: ambiguous, refused at R29b" "$(fails_g3a R29b "inside a string literal" && echo yes)"
+}
+c_loop_raw_init() {
+	text_edit "$CDU" 's#^(.*return PluginConfig.*)$#\ttmpl := `\n\t\tCniConfig: CniConfig{\n\t\t\tUseInternalLoopback: true,\n\t\t},\n`\n\t_ = tmpl\n\1#'
+	cni_pkg "bridge host-local portmap"
+	g3a
+	check "a whole CniConfig initializer inside a raw string: ambiguous, refused at R29b before R30" \
+		"$(fails_g3a R29b "inside a string literal" && ! grep -q 'Q1 coverage' "$EV" && echo yes)"
+}
+c_loop_go_string() {
+	text_edit "$CDSRC/config.go" 's#^\}$#}\nvar loopDoc = "UseInternalLoopback: true"#'
+	g3a
+	check "config.go holds UseInternalLoopback inside a string: ambiguous, refused at R29a" "$(fails_g3a R29a "inside a string literal" && echo yes)"
+}
+c_loop_brace_literals() {
+	text_edit "$CDU" 's#(NetworkPluginConfDir.*)#\1\n\t\t\tNetworkPluginConfTemplate: "{" + `{`,\n\t\t\tUseInternalLoopback: true,#'
+	cni_pkg "bridge host-local portmap"
+	g3a
+	check "braces inside string literals do not change the initializer depth: internal loopback" \
+		"$(succeeded && grep -q 'required \[bridge flannel host-local portmap\]' "$EV" && echo yes)"
+}
+c_loop_expr() {
+	text_edit "$CDU" 's#(NetworkPluginConfDir.*)#\1\n\t\t\tUseInternalLoopback: defaultLoopback,#'
+	g3a
+	check "UseInternalLoopback set from an expression: ambiguous, refused at R29b" "$(fails_g3a R29b "not a plain true/false field" && echo yes)"
+}
+c_loop_two() {
+	text_edit "$CDU" 's#(NetworkPluginConfDir.*)#\1\n\t\t\tUseInternalLoopback: false,\n\t\t\tUseInternalLoopback: true,#'
+	g3a
+	check "UseInternalLoopback assigned twice: ambiguous, refused at R29b" "$(fails_g3a R29b "UseInternalLoopback on 2 code lines" && echo yes)"
+}
+c_loop_outside() {
+	text_edit "$CDU" 's#^(.*return PluginConfig\{.*)$#\1\n\t\tUseInternalLoopback: true,#'
+	g3a
+	check "UseInternalLoopback set outside the CniConfig initializer: refused at R29b" "$(fails_g3a R29b "not a direct field of the single CniConfig initializer" && echo yes)"
+}
+c_loop_nested() {
+	text_edit "$CDU" 's#(NetworkPluginConfDir.*)#\1\n\t\t\tExtra: Extra{\n\t\t\t\tUseInternalLoopback: true,\n\t\t\t},#'
+	g3a
+	check "UseInternalLoopback set in a struct nested in CniConfig: refused at R29b" "$(fails_g3a R29b "not a direct field of the single CniConfig initializer" && echo yes)"
+}
+c_loop_go_ref() {
+	text_edit "$CDSRC/config.go" 's#^\}$#}\nfunc (c CniConfig) loop() bool { return c.UseInternalLoopback }#'
+	g3a
+	check "config.go uses UseInternalLoopback in code besides the declaration: refused at R29a" "$(fails_g3a R29a "expected only the field declaration" && echo yes)"
+}
 c_bindir() {
 	text_edit "$CDSRC/config_unix.go" 's#"/opt/cni/bin"#"/usr/lib/cni"#'
 	g3a
@@ -955,6 +1039,38 @@ b_evidence_tail() {
 	echo "edited" >>"$LAB_ROOT/$(sed -n 's/^evidence: //p' "$G3A_DIR/run.ok")"
 	g3b
 	b_refused "G3b when the G3a evidence does not end with resolver-exit: 0: refused" "does not end with resolver-exit: 0"
+}
+# H3: the evidence named in run.ok must be this run's, a regular file, with a
+# single result; hidden entries in the run directory count as staged files.
+G3A_EV() { printf '%s' "$LAB_ROOT/$(sed -n 's/^evidence: //p' "$G3A_DIR/run.ok")"; }
+b_evidence_symlink() {
+	local ev
+	ev="$(G3A_EV)"
+	mv "$ev" "$C/evidence.txt"
+	ln -s "$C/evidence.txt" "$ev"
+	g3b
+	b_refused "G3b when the G3a evidence is a symlink: refused" "evidence named in run.ok is a link"
+}
+b_evidence_other_runid() {
+	sed -i '' 's/^run-id: .*/run-id: 20261209T000000Z-metadata-000000/' "$(G3A_EV)"
+	g3b
+	b_refused "G3b when the G3a evidence names another run-id: refused" "exactly one run-id line naming"
+}
+b_evidence_two_runid() {
+	sed -i '' '/^run-id: /p' "$(G3A_EV)"
+	g3b
+	b_refused "G3b when the G3a evidence has two run-id lines: refused" "exactly one run-id line naming"
+}
+b_evidence_two_results() {
+	sed -i '' 's/^\(run-id: .*\)$/\1\
+RESULT: FAIL at R9: earlier attempt/' "$(G3A_EV)"
+	g3b
+	b_refused "G3b when the G3a evidence also holds a RESULT: FAIL line: refused" "exactly one RESULT line"
+}
+b_hidden_file() {
+	echo "x" >"$G3A_DIR/.extra"
+	g3b
+	b_refused "G3b with a hidden staged file not in the manifest: refused" ".extra is not in stage-manifest.sha256"
 }
 b_flannel_sha() {
 	g3b --flannel-manifest-sha256 "$ZERO64"

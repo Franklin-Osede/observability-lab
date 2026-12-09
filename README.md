@@ -182,6 +182,15 @@ the flannel version by one approved read of the GitHub release API:
 G3a now requires both and stops if the published digest changes. Tested
 with fake tools
 ([evidence](evidence/dev/2026-12-09-spec-001-t10b-a3-local-checks.txt)).
+Two review findings were then fixed before the next run. R29 reads
+containerd's loopback default from Go code only: comments and the contents
+of string literals do not count as code, and the name inside a literal, a second assignment or an assignment outside the
+`CniConfig` initializer stops the run. The check that G3b runs on a G3a run
+now also requires the evidence to be a regular file naming that run, with
+a single `RESULT` line, and refuses hidden files missing from the manifest;
+the wrapper refuses a manifest that is a link. Tested with fake tools
+([evidence](evidence/dev/2026-12-09-spec-001-t10b-h2-h3-local-checks.txt),
+[evidence](evidence/dev/2026-12-09-spec-001-t10b-h2-h3-local-checks-2.txt)).
 A full G3a run is still pending and needs its own approval; G3b follows.
 
 ## Lab setup (modifies the cluster, guarded)

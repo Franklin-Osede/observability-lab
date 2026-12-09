@@ -1,0 +1,65 @@
+SPEC-001 T10b review fixes H2 and H3: local checks (fake tools; no network, no VMs, no installs)
+date: 2026-12-09
+branch: spec-001-h2-h3, base commit f146340 (amendment A3); changes uncommitted when the checks ran
+approval: Codex verdict 2026-12-09 (approve to prepare H2 and H3 on a new branch from f146340, uncommitted;
+G3a run 6 on hold). Findings from the read-only review of f146340: H2 and H3 BLOCKING; H5-H7 and the
+cloud-init holds stay for separate changes.
+
+## Changes
+H2 (R29a, R29b; scripts/lib/resolve-core.sh, scripts/lib/resolve-g3a.sh): new rp_go_code removes Go line and
+block comments, one output line per input line, keeping interpreted strings, raw strings and runes, so a comment
+marker inside them starts no comment. config.go code may reference UseInternalLoopback only in the field
+declaration, otherwise R29a stops. config_unix.go code: no reference = loopback from the binary (Go zero value
+false); exactly one reference, a plain "UseInternalLoopback: true|false" line that is a direct field of the
+single "CniConfig: CniConfig{" initializer = that value; anything else (a string, two assignments, outside the
+initializer, a nested struct) stops R29b as ambiguous. The R29b check line records why.
+H3 (rp_verify_run in scripts/lib/resolve-core.sh): the evidence named in run.ok must also be a regular file, not
+a link, whose "run-id:" lines give exactly this run's id (two lines never match), with exactly one "RESULT:"
+line; hidden entries of the run directory are checked against the manifest (an unmatched pattern is skipped).
+scripts/cluster/t10b-evidence.sh: refuses (72) to publish run.ok when stage-manifest.sha256 is missing or a link.
+Tests: 16 cases in resolve_pins_test.sh (11 H2: line, trailing, block and doc comments, false, raw and
+interpreted strings with /*, text in a string, two assignments, outside the initializer, nested struct,
+another config.go reference; 5 H3: evidence symlink, other run-id, two run-id lines, a second RESULT line,
+hidden file), 140 -> 156 cases. t10b_evidence_test.sh: the fake resolver writes a run-id line like the real one;
+new case: linked manifest (19 -> 21 checks).
+Mutations: Q13 retargeted; new H1-H11, E17-E21, W7 (122 -> 139).
+Docs: README (T10b paragraph) and tasks.md (T10b row and a narrative bullet).
+Not changed: the NetworkPluginBinDirs reading still uses the raw file (a commented duplicate gives two matches
+and stops the run). Only config.go and config_unix.go are read for the loopback default.
+
+## Results
+make check: exit: 0 (re-run after the README and tasks.md edits, same results)
+  shellcheck: ok
+  guard tests: 63 passed, 0 failed
+  doctor tests: 40 passed, 0 failed
+  pins tests: 244 passed, 0 failed
+  fetch-inputs tests: 16 passed, 0 failed
+  fetch library tests: 38 passed, 0 failed
+  resolve-pins tests: 177 passed, 0 failed (156 cases)
+  t10b-evidence tests: 21 passed, 0 failed
+  vms tests: 79 passed, 0 failed
+  label-nodes tests: 38 passed, 0 failed
+  load-image tests: 39 passed, 0 failed
+  deploy-workload tests: 47 passed, 0 failed
+tests/mutation/spec001_t10b.sh: exit: 0, mutations: 139, killed: 139, survived or not applied: 0
+  | H1 | Go line comments read as code | KILLED | resolve_pins_test.sh:c_loop_line_comment,c_loop_trailing_comment,c_loop_doc_comment |
+  | H2 | Go block comments read as code | KILLED | resolve_pins_test.sh:c_loop_block_comment |
+  | H3 | raw strings not recognised: a /* inside one hides code | KILLED | resolve_pins_test.sh:c_loop_raw_string |
+  | H4 | interpreted strings not recognised: a /* inside one hides code | KILLED | resolve_pins_test.sh:c_loop_raw_string |
+  | H5 | config_unix.go read with its comments | KILLED | resolve_pins_test.sh:c_loop_line_comment |
+  | H6 | config.go code references besides the declaration accepted | KILLED | resolve_pins_test.sh:c_loop_go_ref |
+  | H7 | several UseInternalLoopback assignments accepted | KILLED | resolve_pins_test.sh:c_loop_two |
+  | H8 | UseInternalLoopback inside a string accepted | KILLED | resolve_pins_test.sh:c_loop_string |
+  | H9 | UseInternalLoopback: false read as internal | KILLED | resolve_pins_test.sh:c_loop_false |
+  | Q13 | internal loopback assumed on | KILLED | resolve_pins_test.sh:c_success,c_q1_loopback |
+  | H10 | nested struct field accepted as the CniConfig field | KILLED | resolve_pins_test.sh:c_loop_nested |
+  | H11 | assignment outside the CniConfig initializer accepted | KILLED | resolve_pins_test.sh:c_loop_outside,c_loop_nested |
+  | E17 | evidence named in run.ok may be a symlink | KILLED | resolve_pins_test.sh:b_evidence_symlink |
+  | E18 | evidence of another run accepted | KILLED | resolve_pins_test.sh:b_evidence_other_runid,b_evidence_two_runid |
+  | E19 | evidence with a second RESULT line accepted | KILLED | resolve_pins_test.sh:b_evidence_two_results |
+  | E20 | hidden entries in the run directory ignored | KILLED | resolve_pins_test.sh:b_hidden_file |
+  | E21 | an unmatched hidden-entry pattern read as a staged file | KILLED | resolve_pins_test.sh:b_success |
+  | W7 | stage-manifest.sha256 may be a symlink when run.ok is published | KILLED | t10b_evidence_test.sh |
+T10a mutations not re-run: the change touches resolve-core.sh, resolve-g3a.sh, t10b-evidence.sh, the T10b
+tests and the T10b mutation suite.
+git diff --check: clean
