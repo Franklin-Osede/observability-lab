@@ -436,25 +436,25 @@ spec:
   template:
     spec:
       initContainers:
-      - name: install-cni-plugin
-        image: ghcr.io/flannel-io/flannel-cni-plugin:${T10B_P}
-        command:
-        - cp
-        args:
+      - args:
         - -f
         - /flannel
         - /opt/cni/bin/flannel
-        volumeMounts:
-        - name: cni-plugin
-          mountPath: /opt/cni/bin
-      - name: install-cni
-        image: ghcr.io/flannel-io/flannel:${T10B_F}
         command:
         - cp
-        args:
+        image: ghcr.io/flannel-io/flannel-cni-plugin:${T10B_P}
+        name: install-cni-plugin
+        volumeMounts:
+        - mountPath: /opt/cni/bin
+          name: cni-plugin
+      - args:
         - -f
         - /etc/kube-flannel/cni-conf.json
         - /etc/cni/net.d/10-flannel.conflist
+        command:
+        - cp
+        image: ghcr.io/flannel-io/flannel:${T10B_F}
+        name: install-cni
       containers:
       - name: kube-flannel
         image: ghcr.io/flannel-io/flannel:${T10B_F}

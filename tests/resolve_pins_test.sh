@@ -74,6 +74,10 @@ flannel_edit() { # SED over kube-flannel.yml; release digest follows
 	T10B_FLANNEL_YML="$(sed -E "$1" "$BASE/r/kube-flannel.yml" | put kube-flannel.edit.yml)"
 	t10b_flannel_release
 }
+flannel_awk() { # AWK over kube-flannel.yml; release digest follows
+	T10B_FLANNEL_YML="$(awk "$1" "$BASE/r/kube-flannel.yml" | put kube-flannel.edit.yml)"
+	t10b_flannel_release
+}
 listing() { [[ -d "$1" ]] && (cd "$1" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do echo "$f $(shasum -a 256 "$f" | awk '{print $1}')"; done); }
 
 # phase PHASE ARGS...: the wrapper; sets rc, out, EV (evidence path), RD (run dir).
@@ -853,6 +857,55 @@ c_init_no_force() {
 	flannel_edit '/^        - -f$/{x;s/^/x/;/^x$/{x;d;};x;}'
 	g3a
 	check "init container without -f: refused" "$(fails_g3a R26b "is not exactly 'cp -f /flannel /opt/cni/bin/flannel'" && echo yes)"
+}
+# The fixture sorts the keys of each init container as the upstream manifest
+# does (args, command, image, name, volumeMounts; G3a run 6). The reader takes
+# command then args in execution order, whatever the key order.
+c_init_name_first() {
+	flannel_awk '/^      initContainers:$/ { print; print "      - name: install-cni-plugin"; print "        image: ghcr.io/flannel-io/flannel-cni-plugin:'"$T10B_P"'"; print "        command:"; print "        - cp"; print "        args:"; print "        - -f"; print "        - /flannel"; print "        - /opt/cni/bin/flannel"; skip = 1; next }
+		skip && /^      - args:$/ && ++k == 2 { skip = 0 } !skip'
+	g3a
+	check "init container with the name key first (hand-written order): accepted" \
+		"$(succeeded && grep -q 'init container: cp -f /flannel /opt/cni/bin/flannel' "$EV" && echo yes)"
+}
+c_init_split() {
+	flannel_awk '/^      initContainers:$/ { print; print "      - args:"; print "        - /flannel"; print "        - /opt/cni/bin/flannel"; print "        command:"; print "        - cp"; print "        - -f"; print "        image: ghcr.io/flannel-io/flannel-cni-plugin:'"$T10B_P"'"; print "        name: install-cni-plugin"; skip = 1; next }
+		skip && /^      - args:$/ && ++k == 2 { skip = 0 } !skip'
+	g3a
+	check "command [cp, -f] and args [/flannel, /opt/cni/bin/flannel]: the same execution, accepted" \
+		"$(succeeded && grep -q 'init container: cp -f /flannel /opt/cni/bin/flannel' "$EV" && echo yes)"
+}
+c_init_swapped() {
+	flannel_awk '/^      initContainers:$/ { print; print "      - args:"; print "        - cp"; print "        command:"; print "        - -f"; print "        - /flannel"; print "        - /opt/cni/bin/flannel"; print "        image: ghcr.io/flannel-io/flannel-cni-plugin:'"$T10B_P"'"; print "        name: install-cni-plugin"; skip = 1; next }
+		skip && /^      - args:$/ && ++k == 2 { skip = 0 } !skip'
+	g3a
+	check "command [-f, /flannel, /opt/cni/bin/flannel] and args [cp]: executes -f, refused" "$(fails_g3a R26b "is not exactly 'cp -f /flannel /opt/cni/bin/flannel': -f /flannel /opt/cni/bin/flannel cp" && echo yes)"
+}
+c_init_flow_list() {
+	flannel_awk '/^        command:$/ && !done { print "        command: [\"cp\"]"; getline; done = 1; next } 1'
+	g3a
+	check "command as a flow list: ambiguous, refused" "$(fails_g3a R26b "command or args more than once or inline (ambiguous)" && echo yes)"
+}
+c_init_second_inline() {
+	flannel_awk '/^        name: install-cni-plugin$/ { print; print "        command: [\"sleep\", \"infinity\"]"; next } 1'
+	g3a
+	check "valid block command followed by a second inline command: ambiguous, refused" "$(fails_g3a R26b "command or args more than once or inline (ambiguous)" && echo yes)"
+}
+c_init_second_block() {
+	flannel_awk '/^        name: install-cni-plugin$/ { print; print "        args:"; print "        - -f"; next } 1'
+	g3a
+	check "args given twice as block lists: ambiguous, refused" "$(fails_g3a R26b "command or args more than once or inline (ambiguous)" && echo yes)"
+}
+HOMONYM='/^      containers:$/ { print; print "      - args:"; print "        - -f"; print "        - /flannel"; print "        - /opt/cni/bin/flannel"; print "        command:"; print "        - cp"; print "        name: install-cni-plugin"; next }'
+c_init_homonym_outside() {
+	flannel_awk '/^        name: install-cni-plugin$/ { print "        name: install-cni-bin"; next } '"$HOMONYM"' 1'
+	g3a
+	check "install-cni-plugin only in containers (the init container renamed): refused" "$(fails_g3a R26b "install-cni-plugin is not an item of initContainers" && echo yes)"
+}
+c_init_homonym_two() {
+	flannel_awk "$HOMONYM 1"
+	g3a
+	check "a container named install-cni-plugin besides the init container: refused" "$(fails_g3a R26b "install-cni-plugin named 2 times" && echo yes)"
 }
 c_other_writer() {
 	flannel_edit 's#^(        - /etc/cni/net.d/10-flannel.conflist)$#\1\n        - /opt/cni/bin/extra#'

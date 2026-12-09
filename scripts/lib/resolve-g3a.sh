@@ -372,23 +372,55 @@ g3a_k8s_source() {
 
 # ---- G3a: flannel and the CNI coverage (R26-R30)
 
-# init_cni_command MANIFEST: command and args of the install-cni-plugin init
-# container, one word per line.
+# init_cni_command FILE: first line, the number of initContainers list
+# items named install-cni-plugin; when it is exactly one, a second line
+# "ambiguous" if that item has command or args more than once or with an
+# inline value (a flow list, a scalar), otherwise its command entries
+# followed by its args entries (execution order), one per line. Keys of an item are read in any order (the upstream manifest sorts
+# them: args, command, image, name, volumeMounts); a list item may sit at
+# the indentation of its parent key. Only block lists are read.
 init_cni_command() {
 	awk '
 		function ind(s) { match(s, /^ */); return RLENGTH }
-		/^[ ]*- name: install-cni-plugin[ ]*$/ { inb = 1; bi = ind($0); next }
-		inb && /^[ ]*- / && ind($0) <= bi && !(col && ind($0) >= ki) { inb = 0 }
-		inb && /^[ ]*[a-zA-Z]/ && ind($0) <= bi { inb = 0 }
-		!inb { next }
-		/^[ ]*(command|args):[ ]*$/ { col = 1; ki = ind($0); next }
-		col && /^[ ]*- / && ind($0) >= ki { v = $0; sub(/^[ ]*- /, "", v); gsub(/^["\047]|["\047][ ]*$/, "", v); print v; next }
-		{ col = 0 }
+		function unq(v) { sub(/[ ]+$/, "", v); gsub(/^["\047]|["\047]$/, "", v); return v }
+		function flush() {
+			if (item && nm == "install-cni-plugin") { found++; words = cmd args; amb = (kc > 1 || ka > 1 || inl) }
+			item = 0; nm = ""; cmd = ""; args = ""; cur = ""; kc = 0; ka = 0; inl = 0
+		}
+		/^[ ]*(#.*)?$/ { next }
+		{ line = $0; i = ind(line); dash = (line ~ /^[ ]*- /) }
+		ic && ii < 0 { if (!dash) { ic = 0 } else { ii = i } }
+		ic && ((dash && i < ii) || (!dash && i <= ki)) { flush(); ic = 0 }
+		!ic { if (line ~ /^[ ]*initContainers:[ ]*$/) { ic = 1; ki = i; ii = -1 } ; next }
+		dash && i == ii { flush(); item = 1; line = substr(line, 1, i) "  " substr(line, i + 3) }
+		ind(line) == ii + 2 && line ~ /^[ ]*[A-Za-z]+:/ {
+			key = line; sub(/^[ ]*/, "", key); sub(/:.*/, "", key)
+			v = line; sub(/^[ ]*[A-Za-z]+:[ ]*/, "", v); v = unq(v)
+			cur = ""
+			if (key == "command") kc++
+			if (key == "args") ka++
+			if (key == "name") nm = v
+			else if ((key == "command" || key == "args") && v != "") inl = 1
+			else if (key == "command" || key == "args") cur = key
+			next
+		}
+		cur != "" && ind(line) >= ii + 2 && line ~ /^[ ]*- / {
+			v = line; sub(/^[ ]*- /, "", v); v = unq(v)
+			if (cur == "command") cmd = cmd v "\n"; else args = args v "\n"
+			next
+		}
+		ind(line) <= ii + 2 { cur = "" }
+		END {
+			if (ic) flush()
+			print found + 0
+			if (found == 1 && amb) print "ambiguous"
+			else if (found == 1) printf "%s", words
+		}
 	' "$1"
 }
 
 g3a_flannel() {
-	local F rel mdig f net images img_f img_p P conf types dtype itype dsrc isrc cp words ndst
+	local F rel mdig f net images img_f img_p P conf types dtype itype dsrc isrc cp words ndst n
 	# Amendment A3: the version and the manifest's published digest come from
 	# one approved observation; R26 requests that tag and stops if the API
 	# now publishes another digest.
@@ -431,10 +463,16 @@ g3a_flannel() {
 	dsrc=explicit isrc=explicit
 	[[ -n "$dtype" ]] || dsrc=absent
 	[[ -n "$itype" ]] || isrc=absent
-	cp="$(init_cni_command "$f" | xargs)"
-	[[ -n "$cp" ]] || rp_die "install-cni-plugin init container command not found"
-	# The whole argument list, word for word: the upstream form only.
+	# One container named install-cni-plugin in the whole file, and it is an
+	# init container; its command then args, word for word: the upstream
+	# form only, whatever the order of the keys in the YAML.
+	n="$(rp_count_re "$f" '^[ ]*(- )?name:[ ]*["'"'"']?install-cni-plugin["'"'"']?[ ]*$')"
+	[[ "$n" == 1 ]] || rp_die "install-cni-plugin named $n times in kube-flannel.yml, expected once"
 	words="$(init_cni_command "$f")"
+	[[ "${words%%$'\n'*}" == 1 ]] || rp_die "install-cni-plugin is not an item of initContainers"
+	words="${words#*$'\n'}"
+	[[ "$words" != ambiguous ]] || rp_die "install-cni-plugin init container has command or args more than once or inline (ambiguous)"
+	cp="$(printf '%s\n' "$words" | xargs)"
 	[[ "$words" == $'cp\n-f\n/flannel\n/opt/cni/bin/flannel' ]] ||
 		rp_die "install-cni-plugin init container is not exactly 'cp -f /flannel /opt/cni/bin/flannel': $cp"
 	ndst="$(rp_count_re "$f" '/opt/cni/bin/[A-Za-z0-9]')"

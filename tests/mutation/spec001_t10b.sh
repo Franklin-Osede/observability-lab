@@ -49,6 +49,7 @@ run_mut() {
 
 running=0
 mut() {
+	[[ " ${ids[*]} " != *" $1 "* ]] || { echo "duplicate mutation id $1: each id names its own work copy and result file" >&2; exit 2; }
 	ids+=("$1")
 	(run_mut "$@" >"$WORK/$1.res" 2>&1) &
 	running=$((running + 1))
@@ -162,24 +163,34 @@ mut F2 $RG 'rp_gh_release R26 flannel-io/flannel "$FLANNEL_VERSION"' 'rp_gh_rele
 mut F3 $RS '[[ -n "$FLANNEL_VERSION" && -n "$FLANNEL_MANIFEST_SHA256" ]] ||' "$T" "$R:c_fl_no_version,c_fl_no_sha" "G3a runs without the approved flannel inputs"
 mut F4 $RS '[[ -z "$FLANNEL_MANIFEST_SHA256" || "$FLANNEL_MANIFEST_SHA256" =~ ^[0-9a-f]{64}$ ]] ||' "$T" "$R:c_fl_bad_sha" "malformed --flannel-manifest-sha256 accepted"
 mut F5 $RS '[[ -z "$UBUNTU_RELEASE$FLANNEL_VERSION$FLANNEL_MANIFEST_SHA256" ]]' '[[ -z "$UBUNTU_RELEASE$FLANNEL_VERSION" ]]' "$R:b_flannel_sha" "G3b accepts a flannel digest input"
+# ---- R26b install-cni-plugin reader (G3a run 6: upstream sorts the keys)
+mut J1 $RG 'words = cmd args' 'words = args cmd' "$R:c_init_swapped" "args read before command"
+mut J2 $RG '[[ "$n" == 1 ]] || rp_die "install-cni-plugin named' "$T rp_die \"x" "$R:c_init_homonym_two" "a second container named install-cni-plugin accepted"
+mut J3 $RG $'[[ "${words%%$\'\\n\'*}" == 1 ]] ||' "$T" "$R:c_init_homonym_outside" "install-cni-plugin accepted outside initContainers"
+mut J4 $RG 'dash && i == ii { flush(); item = 1; line = substr(line, 1, i) "  " substr(line, i + 3) }' 'dash && i == ii { flush(); item = 1; next }' "$R:c_success,c_init_name_first" "the key on the list item line ignored (key order matters again)"
+mut J5 $RG 'ic && ii < 0 { if (!dash) { ic = 0 } else { ii = i } }' 'ic && ii < 0 { if (!dash) { ic = 0 } else { ii = ki + 2 } }' "$R:c_success" "list items at the parent key indentation not read"
+mut J6 $RG 'ic && ((dash && i < ii) || (!dash && i <= ki)) { flush(); ic = 0 }' 'ic && 0 { flush(); ic = 0 }' "$R:c_init_homonym_outside" "initContainers never ends: containers read as init containers"
+mut J7 $RG '[[ "$words" != ambiguous ]] ||' "$T" "$R:c_init_second_inline,c_init_second_block" "repeated or inline command/args accepted"
+mut J8 $RG 'amb = (kc > 1 || ka > 1 || inl)' 'amb = (kc > 1 || ka > 1)' "$R:c_init_flow_list" "an inline command or args value not reported as ambiguous"
+mut J9 $RG 'amb = (kc > 1 || ka > 1 || inl)' 'amb = (inl)' "$R:c_init_second_block" "a repeated block args key accepted"
 mut Q12 $RG '[[ "$ndst" == 1 ]] ||' "$T" "$R:c_other_writer" "other writers into /opt/cni/bin accepted"
 mut Q13 $RG 'loop=binary why="UseInternalLoopback not set' 'loop=internal why="UseInternalLoopback not set' "$R:c_success,c_q1_loopback" "internal loopback assumed on"
 # ---- H2: loopback default from Go code only (R29a, R29b)
-mut H1 $RC 'if (d == "//") break' 'if (0) break' "$R:c_loop_line_comment,c_loop_trailing_comment,c_loop_doc_comment" "Go line comments read as code"
-mut H2 $RC 'if (d == "/*") { st = "block"' 'if (0) { st = "block"' "$R:c_loop_block_comment" "Go block comments read as code"
-mut H3 $RC 'else if (c == "`") st = "raw"' '' "$R:c_loop_raw_string" "raw strings not recognised: a /* inside one hides code"
-mut H4 $RC 'if (c == "\"") st = "dq"; else if' 'if' "$R:c_loop_raw_string" "interpreted strings not recognised: a /* inside one hides code"
-mut H5 $RG $'\trp_go_code "$RP_FILE" >"$code"' $'\tcat "$RP_FILE" >"$code"' "$R:c_loop_line_comment" "config_unix.go read with its comments"
-mut H6 $RG '[[ "$nref" == 1 ]] || rp_die "containerd config.go' "$T rp_die \"x" "$R:c_loop_go_ref" "config.go code references besides the declaration accepted"
-mut H7 $RG '[[ "$nref" == 1 ]] || rp_die "containerd config_unix.go' "$T rp_die \"x" "$R:c_loop_two" "several UseInternalLoopback assignments accepted"
-mut H8 $RG '[[ "$line" =~ ^[[:space:]]*UseInternalLoopback:[[:space:]]*(true|false),?[[:space:]]*$ ]] ||' "$T" "$R:c_loop_expr" "UseInternalLoopback set from an expression accepted"
-mut H9 $RG 'if [[ "${BASH_REMATCH[1]}" == true ]]; then loop=internal' 'if true; then loop=internal' "$R:c_loop_false" "UseInternalLoopback: false read as internal"
-mut H10 $RG '&& depth == 1) found = 1' ') found = 1' "$R:c_loop_nested" "nested struct field accepted as the CniConfig field"
-mut H12 $RG $'[[ "$(rp_count_re "$code.lit" \'UseInternalLoopback\')" == 0 ]] || rp_die "containerd config_unix.go' "$T rp_die \"x" "$R:c_loop_string,c_loop_raw_init" "UseInternalLoopback inside a config_unix.go literal accepted"
-mut H13 $RG $'[[ "$(rp_count_re "$code.lit" \'UseInternalLoopback\')" == 0 ]] || rp_die "containerd config.go' "$T rp_die \"x" "$R:c_loop_go_string" "UseInternalLoopback inside a config.go literal accepted"
-mut H14 $RC '"`") { st = ""; out = out c } else lit = lit c;' '"`") { st = ""; out = out c } else { lit = lit c; out = out c };' "$R:c_loop_brace_literals" "raw string contents counted as code"
-mut H15 $RC $'out = out c } else lit = lit c\n' $'out = out c } else { lit = lit c; out = out c }\n' "$R:c_loop_brace_literals" "interpreted string contents counted as code"
-mut H11 $RG 'rp_die "containerd config_unix.go: UseInternalLoopback is not a direct field' 'true "x' "$R:c_loop_outside,c_loop_nested" "assignment outside the CniConfig initializer accepted"
+mut L1 $RC 'if (d == "//") break' 'if (0) break' "$R:c_loop_line_comment,c_loop_trailing_comment,c_loop_doc_comment" "Go line comments read as code"
+mut L2 $RC 'if (d == "/*") { st = "block"' 'if (0) { st = "block"' "$R:c_loop_block_comment" "Go block comments read as code"
+mut L3 $RC 'else if (c == "`") st = "raw"' '' "$R:c_loop_raw_string" "raw strings not recognised: a /* inside one hides code"
+mut L4 $RC 'if (c == "\"") st = "dq"; else if' 'if' "$R:c_loop_raw_string" "interpreted strings not recognised: a /* inside one hides code"
+mut L5 $RG $'\trp_go_code "$RP_FILE" >"$code"' $'\tcat "$RP_FILE" >"$code"' "$R:c_loop_line_comment" "config_unix.go read with its comments"
+mut L6 $RG '[[ "$nref" == 1 ]] || rp_die "containerd config.go' "$T rp_die \"x" "$R:c_loop_go_ref" "config.go code references besides the declaration accepted"
+mut L7 $RG '[[ "$nref" == 1 ]] || rp_die "containerd config_unix.go' "$T rp_die \"x" "$R:c_loop_two" "several UseInternalLoopback assignments accepted"
+mut L8 $RG '[[ "$line" =~ ^[[:space:]]*UseInternalLoopback:[[:space:]]*(true|false),?[[:space:]]*$ ]] ||' "$T" "$R:c_loop_expr" "UseInternalLoopback set from an expression accepted"
+mut L9 $RG 'if [[ "${BASH_REMATCH[1]}" == true ]]; then loop=internal' 'if true; then loop=internal' "$R:c_loop_false" "UseInternalLoopback: false read as internal"
+mut L10 $RG '&& depth == 1) found = 1' ') found = 1' "$R:c_loop_nested" "nested struct field accepted as the CniConfig field"
+mut L12 $RG $'[[ "$(rp_count_re "$code.lit" \'UseInternalLoopback\')" == 0 ]] || rp_die "containerd config_unix.go' "$T rp_die \"x" "$R:c_loop_string,c_loop_raw_init" "UseInternalLoopback inside a config_unix.go literal accepted"
+mut L13 $RG $'[[ "$(rp_count_re "$code.lit" \'UseInternalLoopback\')" == 0 ]] || rp_die "containerd config.go' "$T rp_die \"x" "$R:c_loop_go_string" "UseInternalLoopback inside a config.go literal accepted"
+mut L14 $RC '"`") { st = ""; out = out c } else lit = lit c;' '"`") { st = ""; out = out c } else { lit = lit c; out = out c };' "$R:c_loop_brace_literals" "raw string contents counted as code"
+mut L15 $RC $'out = out c } else lit = lit c\n' $'out = out c } else { lit = lit c; out = out c }\n' "$R:c_loop_brace_literals" "interpreted string contents counted as code"
+mut L11 $RG 'rp_die "containerd config_unix.go: UseInternalLoopback is not a direct field' 'true "x' "$R:c_loop_outside,c_loop_nested" "assignment outside the CniConfig initializer accepted"
 # ---- registries and GHCR (R31-R52)
 mut I1 $RC 'if _rp_is "$ct" "$RP_MAN_TYPES"; then rp_die' 'if false; then rp_die' "$R:c_reg_direct" "direct manifest accepted (D-SINGLE)"
 mut I2 $RC '[[ -z "$LAB_FETCH_DIGEST" || "$LAB_FETCH_DIGEST" == "sha256:$RP_INDEX" ]] ||' "$T" "$R:c_reg_header" "Docker-Content-Digest not compared"

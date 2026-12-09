@@ -26,7 +26,7 @@ Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 
 | Spec | Scope | Status |
 |---|---|---|
-| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs. Guard and doctor hardened for it (T9). VM lifecycle, typed pin list and host closure implemented and tested locally with fake tools (T10a). The resolver for the real pins is written and tested with fake tools (T10b code); its first five network runs (G3a, 2026-12-07 and 2026-12-08) stopped at R8, R9, R23, R24c and R25a without publishing `run.ok`; each cause is fixed, or removed by amendment A3, and tested locally, and the next run is pending; real pins, bootstrap (T11) and provisioning not done yet. Monitoring pending, on `obs-w2` |
+| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs. Guard and doctor hardened for it (T9). VM lifecycle, typed pin list and host closure implemented and tested locally with fake tools (T10a). The resolver for the real pins is written and tested with fake tools (T10b code); its first six network runs (G3a, 2026-12-07 to 2026-12-09) stopped at R8, R9, R23, R24c, R25a and R26b without publishing `run.ok`; each cause is fixed, or removed by amendment A3, and tested locally, and the next run is pending; real pins, bootstrap (T11) and provisioning not done yet. Monitoring pending, on `obs-w2` |
 | [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done and review fixes applied; Linux timing check passes in a VM; on-node timing check fails on node01 of the old cluster (2 of 3 acceptance runs pass; 9 of 10 in a later characterisation; cause unconfirmed), to be re-run on `obs-w1`; image and deploy scripts prepared and tested locally with fake tools, not yet run on the lab; on-node calibration pending |
 | 003 CPU throttling | EP01 scenario | Not started (needs approval) |
 | 004 Experimental evidence | Repetitions, mitigation comparison | Planned (V2) |
@@ -184,13 +184,29 @@ with fake tools
 ([evidence](evidence/dev/2026-12-09-spec-001-t10b-a3-local-checks.txt)).
 Two review findings were then fixed before the next run. R29 reads
 containerd's loopback default from Go code only: comments and the contents
-of string literals do not count as code, and the name inside a literal, a second assignment or an assignment outside the
-`CniConfig` initializer stops the run. The check that G3b runs on a G3a run
+of string literals do not count as code, and the name inside a literal, a
+second assignment or an assignment outside the `CniConfig` initializer stops
+the run. The check that G3b runs on a G3a run
 now also requires the evidence to be a regular file naming that run, with
 a single `RESULT` line, and refuses hidden files missing from the manifest;
 the wrapper refuses a manifest that is a link. Tested with fake tools
 ([evidence](evidence/dev/2026-12-09-spec-001-t10b-h2-h3-local-checks.txt),
 [evidence](evidence/dev/2026-12-09-spec-001-t10b-h2-h3-local-checks-2.txt)).
+The sixth run (2026-12-09) passed R1-R26, downloaded `kube-flannel.yml`
+with the approved digest and stopped at R26b without publishing `run.ok`:
+the reader of the `install-cni-plugin` init container expected the list
+item to start with `name:`, and the upstream manifest sorts the keys, so
+the item starts with `args:` ([evidence](evidence/dev/2026-12-09-spec-001-t10b-metadata.txt)).
+The reader now takes the single `initContainers` item named
+`install-cni-plugin`, whatever the key order, and compares its command
+then its arguments with `cp -f /flannel /opt/cni/bin/flannel`; a repeated
+or inline `command` or `args` in that item stops the run. R26 and R26b
+were replayed offline on the files the sixth run downloaded and pass; R27
+onwards still has to meet the real files. Tested with fake tools
+([evidence](evidence/dev/2026-12-09-spec-001-t10b-r26b-local-checks.txt),
+[evidence](evidence/dev/2026-12-09-spec-001-t10b-r26b-local-checks-2.txt)). The same change gives every mutation its
+own identifier: nine identifiers had been used twice since the H2 change,
+so the mutation totals recorded for H2 and H3 were overstated.
 A full G3a run is still pending and needs its own approval; G3b follows.
 
 ## Lab setup (modifies the cluster, guarded)

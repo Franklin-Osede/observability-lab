@@ -1,0 +1,93 @@
+SPEC-001 T10b R26b init container reader after G3a run 6: local checks (fake tools and an offline replay;
+no network, no VMs, no installs)
+date: 2026-12-09
+branch: spec-001-t10b-r26b-keys: 55d235d (run 6 evidence, committed alone) on 03ec304; the fix uncommitted when the
+checks ran
+approval: Codex verdict 2026-12-09 (approve the separate commit of the run 6 evidence and preparing the R26b fix on
+a new branch, uncommitted; BLOCKING: one container named install-cni-plugin inside initContainers, command then
+args in execution order whatever the YAML key order, the exact cp -f /flannel /opt/cni/bin/flannel kept; tests for
+both orders and for a same-named container outside initContainers; validate R26b on the saved real copy).
+run 6: evidence/dev/2026-12-09-spec-001-t10b-metadata.txt (FAIL at R26b: install-cni-plugin init container command
+not found; the upstream item starts with "- args:", the reader required "- name:" first).
+
+## Changes
+scripts/lib/resolve-g3a.sh: init_cni_command walks the items of initContainers (a list item may sit at the
+indentation of its parent key, keys in any order) and prints the number of items named install-cni-plugin, then,
+when it is one, that item's command entries followed by its args entries. Block lists only: a flow list gives no
+entries and the exact comparison refuses it. R26b: exactly one line names install-cni-plugin in the whole file,
+it is an initContainers item, and the words are exactly cp -f /flannel /opt/cni/bin/flannel. The /opt/cni/bin
+writer count is unchanged.
+tests/lib/t10b_fixture.sh: the init containers' keys sorted as upstream (args, command, image, name,
+volumeMounts), list items at the parent key indentation as upstream.
+tests/resolve_pins_test.sh (160 -> 166 cases): c_init_name_first (name-first order accepted), c_init_split
+(command [cp, -f], args [/flannel, /opt/cni/bin/flannel] accepted), c_init_swapped (command [-f, /flannel,
+/opt/cni/bin/flannel], args [cp] refused), c_init_flow_list (command: ["cp"] refused), c_init_homonym_outside
+(the name only in containers: refused, "not an item of initContainers"), c_init_homonym_two (a second container
+with the name: refused, "named 2 times").
+tests/mutation/spec001_t10b.sh: new J1-J6. Mutation identifiers made unique, and mut() now refuses a repeated
+identifier (exit 2). Correction: since the H2 change, H1-H9 were defined twice (the release checks and the
+loopback checks); run_mut uses the identifier as its work copy and result file, so each pair ran on one shared
+copy and one result was read twice. The totals in 2026-12-09-spec-001-t10b-h2-h3-local-checks.txt (139) and
+-checks-2.txt (143) counted the right number of definitions, but nine results were not independent. The loopback
+mutations are now L1-L15; the release checks keep H1-H9; the agnhost N1-N2 keep their names. This run has 149
+distinct identifiers, each with its own result.
+Docs: README (status line, run 6, the reader, the mutation correction) and tasks.md (T10b row, narrative bullet).
+
+## Offline replay of R26 and R26b on the files run 6 downloaded (no request)
+Script (scratchpad, not committed): sources resolve-core.sh and resolve-g3a.sh, replaces rp_gh_release and rp_get
+with functions returning bin/t10b/20261209T170429Z-metadata-9bba4d/R26-release.json and R26b-kube-flannel.yml
+(sha256 bc9e5462c8d09ee79d5bf29cefd9e31a6da109fbdebc358cca957d4ea0328133), sets FLANNEL_VERSION=v0.28.11,
+FLANNEL_MANIFEST_SHA256 as above and OBS_POD_CIDR=10.244.0.0/16, and stops at rp_gh_commit R27.
+With this change:
+  R26 staged: bin/t10b/20261209T170429Z-metadata-9bba4d/R26-release.json
+  R26b staged: bin/t10b/20261209T170429Z-metadata-9bba4d/R26b-kube-flannel.yml
+    ok: kube-flannel.yml v0.28.11 equals its API digest; Network 10.244.0.0/16; images ghcr.io/flannel-io/flannel:v0.28.11 and ghcr.io/flannel-io/flannel-cni-plugin:v1.10.0-flannel1
+    meta: META_FLANNEL_VERSION=v0.28.11
+    meta: META_FLANNEL_CNI_TAG=v1.10.0-flannel1
+    meta: META_FLANNEL_UPSTREAM_SHA256=bc9e5462c8d09ee79d5bf29cefd9e31a6da109fbdebc358cca957d4ea0328133
+    ok: cni-conf.json plugin types: flannel portmap; delegate.type absent (absent); delegate.ipam.type absent (absent); init container: cp -f /flannel /opt/cni/bin/flannel
+  RESULT: R26 and R26b passed on the real files; stopped before R27 (no request)
+With the resolver at 03ec304 (same files):
+  RESULT: FAIL: install-cni-plugin init container command not found
+R27 onwards (cni-plugin commit, flannel_linux.go, containerd sources) not replayed: those files were not
+downloaded by run 6.
+
+## Results
+make check: exit: 0
+  shellcheck: ok
+  guard tests: 63 passed, 0 failed
+  doctor tests: 40 passed, 0 failed
+  pins tests: 244 passed, 0 failed
+  fetch-inputs tests: 16 passed, 0 failed
+  fetch library tests: 38 passed, 0 failed
+  resolve-pins tests: 187 passed, 0 failed (166 cases)
+  t10b-evidence tests: 21 passed, 0 failed
+  vms tests: 79 passed, 0 failed
+  label-nodes tests: 38 passed, 0 failed
+  load-image tests: 39 passed, 0 failed
+  deploy-workload tests: 47 passed, 0 failed
+tests/mutation/spec001_t10b.sh: exit: 0, mutations: 149, killed: 149, survived or not applied: 0; identifiers repeated: 0
+  | J1 | args read before command | KILLED | resolve_pins_test.sh:c_init_swapped |
+  | J2 | a second container named install-cni-plugin accepted | KILLED | resolve_pins_test.sh:c_init_homonym_two |
+  | J3 | install-cni-plugin accepted outside initContainers | KILLED | resolve_pins_test.sh:c_init_homonym_outside |
+  | J4 | the key on the list item line ignored (key order matters again) | KILLED | resolve_pins_test.sh:c_success,c_init_name_first |
+  | J5 | list items at the parent key indentation not read | KILLED | resolve_pins_test.sh:c_success |
+  | J6 | initContainers never ends: containers read as init containers | KILLED | resolve_pins_test.sh:c_init_homonym_outside |
+  | L1 | Go line comments read as code | KILLED | resolve_pins_test.sh:c_loop_line_comment,c_loop_trailing_comment,c_loop_doc_comment |
+  | L2 | Go block comments read as code | KILLED | resolve_pins_test.sh:c_loop_block_comment |
+  | L3 | raw strings not recognised: a /* inside one hides code | KILLED | resolve_pins_test.sh:c_loop_raw_string |
+  | L4 | interpreted strings not recognised: a /* inside one hides code | KILLED | resolve_pins_test.sh:c_loop_raw_string |
+  | L5 | config_unix.go read with its comments | KILLED | resolve_pins_test.sh:c_loop_line_comment |
+  | L6 | config.go code references besides the declaration accepted | KILLED | resolve_pins_test.sh:c_loop_go_ref |
+  | L7 | several UseInternalLoopback assignments accepted | KILLED | resolve_pins_test.sh:c_loop_two |
+  | L8 | UseInternalLoopback set from an expression accepted | KILLED | resolve_pins_test.sh:c_loop_expr |
+  | L9 | UseInternalLoopback: false read as internal | KILLED | resolve_pins_test.sh:c_loop_false |
+  | L10 | nested struct field accepted as the CniConfig field | KILLED | resolve_pins_test.sh:c_loop_nested |
+  | L12 | UseInternalLoopback inside a config_unix.go literal accepted | KILLED | resolve_pins_test.sh:c_loop_string,c_loop_raw_init |
+  | L13 | UseInternalLoopback inside a config.go literal accepted | KILLED | resolve_pins_test.sh:c_loop_go_string |
+  | L14 | raw string contents counted as code | KILLED | resolve_pins_test.sh:c_loop_brace_literals |
+  | L15 | interpreted string contents counted as code | KILLED | resolve_pins_test.sh:c_loop_brace_literals |
+  | L11 | assignment outside the CniConfig initializer accepted | KILLED | resolve_pins_test.sh:c_loop_outside,c_loop_nested |
+T10a mutations not re-run: the change touches resolve-g3a.sh, the T10b fixture, its tests and the T10b
+mutation suite.
+git diff --check: clean
