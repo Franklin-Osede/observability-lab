@@ -83,11 +83,12 @@ test-mutation-t10a: ## Mutation tests for SPEC-001 T10a on a temp copy (slow; no
 ##@ obs-lab pins (SPEC-001 T10b): resolve, verify, propose; never writes cluster/obs-cluster.env
 RESOLVE_OPTS = $(if $(UBUNTU_RELEASE),--ubuntu-release $(UBUNTU_RELEASE)) \
 	$(if $(FLANNEL_VERSION),--flannel-version $(FLANNEL_VERSION)) \
+	$(if $(FLANNEL_MANIFEST_SHA256),--flannel-manifest-sha256 $(FLANNEL_MANIFEST_SHA256)) \
 	$(if $(K8S_KEY_SHA256),--k8s-key-sha256 $(K8S_KEY_SHA256)) \
 	$(if $(REGISTRY_REDIRECT_HOST),--registry-redirect-host $(REGISTRY_REDIRECT_HOST))
 
 .PHONY: cluster-resolve-pins-metadata
-cluster-resolve-pins-metadata: ## NETWORK (G3a, needs approval): metadata into bin/t10b/<run>; optional UBUNTU_RELEASE FLANNEL_VERSION K8S_KEY_SHA256 REGISTRY_REDIRECT_HOST
+cluster-resolve-pins-metadata: ## NETWORK (G3a, needs approval): metadata into bin/t10b/<run>; FLANNEL_VERSION FLANNEL_MANIFEST_SHA256 required; optional UBUNTU_RELEASE K8S_KEY_SHA256 REGISTRY_REDIRECT_HOST
 	@scripts/cluster/t10b-evidence.sh metadata $(RESOLVE_OPTS)
 
 .PHONY: cluster-resolve-pins-artifacts

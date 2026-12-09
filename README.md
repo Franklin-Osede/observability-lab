@@ -26,7 +26,7 @@ Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 
 | Spec | Scope | Status |
 |---|---|---|
-| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs. Guard and doctor hardened for it (T9). VM lifecycle, typed pin list and host closure implemented and tested locally with fake tools (T10a). The resolver for the real pins is written and tested with fake tools (T10b code); its first three network runs (G3a, 2026-12-07 and 2026-12-08) stopped at R8, R9, R23 and R24c without publishing `run.ok`; each cause is fixed and tested locally, and the next run is pending; real pins, bootstrap (T11) and provisioning not done yet. Monitoring pending, on `obs-w2` |
+| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs. Guard and doctor hardened for it (T9). VM lifecycle, typed pin list and host closure implemented and tested locally with fake tools (T10a). The resolver for the real pins is written and tested with fake tools (T10b code); its first five network runs (G3a, 2026-12-07 and 2026-12-08) stopped at R8, R9, R23, R24c and R25a without publishing `run.ok`; each cause is fixed, or removed by amendment A3, and tested locally, and the next run is pending; real pins, bootstrap (T11) and provisioning not done yet. Monitoring pending, on `obs-w2` |
 | [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done and review fixes applied; Linux timing check passes in a VM; on-node timing check fails on node01 of the old cluster (2 of 3 acceptance runs pass; 9 of 10 in a later characterisation; cause unconfirmed), to be re-run on `obs-w1`; image and deploy scripts prepared and tested locally with fake tools, not yet run on the lab; on-node calibration pending |
 | 003 CPU throttling | EP01 scenario | Not started (needs approval) |
 | 004 Experimental evidence | Repetitions, mitigation comparison | Planned (V2) |
@@ -111,7 +111,7 @@ confirmation and `multipass delete --purge <names>`.
 ## obs-lab pins (SPEC-001 T10b, in progress)
 
 ```bash
-make cluster-resolve-pins-metadata    # network (G3a): resolve and verify pin metadata into bin/t10b/<run>
+make cluster-resolve-pins-metadata FLANNEL_VERSION=<vX.Y.Z> FLANNEL_MANIFEST_SHA256=<hex>   # network (G3a): pin metadata into bin/t10b/<run>
 make cluster-resolve-pins-artifacts RUN=<G3a run> K8S_KEY_SHA256=<hex>   # network (G3b): artefacts into bin/cache
 make test-resolve-pins                # fake curl, gpg, gpgv, ar, tar, zstd, git; part of make check
 make test-mutation-t10b               # mutation tests (slow, not in make check)
@@ -165,7 +165,23 @@ destination is accepted only without `WORKDIR` in that stage, and is
 recorded as a check of the source: its effective path depends on the base
 image, so that `/agnhost` starts in the pinned image is left to the
 connectivity and DNS test (AC-001-16). Tested with fake tools
-([evidence](evidence/dev/2026-12-08-spec-001-t10b-dockerfile-local-checks.txt)).
+([evidence](evidence/dev/2026-12-08-spec-001-t10b-dockerfile-local-checks.txt),
+[evidence](evidence/dev/2026-12-08-spec-001-t10b-dockerfile-local-checks-2.txt)).
+The fifth run (2026-12-08) passed R1-R24c and stopped at R25a without
+publishing `run.ok`: agnhost's `connect.go` prints `DNS: %v` once per
+protocol, and the resolver required the literal `"DNS"` exactly once
+([evidence](evidence/dev/2026-12-08-spec-001-t10b-metadata-4.txt)).
+Three of the five stops came from checks that read agnhost's source with
+patterns written against the test fixture. Amendment A3 removes those
+checks (R24b-R25b): the agnhost version is still resolved and
+cross-checked, and its behaviour is verified when the cross-node
+connectivity and DNS test (AC-001-16) runs the pinned image. A3 also fixes
+the flannel version by one approved read of the GitHub release API:
+`v0.28.11`, with its manifest digest
+([evidence](evidence/dev/2026-12-08-spec-001-t10b-flannel-version.txt));
+G3a now requires both and stops if the published digest changes. Tested
+with fake tools
+([evidence](evidence/dev/2026-12-09-spec-001-t10b-a3-local-checks.txt)).
 A full G3a run is still pending and needs its own approval; G3b follows.
 
 ## Lab setup (modifies the cluster, guarded)

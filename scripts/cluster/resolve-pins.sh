@@ -5,7 +5,8 @@
 # --evidence and --run-id, records the exit code and publishes run.ok.
 #
 # Usage: resolve-pins.sh metadata  --evidence FILE --run-id ID [--ubuntu-release YYYYMMDD]
-#                        [--flannel-version vX.Y.Z] [--k8s-key-sha256 HEX]
+#                        --flannel-version vX.Y.Z --flannel-manifest-sha256 HEX
+#                        [--k8s-key-sha256 HEX]
 #                        [--registry-redirect-host HOST]
 #        resolve-pins.sh artifacts --evidence FILE --run-id ID --run G3A-RUN-ID
 #                        --k8s-key-sha256 HEX [--registry-redirect-host HOST]
@@ -64,7 +65,7 @@ usage() {
 PHASE="${1:-}"
 [[ "$PHASE" == metadata || "$PHASE" == artifacts ]] || usage
 shift
-EV_ARG="" RUN_ID="" UBUNTU_RELEASE="" FLANNEL_VERSION="" K8S_KEY_SHA256="" RP_REGISTRY_REDIRECT_HOST="" G3A_RUN=""
+EV_ARG="" RUN_ID="" UBUNTU_RELEASE="" FLANNEL_VERSION="" FLANNEL_MANIFEST_SHA256="" K8S_KEY_SHA256="" RP_REGISTRY_REDIRECT_HOST="" G3A_RUN=""
 while (($#)); do
 	[[ $# -ge 2 ]] || usage
 	case "$1" in
@@ -72,6 +73,7 @@ while (($#)); do
 		--run-id) RUN_ID="$2" ;;
 		--ubuntu-release) UBUNTU_RELEASE="$2" ;;
 		--flannel-version) FLANNEL_VERSION="$2" ;;
+		--flannel-manifest-sha256) FLANNEL_MANIFEST_SHA256="$2" ;;
 		--k8s-key-sha256) K8S_KEY_SHA256="$2" ;;
 		--registry-redirect-host) RP_REGISTRY_REDIRECT_HOST="$2" ;;
 		--run) G3A_RUN="$2" ;;
@@ -92,15 +94,19 @@ RP_EV="$LAB_ROOT/$EV_ARG"
 [[ -f "$RP_EV" && ! -L "$RP_EV" && ! -s "$RP_EV" ]] || pre_die "evidence file must exist and be empty (created by t10b-evidence.sh)"
 [[ -z "$UBUNTU_RELEASE" || "$UBUNTU_RELEASE" =~ ^[0-9]{8}$ ]] || pre_die "--ubuntu-release must be YYYYMMDD"
 [[ -z "$FLANNEL_VERSION" || "$FLANNEL_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || pre_die "--flannel-version must be vX.Y.Z"
+[[ -z "$FLANNEL_MANIFEST_SHA256" || "$FLANNEL_MANIFEST_SHA256" =~ ^[0-9a-f]{64}$ ]] || pre_die "--flannel-manifest-sha256 must be 64 hex characters"
 [[ -z "$K8S_KEY_SHA256" || "$K8S_KEY_SHA256" =~ ^[0-9a-f]{64}$ ]] || pre_die "--k8s-key-sha256 must be 64 hex characters"
 [[ -z "$RP_REGISTRY_REDIRECT_HOST" || "$RP_REGISTRY_REDIRECT_HOST" =~ ^[a-z0-9-]+(\.[a-z0-9-]+)+$ ]] ||
 	pre_die "--registry-redirect-host must be one exact host name"
 if [[ "$PHASE" == artifacts ]]; then
 	[[ "$G3A_RUN" =~ $RUN_RE && "$G3A_RUN" == *-metadata-* ]] || pre_die "--run must name a G3a (metadata) run"
 	[[ -n "$K8S_KEY_SHA256" ]] || pre_die "--k8s-key-sha256 is required for artifacts"
-	[[ -z "$UBUNTU_RELEASE$FLANNEL_VERSION" ]] || pre_die "artifacts takes the release and flannel version from the G3a run"
+	[[ -z "$UBUNTU_RELEASE$FLANNEL_VERSION$FLANNEL_MANIFEST_SHA256" ]] || pre_die "artifacts takes the release and flannel version from the G3a run"
 else
 	[[ -z "$G3A_RUN" ]] || pre_die "--run is only for artifacts"
+	# Amendment A3: flannel is chosen by an approved observation, never "latest".
+	[[ -n "$FLANNEL_VERSION" && -n "$FLANNEL_MANIFEST_SHA256" ]] ||
+		pre_die "metadata needs --flannel-version and --flannel-manifest-sha256 from the approved flannel observation (amendment A3)"
 fi
 
 RP_RUN_DIR="$LAB_ROOT/bin/t10b/$RUN_ID"
@@ -193,7 +199,7 @@ preflight() {
 		rp_log "working tree: clean"
 	fi
 	for t in curl gpgv gpg jq shasum tar ar zstd; do rp_log "tool $(tool_version "$t")"; done
-	rp_log "inputs: UBUNTU_RELEASE=${UBUNTU_RELEASE:-none} FLANNEL_VERSION=${FLANNEL_VERSION:-none} K8S_KEY_SHA256=${K8S_KEY_SHA256:-none} REGISTRY_REDIRECT_HOST=${RP_REGISTRY_REDIRECT_HOST:-none} RUN=${G3A_RUN:-none}"
+	rp_log "inputs: UBUNTU_RELEASE=${UBUNTU_RELEASE:-none} FLANNEL_VERSION=${FLANNEL_VERSION:-none} FLANNEL_MANIFEST_SHA256=${FLANNEL_MANIFEST_SHA256:-none} K8S_KEY_SHA256=${K8S_KEY_SHA256:-none} REGISTRY_REDIRECT_HOST=${RP_REGISTRY_REDIRECT_HOST:-none} RUN=${G3A_RUN:-none}"
 	rp_log "Ubuntu signing key source (O1): https://ubuntu.com/docs/public-images/public-images-how-to/verify-image-checksum/ read 2026-12-07"
 	rp_log "--- BEFORE STATE"
 	[[ ! -e "$RP_RUN_DIR" ]] || rp_die "staging $(rp_rel "$RP_RUN_DIR") already exists"

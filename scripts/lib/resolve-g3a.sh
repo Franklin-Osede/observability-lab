@@ -346,7 +346,8 @@ g3a_runtime() {
 	RP_CC="$cc"
 }
 
-# ---- G3a: Kubernetes source and agnhost (R21-R25)
+# ---- G3a: Kubernetes source and agnhost version (R21-R24a; amendment A3:
+# the agnhost behaviour is not read from source, AC-001-16 runs the image)
 
 g3a_k8s_source() {
 	local ck f a ver
@@ -366,46 +367,7 @@ g3a_k8s_source() {
 	rp_raw R24a VERSION kubernetes/kubernetes "$ck" test/images/agnhost/VERSION
 	ver="$(tr -d ' \n\r' <"$RP_FILE")"
 	[[ "$ver" == "$a" ]] || rp_die "agnhost contract: VERSION is $ver, not $a"
-	rp_raw R24b agnhost.go kubernetes/kubernetes "$ck" test/images/agnhost/agnhost.go
-	for f in connect.CmdConnect netexec.CmdNetexec pause.CmdPause; do
-		[[ "$(rp_count_re "$RP_FILE" "rootCmd\.AddCommand\(${f//./\\.}\)")" == 1 ]] || rp_die "agnhost contract: subcommand $f not registered exactly once"
-	done
-	rp_raw R24c Dockerfile kubernetes/kubernetes "$ck" test/images/agnhost/Dockerfile
-	# Both instructions are checked in the final stage only (after the last
-	# FROM): an earlier stage does not install anything in the image.
-	# Instructions are case-insensitive and may be indented: the stage is
-	# normalized to "KEYWORD args" (keyword upper case, single spaces); a
-	# comment line never matches a keyword. Every ENTRYPOINT, every ADD or
-	# COPY of agnhost and every WORKDIR of the stage is read, so a later
-	# instruction cannot override the checked one.
-	local final dst line n
-	[[ "$(awk 'toupper($1) == "FROM" {n++} END {print n + 0}' "$RP_FILE")" -ge 1 ]] || rp_die "agnhost contract: Dockerfile has no FROM"
-	final="$(awk '{k = toupper($1)} k == "FROM" {s = ""; next} {$1 = k; s = s $0 "\n"} END {printf "%s", s}' "$RP_FILE")"
-	n="$(printf '%s' "$final" | awk '($1 == "ADD" || $1 == "COPY") && $2 == "agnhost" {n++} END {print n + 0}')"
-	line="$(printf '%s' "$final" | awk '($1 == "ADD" || $1 == "COPY") && $2 == "agnhost"')"
-	[[ "$n" == 1 && "$line" =~ ^(ADD|COPY)\ agnhost\ (/?agnhost)$ ]] ||
-		rp_die "agnhost contract: the final stage does not add the binary exactly once as ADD or COPY agnhost to /agnhost or agnhost ($n ADD or COPY of agnhost)"
-	dst="${BASH_REMATCH[2]}"
-	n="$(printf '%s' "$final" | awk '$1 == "ENTRYPOINT" {n++} END {print n + 0}')"
-	line="$(printf '%s' "$final" | awk '$1 == "ENTRYPOINT"')"
-	# The argument is parsed as JSON (slurped, so trailing values count) and
-	# must be exactly the array ["/agnhost"]; spaces inside a string are kept.
-	if [[ "$n" != 1 ]] || ! jq -e -s '. == [["/agnhost"]]' <<<"${line#ENTRYPOINT }" >/dev/null 2>&1; then
-		rp_die "agnhost contract: ENTRYPOINT of the final stage is not exactly one [\"/agnhost\"] ($n ENTRYPOINT instructions)"
-	fi
-	if [[ "$dst" != /agnhost ]]; then
-		[[ "$(printf '%s' "$final" | awk '$1 == "WORKDIR" {n++} END {print n + 0}')" == 0 ]] ||
-			rp_die "agnhost contract: the final stage sets WORKDIR and adds agnhost to a relative path"
-		rp_log "  source check only (R24c): the final stage adds agnhost to the relative path agnhost with no WORKDIR; the effective path depends on the working directory of the base image (FROM \$BASEIMAGE); that /agnhost starts in the pinned image is left to the connectivity and DNS test (AC-001-16)"
-	fi
-	rp_raw R25a connect.go kubernetes/kubernetes "$ck" test/images/agnhost/connect/connect.go
-	[[ "$(rp_count_re "$RP_FILE" 'Flags\(\)\.DurationVar\(&[A-Za-z]+, "timeout"')" == 1 ]] || rp_die "agnhost contract: connect has no duration flag timeout"
-	[[ "$(rp_count_re "$RP_FILE" '"DNS"')" == 1 ]] || rp_die "agnhost contract: connect has no DNS error class"
-	[[ "$(rp_count_re "$RP_FILE" 'os\.Exit\(1\)')" -ge 1 ]] || rp_die "agnhost contract: connect never exits 1"
-	rp_raw R25b netexec.go kubernetes/kubernetes "$ck" test/images/agnhost/netexec/netexec.go
-	[[ "$(rp_count_re "$RP_FILE" 'Flags\(\)\.IntVar\(&[A-Za-z]+, "http-port"')" == 1 ]] || rp_die "agnhost contract: netexec has no int flag http-port"
-	rp_check "agnhost $a at $ck: VERSION, /agnhost entrypoint, connect/netexec/pause, connect --timeout, DNS class and exit 1, netexec --http-port"
-	rp_log "  reading required (not automated): connect prints nothing on success (R25a, test/images/agnhost/connect/connect.go)"
+	rp_check "agnhost $a at $ck: e2e manifest entry and VERSION agree (behaviour is checked at runtime in AC-001-16, amendment A3)"
 }
 
 # ---- G3a: flannel and the CNI coverage (R26-R30)
@@ -427,10 +389,15 @@ init_cni_command() {
 
 g3a_flannel() {
 	local F rel mdig f net images img_f img_p P conf types dtype itype dsrc isrc cp words ndst
-	rp_gh_release R26 flannel-io/flannel "${FLANNEL_VERSION:-latest}"
+	# Amendment A3: the version and the manifest's published digest come from
+	# one approved observation; R26 requests that tag and stops if the API
+	# now publishes another digest.
+	rp_gh_release R26 flannel-io/flannel "$FLANNEL_VERSION"
 	F="$RP_TAG" rel="$RP_FILE"
 	[[ "$F" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || rp_die "flannel release tag $F is not vX.Y.Z"
 	mdig="$(rp_gh_digest "$rel" kube-flannel.yml)"
+	[[ "$mdig" == "$FLANNEL_MANIFEST_SHA256" ]] ||
+		rp_die "kube-flannel.yml API digest $mdig differs from FLANNEL_MANIFEST_SHA256 $FLANNEL_MANIFEST_SHA256 (the approved observation)"
 	rp_get R26b kube-flannel.yml "https://github.com/flannel-io/flannel/releases/download/$F/kube-flannel.yml" github.com "$RP_GH_ASSET_HOSTS"
 	f="$RP_FILE"
 	[[ "$(rp_sha "$f")" == "$mdig" ]] || rp_die "kube-flannel.yml differs from its API digest"

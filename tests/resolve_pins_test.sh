@@ -84,7 +84,9 @@ phase() {
 	EV="$LAB_ROOT/$(printf '%s\n' "$out" | sed -n 's/^t10b-evidence: evidence: \([^;]*\);.*/\1/p' | tail -1)"
 	RD="$LAB_ROOT/bin/t10b/$(printf '%s\n' "$out" | sed -n 's/^t10b-evidence: evidence: .*; run: //p' | tail -1)"
 }
-g3a() { phase metadata "$@"; }
+# g3a ARGS...: G3a with the approved flannel inputs (amendment A3); later
+# arguments override them.
+g3a() { phase metadata --flannel-version "$T10B_F" --flannel-manifest-sha256 "$(t10b_sha "$T10B_FLANNEL_YML")" "$@"; }
 g3b() { phase artifacts --run "$G3A_RUN" --k8s-key-sha256 "$K8S_KEY_SHA" "$@"; }
 # direct ARGS...: the resolver without the wrapper (evidence created here).
 direct() {
@@ -95,7 +97,8 @@ direct() {
 	EV="$LAB_ROOT/$ev" RD="$LAB_ROOT/bin/t10b/$DRUN"
 	: >"$FAKE_LOG"
 	rc=0
-	out="$(env PATH="$SAFE_PATH" "$@" "$ROOT/scripts/cluster/resolve-pins.sh" metadata --evidence "$ev" --run-id "$DRUN" 2>"$C/stderr")" || rc=$?
+	out="$(env PATH="$SAFE_PATH" "$@" "$ROOT/scripts/cluster/resolve-pins.sh" metadata --evidence "$ev" --run-id "$DRUN" \
+		--flannel-version "$T10B_F" --flannel-manifest-sha256 "$(t10b_sha "$T10B_FLANNEL_YML")" 2>"$C/stderr")" || rc=$?
 }
 max_req() { grep -oE '^R[0-9]+[a-z]? GET ' "$EV" | sed -E 's/^R([0-9]+).*/\1/' | sort -n | tail -1; }
 cache_same() { [[ "$(listing "$LAB_ROOT/bin/cache")" == "$(cat "$C/cache.before")" ]]; }
@@ -132,8 +135,6 @@ c_success() {
 	check "  CNI inventory recorded; Q1: delegate bridge and IPAM host-local from source defaults, loopback needed" \
 		"$(grep -qx bridge "$RD/R10-cni-inventory.txt" && grep -q 'delegate.type absent (absent)' "$EV" && grep -q 'flannel delegate bridge (default at' "$EV" && grep -q 'required \[bridge flannel host-local loopback portmap\]' "$EV" && echo yes)"
 	check "  agnhost 2.66.1 (three parts, as in the real v1.37.2 manifest) read at R23 and matched by VERSION" "$(grep -q '^  ok: agnhost 2.66.1 at ' "$EV" && echo yes)"
-	check "  R24c: final stage adds agnhost with ADD agnhost agnhost (real v1.37.2 form); recorded as a source check, /agnhost startup left to AC-001-16" \
-		"$(grep -q '^  source check only (R24c): the final stage adds agnhost to the relative path agnhost with no WORKDIR; .*(AC-001-16)$' "$EV" && echo yes)"
 	check "  ten image pins and their arm64 digests are typed (parser rules)" \
 		"$([[ $(grep -c '^OBS_IMG_' "$RD/metadata.env") == 20 ]] && echo yes)"
 	check "  staging: metadata.env, provenance.tsv, stage-manifest.sha256 listing every other staged file" \
@@ -599,7 +600,7 @@ c_agnhost_two_part() {
 	text_edit "$KSRC/test/utils/image/manifest.go" 's/"agnhost", "2\.66\.1"/"agnhost", "2.59"/'
 	t10b_raw kubernetes/kubernetes "$T10B_CK" test/images/agnhost/VERSION "$(printf '2.59\n' | put v)"
 	g3a
-	check "R23 a two-part agnhost version (2.59) is still accepted; R24 and R25 checks pass for it" \
+	check "R23 a two-part agnhost version (2.59) is still accepted; R24a passes for it" \
 		"$(grep -q '^  ok: agnhost 2.59 at ' "$EV" && ! grep -qE '^RESULT: FAIL at R2[345]' "$EV" && echo yes)"
 }
 c_agnhost_four_part() {
@@ -617,160 +618,39 @@ c_agnhost_version() {
 	g3a
 	check "R24a VERSION differs from the e2e manifest: refused" "$(fails_g3a R24a "VERSION is 2.60" && echo yes)"
 }
-c_agnhost_subcmd() {
-	text_edit "$KSRC/test/images/agnhost/agnhost.go" '/CmdNetexec/d'
-	g3a
-	check "R24b netexec subcommand missing: refused" "$(fails_g3a R24b "netexec.CmdNetexec not registered" && echo yes)"
-}
-c_agnhost_entrypoint() {
-	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's/ENTRYPOINT.*/ENTRYPOINT ["\/bin\/sh"]/'
-	g3a
-	check "R24c ENTRYPOINT is not /agnhost: refused" "$(fails_g3a R24c "ENTRYPOINT" && echo yes)"
-}
-c_agnhost_copy() {
-	text_edit "$KSRC/test/images/agnhost/Dockerfile" '/^ADD agnhost/d'
-	g3a
-	check "R24c final stage never adds the binary: refused" "$(fails_g3a R24c "does not add the binary exactly once" && echo yes)"
-}
-c_agnhost_copy_abs() {
-	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^ADD agnhost agnhost$|COPY agnhost /agnhost|'
-	g3a
-	check "R24c COPY agnhost /agnhost in the final stage: accepted, no source-only note" \
-		"$(grep -q '^  ok: agnhost 2.66.1 at ' "$EV" && ! grep -q 'source check only (R24c)' "$EV" && ! grep -q '^RESULT: FAIL at R24c' "$EV" && echo yes)"
-}
-c_agnhost_workdir() {
-	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^(FROM \$BASEIMAGE AS main)$|\1\nWORKDIR /app|'
-	g3a
-	check "R24c relative destination with WORKDIR /app in the final stage: refused" "$(fails_g3a R24c "sets WORKDIR and adds agnhost to a relative path" && echo yes)"
-}
-c_agnhost_other_dest() {
-	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^ADD agnhost agnhost$|ADD agnhost /usr/bin/agnhost|'
-	g3a
-	check "R24c ADD agnhost /usr/bin/agnhost: refused" "$(fails_g3a R24c "does not add the binary exactly once" && echo yes)"
-}
-c_agnhost_two_adds() {
-	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^(ADD agnhost agnhost)$|\1\nCOPY agnhost /agnhost|'
-	g3a
-	check "R24c binary added twice in the final stage: refused" "$(fails_g3a R24c "does not add the binary exactly once" && echo yes)"
-}
-c_agnhost_earlier_stage() {
-	t10b_raw kubernetes/kubernetes "$T10B_CK" test/images/agnhost/Dockerfile \
-		"$(printf 'FROM golang AS preparer\nADD agnhost agnhost\nENTRYPOINT ["/agnhost"]\nFROM $BASEIMAGE AS main\nCMD ["pause"]\n' | put df)"
-	g3a
-	check "R24c ADD and ENTRYPOINT only in an earlier stage: refused" "$(fails_g3a R24c "does not add the binary exactly once" && echo yes)"
-}
-c_agnhost_add_earlier() {
-	t10b_raw kubernetes/kubernetes "$T10B_CK" test/images/agnhost/Dockerfile \
-		"$(printf 'FROM golang AS preparer\nADD agnhost agnhost\nFROM $BASEIMAGE AS main\nENTRYPOINT ["/agnhost"]\n' | put df)"
-	g3a
-	check "R24c ADD only in an earlier stage, ENTRYPOINT in the final stage: refused" "$(fails_g3a R24c "does not add the binary exactly once" && echo yes)"
-}
-c_agnhost_entry_earlier() {
-	t10b_raw kubernetes/kubernetes "$T10B_CK" test/images/agnhost/Dockerfile \
-		"$(printf 'FROM golang AS preparer\nENTRYPOINT ["/agnhost"]\nFROM $BASEIMAGE AS main\nADD agnhost agnhost\n' | put df)"
-	g3a
-	check "R24c ENTRYPOINT only in an earlier stage: refused" "$(fails_g3a R24c "ENTRYPOINT of the final stage" && echo yes)"
-}
-c_agnhost_second_entrypoint() {
-	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^(ENTRYPOINT \["/agnhost"\])$|\1\nENTRYPOINT ["/other"]|'
-	g3a
-	check "R24c a second ENTRYPOINT [\"/other\"] after [\"/agnhost\"] in the final stage: refused" "$(fails_g3a R24c "ENTRYPOINT of the final stage is not exactly one" && grep -q '(2 ENTRYPOINT instructions)' "$EV" && echo yes)"
-}
-c_agnhost_lower_override() {
-	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^(CMD .*)$|\1\n  entrypoint ["/bin/sh"]|'
-	g3a
-	check "R24c an indented lower-case entrypoint overriding /agnhost: refused" "$(fails_g3a R24c "ENTRYPOINT of the final stage is not exactly one" && echo yes)"
-}
-c_agnhost_lower_from() {
-	t10b_raw kubernetes/kubernetes "$T10B_CK" test/images/agnhost/Dockerfile \
-		"$(printf 'FROM golang AS preparer\nADD agnhost agnhost\nENTRYPOINT ["/agnhost"]\nfrom $BASEIMAGE AS main\nCMD ["pause"]\n' | put df)"
-	g3a
-	check "R24c final stage started by a lower-case from, ADD and ENTRYPOINT only before it: refused" "$(fails_g3a R24c "does not add the binary exactly once" && echo yes)"
-}
-c_agnhost_lower_indented() {
-	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^FROM (\$BASEIMAGE AS main)$|  from \1|; s|^ADD agnhost agnhost$|\tadd   agnhost agnhost|; s|^ENTRYPOINT \["/agnhost"\]$|  entrypoint [ "/agnhost" ]|'
-	g3a
-	check "R24c lower-case, indented from, add and entrypoint in the final stage: accepted as the same contract" \
-		"$(grep -q '^  ok: agnhost 2.66.1 at ' "$EV" && grep -q 'source check only (R24c)' "$EV" && ! grep -q '^RESULT: FAIL at R24c' "$EV" && echo yes)"
-}
-c_agnhost_lower_workdir() {
-	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^(ADD agnhost agnhost)$|\tworkdir /app\n\1|'
-	g3a
-	check "R24c an indented lower-case workdir with a relative destination: refused" "$(fails_g3a R24c "sets WORKDIR and adds agnhost to a relative path" && echo yes)"
-}
-c_agnhost_extra_copy() {
-	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^(ADD agnhost agnhost)$|\1\nCOPY agnhost /usr/bin/agnhost|'
-	g3a
-	check "R24c a second ADD or COPY of agnhost to another path in the final stage: refused" "$(fails_g3a R24c "(2 ADD or COPY of agnhost)" && echo yes)"
-}
-c_agnhost_comment() {
-	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^(CMD .*)$|\1\n  # ENTRYPOINT ["/other"]\n# FROM other|'
-	g3a
-	check "R24c comment lines (# ENTRYPOINT, # FROM) in the final stage: ignored, accepted" \
-		"$(grep -q '^  ok: agnhost 2.66.1 at ' "$EV" && ! grep -q '^RESULT: FAIL at R24c' "$EV" && echo yes)"
-}
-c_agnhost_only_lower_from() {
-	t10b_raw kubernetes/kubernetes "$T10B_CK" test/images/agnhost/Dockerfile \
-		"$(printf 'from base\nCOPY agnhost /agnhost\nENTRYPOINT ["/agnhost"]\n' | put df)"
-	g3a
-	check "R24c a single stage started by a lower-case from: accepted" \
-		"$(grep -q '^  ok: agnhost 2.66.1 at ' "$EV" && ! grep -q '^RESULT: FAIL at R24c' "$EV" && echo yes)"
-}
-c_agnhost_entry_inner_space() {
-	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^ENTRYPOINT \["/agnhost"\]$|ENTRYPOINT ["/agn host"]|'
-	g3a
-	check "R24c ENTRYPOINT [\"/agn host\"] (space inside the JSON string): refused" "$(fails_g3a R24c "ENTRYPOINT of the final stage is not exactly one" && echo yes)"
-}
-c_agnhost_entry_json_spaces() {
-	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^ENTRYPOINT \["/agnhost"\]$|ENTRYPOINT   [ "/agnhost" ]  |'
-	g3a
-	check "R24c ENTRYPOINT with spaces around the JSON delimiters ([ \"/agnhost\" ]): accepted" \
-		"$(grep -q '^  ok: agnhost 2.66.1 at ' "$EV" && ! grep -q '^RESULT: FAIL at R24c' "$EV" && echo yes)"
-}
-c_agnhost_entry_trailing() {
-	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^ENTRYPOINT \["/agnhost"\]$|ENTRYPOINT ["/other"] ["/agnhost"]|'
-	g3a
-	check "R24c ENTRYPOINT with a second JSON value after the first: refused" "$(fails_g3a R24c "ENTRYPOINT of the final stage is not exactly one" && echo yes)"
-}
-c_agnhost_entry_shell_form() {
-	text_edit "$KSRC/test/images/agnhost/Dockerfile" 's|^ENTRYPOINT \["/agnhost"\]$|ENTRYPOINT /agnhost|'
-	g3a
-	check "R24c ENTRYPOINT in shell form (/agnhost, not JSON): refused" "$(fails_g3a R24c "ENTRYPOINT of the final stage is not exactly one" && echo yes)"
-}
-c_agnhost_no_from() {
-	t10b_raw kubernetes/kubernetes "$T10B_CK" test/images/agnhost/Dockerfile \
-		"$(printf 'ADD agnhost agnhost\nENTRYPOINT ["/agnhost"]\n' | put df)"
-	g3a
-	check "R24c Dockerfile without FROM: refused" "$(fails_g3a R24c "has no FROM" && echo yes)"
-}
-c_agnhost_timeout() {
-	text_edit "$KSRC/test/images/agnhost/connect/connect.go" 's/"timeout"/"deadline"/'
-	g3a
-	check "R25a connect without a timeout duration flag: refused" "$(fails_g3a R25a "duration flag timeout" && echo yes)"
-}
-c_agnhost_dns() {
-	text_edit "$KSRC/test/images/agnhost/connect/connect.go" 's/"DNS"/"NAME"/'
-	g3a
-	check "R25a connect without the DNS error class: refused" "$(fails_g3a R25a "DNS error class" && echo yes)"
-}
-c_agnhost_exit() {
-	text_edit "$KSRC/test/images/agnhost/connect/connect.go" '/os\.Exit/d'
-	g3a
-	check "R25a connect never exits 1: refused" "$(fails_g3a R25a "never exits 1" && echo yes)"
-}
-c_agnhost_port() {
-	text_edit "$KSRC/test/images/agnhost/netexec/netexec.go" 's/IntVar/StringVar/'
-	g3a
-	check "R25b netexec without an int http-port flag: refused" "$(fails_g3a R25b "http-port" && echo yes)"
-}
 
 # ---- flannel and Q1
 
-FL_LATEST="https://api.github.com/repos/flannel-io/flannel/releases/latest"
+FL_TAG="https://api.github.com/repos/flannel-io/flannel/releases/tags/$T10B_F"
 c_fl_prerelease() {
-	json_edit "$FL_LATEST" '.prerelease = true'
+	json_edit "$FL_TAG" '.prerelease = true'
 	g3a
-	check "R26 latest flannel release is a prerelease: refused" "$(fails_g3a R26 "is a prerelease" && echo yes)"
+	check "R26 flannel release is a prerelease: refused" "$(fails_g3a R26 "is a prerelease" && echo yes)"
+}
+c_fl_tag_requested() {
+	g3a
+	check "R26 requests the approved flannel tag, never releases/latest (amendment A3)" \
+		"$(succeeded && grep -qF "releases/tags/$T10B_F" "$FAKE_LOG" && ! grep -q 'flannel/releases/latest' "$FAKE_LOG" && echo yes)"
+}
+c_fl_digest_changed() {
+	g3a --flannel-manifest-sha256 "$ZERO64"
+	check "R26 API digest differs from the approved FLANNEL_MANIFEST_SHA256: refused with both values, manifest not requested" \
+		"$(fails_g3a R26 "kube-flannel.yml API digest $(t10b_sha "$T10B_FLANNEL_YML") differs from FLANNEL_MANIFEST_SHA256 $ZERO64" && ! grep -q 'releases/download/.*/kube-flannel.yml' "$FAKE_LOG" && echo yes)"
+}
+fl_refused() { # NAME TEXT: G3a refused before the evidence and any request
+	check "$1" "$( [[ $rc -eq 2 && "$out" == *"$2"* && ! -s $FAKE_LOG ]] && echo yes)"
+}
+c_fl_no_version() {
+	phase metadata --flannel-manifest-sha256 "$(t10b_sha "$T10B_FLANNEL_YML")"
+	fl_refused "G3a without --flannel-version: refused before any request (amendment A3)" "needs --flannel-version and --flannel-manifest-sha256"
+}
+c_fl_no_sha() {
+	phase metadata --flannel-version "$T10B_F"
+	fl_refused "G3a without --flannel-manifest-sha256: refused before any request (amendment A3)" "needs --flannel-version and --flannel-manifest-sha256"
+}
+c_fl_bad_sha() {
+	g3a --flannel-manifest-sha256 "ABC"
+	fl_refused "G3a with a malformed --flannel-manifest-sha256: refused before any request" "--flannel-manifest-sha256 must be 64 hex characters"
 }
 c_fl_digest() {
 	t10b_set_body "https://github.com/flannel-io/flannel/releases/download/$T10B_F/kube-flannel.yml" "$(printf 'other\n' | put y)"
@@ -1076,6 +956,10 @@ b_evidence_tail() {
 	g3b
 	b_refused "G3b when the G3a evidence does not end with resolver-exit: 0: refused" "does not end with resolver-exit: 0"
 }
+b_flannel_sha() {
+	g3b --flannel-manifest-sha256 "$ZERO64"
+	fl_refused "G3b with --flannel-manifest-sha256: refused (artifacts takes flannel from the G3a run)" "artifacts takes the release and flannel version from the G3a run"
+}
 b_key_mismatch() {
 	K8S_KEY_SHA="$ZERO64" g3b
 	b_refused "G3b with K8S_KEY_SHA256 different from the G3a record: refused" "differs from the G3a record"
@@ -1129,7 +1013,7 @@ cp -R "$BASE/root" "$BASE/g3a-root"
 (
 	C="$BASE" LAB_ROOT="$BASE/g3a-root" TMPDIR="$BASE"
 	export LAB_ROOT TMPDIR
-	phase metadata
+	g3a
 	[[ $rc -eq 0 ]] || { echo "FAIL  base G3a run for the G3b cases: $out"; exit 1; }
 ) || exit 1
 

@@ -186,11 +186,21 @@ availability, no additional components.
     automatic kernel installation disabled at creation, kernel packages held;
     the kernel must be identical on the three nodes;
   - flannel: a version-controlled manifest, its file SHA-256, every image
-    referenced by digest;
+    referenced by digest. The version is chosen once from the GitHub
+    release API, recorded in its own evidence with the manifest's
+    published digest, and then given to T10b, which stops if the published
+    digest differs (amendment A3, 2026-12-08);
   - kubeadm control-plane images: pulled before `kubeadm init` and checked
     against pinned digests; a mismatch aborts before init;
   - the image used by the cross-node connectivity and DNS test (AC-001-16),
-    pinned by digest.
+    pinned by digest. Its version comes from the Kubernetes e2e image
+    manifest at the pinned Kubernetes commit and must equal the image's
+    `VERSION` file there. Its behaviour (the `/agnhost` entrypoint,
+    `connect` exit codes and DNS error class, `netexec --http-port`) is not
+    read from source in T10b; it is verified when AC-001-16 runs the image
+    (amendment A3, 2026-12-08). If the pinned image does not behave as the
+    test expects, the failure appears during the cluster validation, not
+    before the pins are written.
 - **FR-010 Bootstrap guard.** Until the three nodes exist, normal mode cannot
   pass (it requires the final node list). Every mutating step of provisioning
   is preceded by `lab_guard_bootstrap <phase>`. If the barrier fails, that

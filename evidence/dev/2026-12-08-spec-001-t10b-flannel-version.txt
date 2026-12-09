@@ -1,0 +1,23 @@
+SPEC-001 T10b flannel version: one approved observation (amendment A3 draft, revision 2)
+date (UTC): 2026-12-08T22:13:44Z
+revision: 0c84c9dc7bf47be061e0981329bbd618988c5b8d (branch spec-001-t10b-agnhost-connect); working tree: uncommitted R25a change, not used by this request
+approval: Codex verdict 2026-12-08, one HTTPS request to the GitHub API, exact host, no token, no redirect followed
+command: lab_fetch --url https://api.github.com/repos/flannel-io/flannel/releases/latest --initial-hosts api.github.com --out <scratch>/release.json --accept application/vnd.github+json
+  (scripts/lib/fetch.sh: curl -q --globoff --proto =https --tlsv1.2 --max-redirs 0; no redirect hosts allowed; no Authorization header)
+lab_fetch exit: 0
+HTTP status: 200
+content type: application/json
+redirect hops: api.github.com:200 
+refused redirect host: none
+error: none
+response body SHA-256: 61eb96e2b88772901dfc1234a7d63a59214d6217ed0ce1829923339f76617742 (48639 bytes; body not kept in the repository)
+tag_name: v0.28.11
+published_at: 2026-11-19T17:08:26Z
+draft: false
+prerelease: false
+html_url: https://github.com/flannel-io/flannel/releases/tag/v0.28.11
+asset kube-flannel.yml:
+  count: 1
+  size: 4479
+  digest: sha256:bc9e5462c8d09ee79d5bf29cefd9e31a6da109fbdebc358cca957d4ea0328133
+  browser_download_url: https://github.com/flannel-io/flannel/releases/download/v0.28.11/kube-flannel.yml

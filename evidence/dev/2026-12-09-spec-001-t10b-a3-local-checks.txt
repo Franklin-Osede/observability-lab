@@ -1,0 +1,74 @@
+SPEC-001 amendment A3 applied: local checks (fake tools; no network, no VMs, no installs)
+date: 2026-12-09
+branch: spec-001-a3, base commit 0c84c9d (run 5 evidence on top of c2f72e5); changes uncommitted when the checks ran
+approvals: Codex verdicts 2026-12-08 on the A3 proposal (revision 1: option A; revision 2: approve with changes,
+BLOCKING node from spec.nodeName, applied in revision 3; v0.28.11 and its digest approved as G3a inputs)
+proposal: bin/handoff/2026-12-08-a3-proposal.md (git-ignored)
+discarded: the uncommitted R25a change (TCP-path reading of connect.go), kept for reference as
+bin/handoff/2026-12-08-r25a-discarded.diff with its local checks (git-ignored); not part of this change.
+
+## Changes
+spec.md FR-009: the flannel item (version chosen once from the GitHub release API, its published manifest digest
+given to T10b, which stops if it differs) and the network-test image item (version from the e2e manifest and
+VERSION; behaviour verified at runtime by AC-001-16, not read from source in T10b). The CNI item is unchanged
+(option A).
+acceptance.md AC-001-16: the runtime check of the network-test image: one Pod per check (restartPolicy Never,
+activeDeadlineSeconds), result from state.terminated.exitCode and container logs, kubectl exit codes recorded
+separately, nodes from spec.nodeName (server obs-w1, clients obs-w2), pod IP from status.podIP; connect 8080 exits 0
+with empty logs, curl to the Service DNS name prints the server Pod name, TCP 8081 exits 1 with REFUSED, an .invalid
+name exits 1 with DNS:, imageID equals the pin, deadlines, namespace NotFound within 120 s.
+scripts/lib/resolve-g3a.sh: R24b, R24c, R25a, R25b removed; R23 and R24a kept; R26 requests the release by
+FLANNEL_VERSION (never latest) and stops when the API digest of kube-flannel.yml differs from
+FLANNEL_MANIFEST_SHA256, printing both values; R26b still compares the downloaded bytes with that digest; R27-R30
+unchanged.
+scripts/cluster/resolve-pins.sh: new --flannel-manifest-sha256 (64 hex); metadata refuses to start (exit 2, no
+request) without --flannel-version and --flannel-manifest-sha256; artifacts refuses both; the evidence inputs line
+records FLANNEL_MANIFEST_SHA256.
+Makefile: FLANNEL_MANIFEST_SHA256 maps to --flannel-manifest-sha256; help text says both flannel inputs are required.
+Tests: fixture routes for agnhost.go, Dockerfile, connect.go and netexec.go removed; 27 R24b-R25b cases removed
+(subcmd, entrypoint, the R24c final-stage cases, timeout, dns, exit, port); g3a, direct and the base G3a run pass
+the flannel inputs; c_fl_prerelease edits the tag URL; new cases c_fl_tag_requested, c_fl_digest_changed,
+c_fl_no_version, c_fl_no_sha, c_fl_bad_sha, b_flannel_sha (161 -> 140 cases).
+Mutations: K3-K9 and D1-D15 removed with the code they covered; new F1-F5 (139 -> 122).
+Docs: README (status line, run 5, A3, the G3a command with the flannel inputs) and tasks.md (T10b row, run 5, A3;
+the removed "connect prints nothing" reading limit).
+
+## Results
+make check: exit: 0
+  shellcheck: ok
+  guard tests: 63 passed, 0 failed
+  doctor tests: 40 passed, 0 failed
+  pins tests: 244 passed, 0 failed
+  fetch-inputs tests: 16 passed, 0 failed
+  fetch library tests: 38 passed, 0 failed
+  resolve-pins tests: 161 passed, 0 failed (140 cases)
+  t10b-evidence tests: 19 passed, 0 failed
+  vms tests: 79 passed, 0 failed
+  label-nodes tests: 38 passed, 0 failed
+  load-image tests: 39 passed, 0 failed
+  deploy-workload tests: 47 passed, 0 failed
+tests/mutation/spec001_t10b.sh: exit: 0, mutations: 122, killed: 122, survived or not applied: 0
+  | K1 | source regex may match several lines | KILLED | resolve_pins_test.sh:c_etcd_two c_delegate_two c_two_kernels |
+  | K2 | agnhost VERSION not compared | KILLED | resolve_pins_test.sh:c_agnhost_version |
+  | F1 | published flannel digest not compared with the approved observation | KILLED | resolve_pins_test.sh:c_fl_digest_changed |
+  | F2 | flannel taken from releases/latest again | KILLED | resolve_pins_test.sh:c_fl_tag_requested |
+  | F3 | G3a runs without the approved flannel inputs | KILLED | resolve_pins_test.sh:c_fl_no_version,c_fl_no_sha |
+  | F4 | malformed --flannel-manifest-sha256 accepted | KILLED | resolve_pins_test.sh:c_fl_bad_sha |
+  | F5 | G3b accepts a flannel digest input | KILLED | resolve_pins_test.sh:b_flannel_sha |
+T10a mutations not re-run: the change touches resolve-g3a.sh, resolve-pins.sh, the Makefile T10b block, the T10b
+fixture, its tests and the T10b mutation suite.
+git diff --check: clean
+
+working tree files changed or added:
+   M Makefile
+   M README.md
+   M scripts/cluster/resolve-pins.sh
+   M scripts/lib/resolve-g3a.sh
+   M specs/001-lab-foundation/acceptance.md
+   M specs/001-lab-foundation/spec.md
+   M specs/001-lab-foundation/tasks.md
+   M tests/lib/t10b_fixture.sh
+   M tests/mutation/spec001_t10b.sh
+   M tests/resolve_pins_test.sh
+  ?? evidence/dev/2026-12-08-spec-001-t10b-flannel-version.txt
+  ?? evidence/dev/2026-12-09-spec-001-t10b-a3-local-checks.txt
