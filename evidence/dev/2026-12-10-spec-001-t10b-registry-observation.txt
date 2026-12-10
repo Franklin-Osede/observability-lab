@@ -1,0 +1,11 @@
+SPEC-001 T10b registry.k8s.io redirect observation (at most two requests), after G3a run 8
+date (UTC): 2026-12-10T11:55:16Z
+revision: fafa5f918454679b0f0b6a1631cb14b3e36996bd; working tree: clean before this evidence file
+approval: Codex verdict 2026-12-10: APRUEBO una sola ejecucion de la observacion de red con la revision 2 (script SHA-256 a0bec5eacb135ef4381132af54e215bd69db3895d6cbb02427cf5305640c6420), desde spec-001-t10b-run8 en fafa5f9; hasta dos GET
+tool curl: /usr/bin/curl curl 8.7.1 (x86_64-apple-darwin26.0) libcurl/8.7.1 (SecureTransport) LibreSSL/3.3.6 zlib/1.2.12 nghttp2/1.69.0
+expected redirect host (G3a run 8, R31): europe-southwest1-docker.pkg.dev
+Accept (RP_ACCEPT_ALL): application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json
+request options: curl -q --globoff --proto =https --tlsv1.2 --max-redirs 0 --connect-timeout 15 --max-time 60 --max-filesize 1048576; no Authorization header; no cookie file
+request 1: GET https://registry.k8s.io/v2/kube-apiserver/manifests/v1.37.2
+  curl exit: 0; HTTP status: 307
+RESULT: STOPPED at request 1: Location is not an absolute https URL without query or fragment (value not recorded)
