@@ -1,0 +1,187 @@
+SPEC-001 T10b resolver, phase metadata (G3a)
+run-id: 20261210T205102Z-metadata-b6bf16
+date (UTC): 2026-12-10T20:51:02Z
+revision: e7e7344403889d9dc4917081dac8ced43d25e038
+working tree: clean except this run's evidence evidence/dev/2026-12-10-spec-001-t10b-metadata-2.txt (untracked)
+tool curl: curl 8.7.1 (x86_64-apple-darwin26.0) libcurl/8.7.1 (SecureTransport) LibreSSL/3.3.6 zlib/1.2.12 nghttp2/1.69.0
+tool gpgv: gpgv (GnuPG) 2.5.24
+tool gpg: gpg (GnuPG) 2.5.24
+tool jq: jq-1.8.2
+tool shasum: 6.02
+tool tar: bsdtar 3.5.3 - libarchive 3.7.4 zlib/1.2.12 liblzma/5.4.3 bz2lib/1.0.8 
+tool ar: present (no version option)
+tool zstd: *** Zstandard CLI (64-bit) v1.5.7, by Yann Collet ***
+inputs: UBUNTU_RELEASE=20261017 FLANNEL_VERSION=v0.28.11 FLANNEL_MANIFEST_SHA256=bc9e5462c8d09ee79d5bf29cefd9e31a6da109fbdebc358cca957d4ea0328133 K8S_KEY_SHA256=7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d REGISTRY_REDIRECT_HOST=europe-southwest1-docker.pkg.dev RUN=none
+Ubuntu signing key source (O1): https://ubuntu.com/docs/public-images/public-images-how-to/verify-image-checksum/ read 2026-12-07
+--- BEFORE STATE
+staging: bin/t10b/20261210T205102Z-metadata-b6bf16 (did not exist)
+existing run: 20261207T210536Z-metadata-537ae3
+existing run: 20261208T071818Z-metadata-baa947
+existing run: 20261208T075315Z-metadata-a8ef32
+existing run: 20261208T134816Z-metadata-80bc78
+existing run: 20261208T184415Z-metadata-c2065d
+existing run: 20261209T170429Z-metadata-9bba4d
+existing run: 20261209T193104Z-metadata-6bd058
+existing run: 20261210T074934Z-metadata-6cd363
+cache: bin/cache
+cluster/obs-cluster.env sha256: 1c99c029de33efe2deddde7656bc1e9bd477ec5b9cda6da339d75d10a94365e7
+--- END BEFORE STATE
+R1 GET https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0xD2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81 hops: keyserver.ubuntu.com:200 -> 374cae024346b247f19e2829bbcf557ef9c2dfc52cb47793a9adfd51d70869a5
+  ok: Ubuntu key: one primary key, fingerprint D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81, not revoked or expired
+R2 skipped: UBUNTU_RELEASE=20261017 given
+R3 GET https://cloud-images.ubuntu.com/releases/noble/release-20261017/SHA256SUMS hops: cloud-images.ubuntu.com:200 -> 0449a33b78dddb301a3ce2b80398984bc3e1f7880e27b86a31e58bdcbd3d3816
+R4 GET https://cloud-images.ubuntu.com/releases/noble/release-20261017/SHA256SUMS.gpg hops: cloud-images.ubuntu.com:200 -> 68aae716a548e466e58afddd8b767c54c791f40f1d20d1d12e27c471edb535e5
+  ok: SHA256SUMS signed by primary key D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81 (signing key D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81)
+  ok: signed list has exactly one line each for ubuntu-24.04-server-cloudimg-arm64.img and ubuntu-24.04-server-cloudimg-arm64.manifest
+R5 GET https://cloud-images.ubuntu.com/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-arm64.manifest hops: cloud-images.ubuntu.com:200 -> 820cdc3ef86f90ed996308913718960b6dbd1bccf8cd7cfad4032d0344f60711
+  ok: .manifest matches its signed line; one kernel package: 6.8.0-147-generic
+R6 GET https://pkgs.k8s.io/core:/stable:/v1.37/deb/Release.key hops: pkgs.k8s.io:302 prod-cdn.packages.k8s.io:200 -> 7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d
+  ok: Kubernetes apt key: one primary key DE15B14486CD377B9E876E1A234654DA9A296436, SHA-256 7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d (trust on first use over HTTPS)
+R7 GET https://pkgs.k8s.io/core:/stable:/v1.37/deb/InRelease hops: pkgs.k8s.io:302 prod-cdn.packages.k8s.io:200 -> a250380688a1f8a5d9e4628c64f62ac70bc38641e9d3f64693c369368f3d400f
+  ok: InRelease signed by the first-use key DE15B14486CD377B9E876E1A234654DA9A296436
+R8 GET https://pkgs.k8s.io/core:/stable:/v1.37/deb/Packages hops: pkgs.k8s.io:302 prod-cdn.packages.k8s.io:200 -> 58d8636759ea525faa6d50b60dc11955df89a44a96c4d8df66a1ae4e6afa5fa9
+  ok: package index matches its InRelease entry
+  ok: arm64: kubeadm, kubelet, kubectl 1.37.2-1.1; cri-tools 1.37.0-1.1; kubernetes-cni 1.9.1-1.1; same-repo dependencies all pinned and satisfied by the pins
+R10 GET https://pkgs.k8s.io/core:/stable:/v1.37/deb/arm64/kubernetes-cni_1.9.1-1.1_arm64.deb hops: pkgs.k8s.io:302 prod-cdn.packages.k8s.io:200 -> fbe479bf9b303fc88bd7c61769687235efa36f684e8ec5e97d45d08669dd1d4d
+  ok: kubernetes-cni .deb matches Packages; data.tar.xz lists 20 files in /opt/cni/bin: LICENSE README.md bandwidth bridge dhcp dummy firewall host-device host-local ipvlan loopback macvlan portmap ptp sbr static tap tuning vlan vrf
+R11 GET https://api.github.com/repos/containerd/containerd/releases/tags/v2.2.1 hops: api.github.com:200 -> 9e3896cacb6eb73397a5cffe3ba9f46eba2b7d005ce45d712b68629f92221804
+  ok: containerd/containerd release v2.2.1: published, not draft, not prerelease
+R12 GET https://api.github.com/repos/containerd/containerd/git/ref/tags/v2.2.1 hops: api.github.com:200 -> cc9b2e86997a4aac03f7e7fce886d21754fe9db35394fdf97bdf1c2dab38fc53
+R12b GET https://api.github.com/repos/containerd/containerd/git/tags/b4360bae32f7d0571150dab8258809695f684834 hops: api.github.com:200 -> 6939480b51a04b14a08c4242807e2fee10c0e90380ff7011d7fe8c2a95dd1f27
+  ok: containerd/containerd tag v2.2.1 -> commit dea7da592f5d1d2b7755e3a161be07f43fad8f75
+R13 GET https://github.com/containerd/containerd/releases/download/v2.2.1/containerd-2.2.1-linux-arm64.tar.gz.sha256sum hops: github.com:302 release-assets.githubusercontent.com:200 -> a34f29a61b81e789794943323b13304297d5b5731d59190c1de46880684510ae
+  ok: containerd: .sha256sum equals its API digest; tarball line equals the tarball API digest
+R14 GET https://raw.githubusercontent.com/containerd/containerd/dea7da592f5d1d2b7755e3a161be07f43fad8f75/containerd.service hops: raw.githubusercontent.com:200 -> 1941362cbaa89dd591b99c32b050d82c583d3cd2e5fa63085d7017457ec5fca8
+  ok: containerd.service at commit dea7da592f5d1d2b7755e3a161be07f43fad8f75 recorded (no upstream checksum exists)
+R15 GET https://raw.githubusercontent.com/containerd/containerd/dea7da592f5d1d2b7755e3a161be07f43fad8f75/script/setup/runc-version hops: raw.githubusercontent.com:200 -> e5d776b185286c0429e7810a775b5734447413d0a14a6b34f1ed9516f0144164
+  ok: containerd dea7da592f5d1d2b7755e3a161be07f43fad8f75 names runc v1.3.4
+R16 GET https://api.github.com/repos/opencontainers/runc/releases/tags/v1.3.4 hops: api.github.com:200 -> 35bc6de8a130b28068fd2edeeaf56bca5601659e92440458cf0f5527852cbb10
+  ok: opencontainers/runc release v1.3.4: published, not draft, not prerelease
+R17 GET https://api.github.com/repos/opencontainers/runc/git/ref/tags/v1.3.4 hops: api.github.com:200 -> 779d772f01250d328c2d6168e073b32c4ca8980dfc9b58b8b03ff8bd35fe9063
+R17b GET https://api.github.com/repos/opencontainers/runc/git/tags/9bff280f57e19935f24d2bf9fe6ec930785e72c2 hops: api.github.com:200 -> a71309a82bdb8a24ab70306a98897e59f353c9ce20ce287a3212e0583353a1c6
+  ok: opencontainers/runc tag v1.3.4 -> commit d6d73eb8c60246978da649ffe75ce5c8bca8f856
+R18 GET https://raw.githubusercontent.com/opencontainers/runc/d6d73eb8c60246978da649ffe75ce5c8bca8f856/runc.keyring hops: raw.githubusercontent.com:200 -> 886b1952dbf5c08403d708f96db53e5ea8c23ffc9291fb9e026c18ea5aac4027
+  ok: runc keyring at d6d73eb8c60246978da649ffe75ce5c8bca8f856: primary keys 5F36C6C61B5460124A75F5A69E18AA267DDB8DB4,C9C370B246B09F6DBCFC744C34401015D1D2D386,C2428CD75720FACDCF76B6EA17DE5ECB75A1100E,C020EA876CE4E06C7AB95AEF49524C6F9F638F1A
+R19 GET https://github.com/opencontainers/runc/releases/download/v1.3.4/runc.sha256sum hops: github.com:302 release-assets.githubusercontent.com:200 -> e3d0202ed0cdb9fdadd732c603e788bf3f7e9facf14c9d5553ffefa7da39fc6e
+R20 GET https://github.com/opencontainers/runc/releases/download/v1.3.4/runc.arm64.asc hops: github.com:302 release-assets.githubusercontent.com:200 -> f7108f865e49972864e783f72af9be151d606dddcfd1b98f709569916bfa9095
+  ok: runc: runc.sha256sum and runc.arm64.asc equal their API digests; runc.arm64 line equals its API digest
+R21 GET https://api.github.com/repos/kubernetes/kubernetes/git/ref/tags/v1.37.2 hops: api.github.com:200 -> f6584d66a0ea6d74366df0dc602ef0707fa1ed907579648346e93b0c6467f729
+R21b GET https://api.github.com/repos/kubernetes/kubernetes/git/tags/1755f07c19a1d4a25955616aabdfdd66e0fbe224 hops: api.github.com:200 -> 49a1876c32c685d0152aa982d878d633d7e5bdca6c6b1bc418241df381e7c188
+  ok: kubernetes/kubernetes tag v1.37.2 -> commit c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32
+R22 GET https://raw.githubusercontent.com/kubernetes/kubernetes/c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32/cmd/kubeadm/app/constants/constants.go hops: raw.githubusercontent.com:200 -> bf2834117f8ba167c3b8da742fefd33d37cc52a2598471de15bc22651edc31e2
+  ok: kubeadm constants at c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32: etcd 3.7.0-0, pause 3.10.2, CoreDNS v1.14.6
+R23 GET https://raw.githubusercontent.com/kubernetes/kubernetes/c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32/test/utils/image/manifest.go hops: raw.githubusercontent.com:200 -> 2a88edeb3558c2324e90fdeba4d872bcdd36c199ffcbb6bc40ad85f5be1fc235
+R24a GET https://raw.githubusercontent.com/kubernetes/kubernetes/c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32/test/images/agnhost/VERSION hops: raw.githubusercontent.com:200 -> 45e9e0104468044e6029dde3c6135412bbfc0c45d64168282e97c46cb4aa0055
+  ok: agnhost 2.66.1 at c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32: e2e manifest entry and VERSION agree (behaviour is checked at runtime in AC-001-16, amendment A3)
+R26 GET https://api.github.com/repos/flannel-io/flannel/releases/tags/v0.28.11 hops: api.github.com:200 -> 9db80b243f48e7122786d7d24334225699bae1a923ecbbcaebb691beba67b59d
+  ok: flannel-io/flannel release v0.28.11: published, not draft, not prerelease
+R26b GET https://github.com/flannel-io/flannel/releases/download/v0.28.11/kube-flannel.yml hops: github.com:302 release-assets.githubusercontent.com:200 -> bc9e5462c8d09ee79d5bf29cefd9e31a6da109fbdebc358cca957d4ea0328133
+  ok: kube-flannel.yml v0.28.11 equals its API digest; Network 10.244.0.0/16; images ghcr.io/flannel-io/flannel:v0.28.11 and ghcr.io/flannel-io/flannel-cni-plugin:v1.10.0-flannel1
+  ok: cni-conf.json plugin types: flannel portmap; delegate.type absent (absent); delegate.ipam.type absent (absent); init container: cp -f /flannel /opt/cni/bin/flannel
+R27 GET https://api.github.com/repos/flannel-io/cni-plugin/git/ref/tags/v1.10.0-flannel1 hops: api.github.com:200 -> 8cc61ad45961f09d8e5eb29c4d07de30916a390955e471878d6bd1e26413bb38
+  ok: flannel-io/cni-plugin tag v1.10.0-flannel1 -> commit ab4936db3d76442ff83f13f3d4968f10425a2be8
+R28 GET https://raw.githubusercontent.com/flannel-io/cni-plugin/ab4936db3d76442ff83f13f3d4968f10425a2be8/flannel_linux.go hops: raw.githubusercontent.com:200 -> 222f3394d6088c47ef02cb55ad998a2b38a4cc703d92de9220ee14730fbb242c
+  ok: flannel delegate bridge (default at ab4936db3d76442ff83f13f3d4968f10425a2be8); IPAM host-local (default at ab4936db3d76442ff83f13f3d4968f10425a2be8)
+R29a GET https://raw.githubusercontent.com/containerd/containerd/dea7da592f5d1d2b7755e3a161be07f43fad8f75/internal/cri/config/config.go hops: raw.githubusercontent.com:200 -> ff2e95356f0cc455a5f1573c5992ae0342836d377f55f50b9e4a44ac04c70b62
+R29b GET https://raw.githubusercontent.com/containerd/containerd/dea7da592f5d1d2b7755e3a161be07f43fad8f75/internal/cri/config/config_unix.go hops: raw.githubusercontent.com:200 -> ba98f235ea2e58d5d2ba5004bdb053ce652c287f981f38442814fd68bcc987bc
+  ok: containerd at dea7da592f5d1d2b7755e3a161be07f43fad8f75: loopback from the binary (UseInternalLoopback: false in the CniConfig initializer); CNI binary directory /opt/cni/bin (returned by defaultNetworkPluginBinDirs() in config_unix.go)
+  ok: Q1 coverage: required [bridge flannel host-local loopback portmap]; all but flannel in kubernetes-cni; flannel not in the package; init container writes only /opt/cni/bin/flannel; containerd directory /opt/cni/bin
+R31 GET https://registry.k8s.io/v2/kube-apiserver/manifests/v1.37.2 hops: registry.k8s.io:307 europe-southwest1-docker.pkg.dev:200 -> 3e563afb5cb5b72a10bac7012698dd09f5a42bde7d22de8d7d3c12e654df86b4
+R32 GET https://registry.k8s.io/v2/kube-apiserver/manifests/sha256:7a56bf9b997e5646af323fbe053f9c76ab726e8da3f50432f553c26fbf218bbc hops: registry.k8s.io:307 europe-southwest1-docker.pkg.dev:200 -> 7a56bf9b997e5646af323fbe053f9c76ab726e8da3f50432f553c26fbf218bbc
+  ok: registry.k8s.io/kube-apiserver:v1.37.2 index sha256:3e563afb5cb5b72a10bac7012698dd09f5a42bde7d22de8d7d3c12e654df86b4, linux/arm64 sha256:7a56bf9b997e5646af323fbe053f9c76ab726e8da3f50432f553c26fbf218bbc
+R33 GET https://registry.k8s.io/v2/kube-controller-manager/manifests/v1.37.2 hops: registry.k8s.io:307 europe-southwest1-docker.pkg.dev:200 -> 28e62daf706ed815a8bd1dd27b03294ba09421b2e1674e9a83bbac38e24ceb0c
+R34 GET https://registry.k8s.io/v2/kube-controller-manager/manifests/sha256:832d4382ecb593a323c1e2fc4c481785143442f5e8517c583457841efb637f1f hops: registry.k8s.io:307 europe-southwest1-docker.pkg.dev:200 -> 832d4382ecb593a323c1e2fc4c481785143442f5e8517c583457841efb637f1f
+  ok: registry.k8s.io/kube-controller-manager:v1.37.2 index sha256:28e62daf706ed815a8bd1dd27b03294ba09421b2e1674e9a83bbac38e24ceb0c, linux/arm64 sha256:832d4382ecb593a323c1e2fc4c481785143442f5e8517c583457841efb637f1f
+R35 GET https://registry.k8s.io/v2/kube-scheduler/manifests/v1.37.2 hops: registry.k8s.io:307 europe-southwest1-docker.pkg.dev:200 -> 028c847fc321b8a7f9787f7b1c0840f832d6b68439be2e5c09279ffb14203d6b
+R36 GET https://registry.k8s.io/v2/kube-scheduler/manifests/sha256:13a5b9f3a173a64f7c035538ef230915420d7bbd5335ec786889bcb52303b4e7 hops: registry.k8s.io:307 europe-southwest1-docker.pkg.dev:200 -> 13a5b9f3a173a64f7c035538ef230915420d7bbd5335ec786889bcb52303b4e7
+  ok: registry.k8s.io/kube-scheduler:v1.37.2 index sha256:028c847fc321b8a7f9787f7b1c0840f832d6b68439be2e5c09279ffb14203d6b, linux/arm64 sha256:13a5b9f3a173a64f7c035538ef230915420d7bbd5335ec786889bcb52303b4e7
+R37 GET https://registry.k8s.io/v2/kube-proxy/manifests/v1.37.2 hops: registry.k8s.io:307 europe-southwest1-docker.pkg.dev:200 -> b2e075697d7ab4f0878775dff9e5dccf818b67644437175210ce72fc1ec70551
+R38 GET https://registry.k8s.io/v2/kube-proxy/manifests/sha256:f47365f080a042023d0cc5dfa1232a66de68903373ca67bef52388b6318c798a hops: registry.k8s.io:307 europe-southwest1-docker.pkg.dev:200 -> f47365f080a042023d0cc5dfa1232a66de68903373ca67bef52388b6318c798a
+  ok: registry.k8s.io/kube-proxy:v1.37.2 index sha256:b2e075697d7ab4f0878775dff9e5dccf818b67644437175210ce72fc1ec70551, linux/arm64 sha256:f47365f080a042023d0cc5dfa1232a66de68903373ca67bef52388b6318c798a
+R39 GET https://registry.k8s.io/v2/etcd/manifests/3.7.0-0 hops: registry.k8s.io:307 europe-southwest1-docker.pkg.dev:200 -> 6ecefbe2510c4a30573a62a4d6dd175acf881ca67003fcd91849a16df7a724d5
+R40 GET https://registry.k8s.io/v2/etcd/manifests/sha256:141de174189a9097c2c75c51cb64b4a4d3d2fcb43e5115b854243611ebd0212c hops: registry.k8s.io:307 europe-southwest1-docker.pkg.dev:200 -> 141de174189a9097c2c75c51cb64b4a4d3d2fcb43e5115b854243611ebd0212c
+  ok: registry.k8s.io/etcd:3.7.0-0 index sha256:6ecefbe2510c4a30573a62a4d6dd175acf881ca67003fcd91849a16df7a724d5, linux/arm64 sha256:141de174189a9097c2c75c51cb64b4a4d3d2fcb43e5115b854243611ebd0212c
+R41 GET https://registry.k8s.io/v2/coredns/coredns/manifests/v1.14.6 hops: registry.k8s.io:307 europe-southwest1-docker.pkg.dev:200 -> 900f9c109f7a33545d3c811516e8376df9019147b750f5ce3e254468769176ea
+R42 GET https://registry.k8s.io/v2/coredns/coredns/manifests/sha256:d5cc132a34e034ecfd2d4c73c5bf341e5d8af9a0ba46bd7619d9448beb27e7a2 hops: registry.k8s.io:307 europe-southwest1-docker.pkg.dev:200 -> d5cc132a34e034ecfd2d4c73c5bf341e5d8af9a0ba46bd7619d9448beb27e7a2
+  ok: registry.k8s.io/coredns/coredns:v1.14.6 index sha256:900f9c109f7a33545d3c811516e8376df9019147b750f5ce3e254468769176ea, linux/arm64 sha256:d5cc132a34e034ecfd2d4c73c5bf341e5d8af9a0ba46bd7619d9448beb27e7a2
+R43 GET https://registry.k8s.io/v2/pause/manifests/3.10.2 hops: registry.k8s.io:307 europe-southwest1-docker.pkg.dev:200 -> f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4
+R44 GET https://registry.k8s.io/v2/pause/manifests/sha256:a433214620b407678934ebd69690a9ed6066247231eacfba181fab20dbc3dbf1 hops: registry.k8s.io:307 europe-southwest1-docker.pkg.dev:200 -> a433214620b407678934ebd69690a9ed6066247231eacfba181fab20dbc3dbf1
+  ok: registry.k8s.io/pause:3.10.2 index sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4, linux/arm64 sha256:a433214620b407678934ebd69690a9ed6066247231eacfba181fab20dbc3dbf1
+R45 GET https://registry.k8s.io/v2/e2e-test-images/agnhost/manifests/2.66.1 hops: registry.k8s.io:307 europe-southwest1-docker.pkg.dev:200 -> 6e2eef87d0dc77e070a7549bc5fdfa290c0fefe3359eb33c2ad1eda692fe66a4
+R46 GET https://registry.k8s.io/v2/e2e-test-images/agnhost/manifests/sha256:d24772f6f2b0299b2781c8797cd4f17a3578af2ed129c1cf947f38c6322a93af hops: registry.k8s.io:307 europe-southwest1-docker.pkg.dev:200 -> d24772f6f2b0299b2781c8797cd4f17a3578af2ed129c1cf947f38c6322a93af
+  ok: registry.k8s.io/e2e-test-images/agnhost:2.66.1 index sha256:6e2eef87d0dc77e070a7549bc5fdfa290c0fefe3359eb33c2ad1eda692fe66a4, linux/arm64 sha256:d24772f6f2b0299b2781c8797cd4f17a3578af2ed129c1cf947f38c6322a93af
+R47 GET https://ghcr.io/token?scope=repository:flannel-io/flannel:pull&service=ghcr.io hops: ghcr.io:200 -> anonymous token received (never recorded)
+R48 GET https://ghcr.io/v2/flannel-io/flannel/manifests/v0.28.11 hops: ghcr.io:200 -> b1a9ddf5f93425acff2ab79c01cc5660ef15bbb1bd4503d8c31522fc8ef16310
+R49 GET https://ghcr.io/v2/flannel-io/flannel/manifests/sha256:e916c85fe1b1a3de6174921632933739515e2d8b7c7a801d4b24adebdc77ca18 hops: ghcr.io:200 -> e916c85fe1b1a3de6174921632933739515e2d8b7c7a801d4b24adebdc77ca18
+  ok: ghcr.io/flannel-io/flannel:v0.28.11 index sha256:b1a9ddf5f93425acff2ab79c01cc5660ef15bbb1bd4503d8c31522fc8ef16310, linux/arm64 sha256:e916c85fe1b1a3de6174921632933739515e2d8b7c7a801d4b24adebdc77ca18
+R50 GET https://ghcr.io/token?scope=repository:flannel-io/flannel-cni-plugin:pull&service=ghcr.io hops: ghcr.io:200 -> anonymous token received (never recorded)
+R51 GET https://ghcr.io/v2/flannel-io/flannel-cni-plugin/manifests/v1.10.0-flannel1 hops: ghcr.io:200 -> ec045a03f34228c2f9e357fbe6c3681935c70038c412ef24fc07de9e109d03ce
+R52 GET https://ghcr.io/v2/flannel-io/flannel-cni-plugin/manifests/sha256:6191741c96bf00c783926962553d5ddd5a70c96b093087ba9f338e773ef270b2 hops: ghcr.io:200 -> 6191741c96bf00c783926962553d5ddd5a70c96b093087ba9f338e773ef270b2
+  ok: ghcr.io/flannel-io/flannel-cni-plugin:v1.10.0-flannel1 index sha256:ec045a03f34228c2f9e357fbe6c3681935c70038c412ef24fc07de9e109d03ce, linux/arm64 sha256:6191741c96bf00c783926962553d5ddd5a70c96b093087ba9f338e773ef270b2
+--- AFTER STATE
+staging: bin/t10b/20261210T205102Z-metadata-b6bf16
+  R1-ubuntu-key.asc 3325 374cae024346b247f19e2829bbcf557ef9c2dfc52cb47793a9adfd51d70869a5
+  R1-ubuntu-keyring.gpg 2363 7d3205c5554f6690006751edae92f147c0c26d4e0bc33ce04709f3f94ca3679d
+  R10-cni-inventory.txt 145 b4edfc2d8d1f0a621a6792eb5bb7f69432c5cde0c07324694d387e499dc1f1eb
+  R10-kubernetes-cni.deb 36052076 fbe479bf9b303fc88bd7c61769687235efa36f684e8ec5e97d45d08669dd1d4d
+  R11-release.json 73980 9e3896cacb6eb73397a5cffe3ba9f46eba2b7d005ce45d712b68629f92221804
+  R12-ref.json 384 cc9b2e86997a4aac03f7e7fce886d21754fe9db35394fdf97bdf1c2dab38fc53
+  R12b-tag.json 53107 6939480b51a04b14a08c4242807e2fee10c0e90380ff7011d7fe8c2a95dd1f27
+  R13-containerd-2.2.1-linux-arm64.tar.gz.sha256sum 102 a34f29a61b81e789794943323b13304297d5b5731d59190c1de46880684510ae
+  R14-containerd.service 1248 1941362cbaa89dd591b99c32b050d82c583d3cd2e5fa63085d7017457ec5fca8
+  R15-runc-version 7 e5d776b185286c0429e7810a775b5734447413d0a14a6b34f1ed9516f0144164
+  R16-release.json 41010 35bc6de8a130b28068fd2edeeaf56bca5601659e92440458cf0f5527852cbb10
+  R17-ref.json 380 779d772f01250d328c2d6168e073b32c4ca8980dfc9b58b8b03ff8bd35fe9063
+  R17b-tag.json 3761 a71309a82bdb8a24ab70306a98897e59f353c9ce20ce287a3212e0583353a1c6
+  R18-runc-keyring.gpg 8253 2d299e0b2e34b4c7a980d54ee3ac47ba211dfceef1bbf3b58a2483e1cec1ce90
+  R18-runc.keyring 12649 886b1952dbf5c08403d708f96db53e5ea8c23ffc9291fb9e026c18ea5aac4027
+  R19-runc.sha256sum 1010 e3d0202ed0cdb9fdadd732c603e788bf3f7e9facf14c9d5553ffefa7da39fc6e
+  R20-runc.arm64.asc 265 f7108f865e49972864e783f72af9be151d606dddcfd1b98f709569916bfa9095
+  R21-ref.json 386 f6584d66a0ea6d74366df0dc602ef0707fa1ed907579648346e93b0c6467f729
+  R21b-tag.json 838 49a1876c32c685d0152aa982d878d633d7e5bdca6c6b1bc418241df381e7c188
+  R22-constants.go 35554 bf2834117f8ba167c3b8da742fefd33d37cc52a2598471de15bc22651edc31e2
+  R23-manifest.go 13888 2a88edeb3558c2324e90fdeba4d872bcdd36c199ffcbb6bc40ad85f5be1fc235
+  R24a-VERSION 7 45e9e0104468044e6029dde3c6135412bbfc0c45d64168282e97c46cb4aa0055
+  R26-cni-conf.json 368 b437e208c2d0f4aa5606f4b21b77c51fb078aec76e9d9afc4a164c458a8cb131
+  R26-release.json 48641 9db80b243f48e7122786d7d24334225699bae1a923ecbbcaebb691beba67b59d
+  R26b-kube-flannel.yml 4479 bc9e5462c8d09ee79d5bf29cefd9e31a6da109fbdebc358cca957d4ea0328133
+  R27-ref.json 422 8cc61ad45961f09d8e5eb29c4d07de30916a390955e471878d6bd1e26413bb38
+  R28-flannel_linux.go 3633 222f3394d6088c47ef02cb55ad998a2b38a4cc703d92de9220ee14730fbb242c
+  R29a-config.go 38316 ff2e95356f0cc455a5f1573c5992ae0342836d377f55f50b9e4a44ac04c70b62
+  R29b-config_unix.go 3279 ba98f235ea2e58d5d2ba5004bdb053ce652c287f981f38442814fd68bcc987bc
+  R3-SHA256SUMS 7843 0449a33b78dddb301a3ce2b80398984bc3e1f7880e27b86a31e58bdcbd3d3816
+  R31-index.json 1363 3e563afb5cb5b72a10bac7012698dd09f5a42bde7d22de8d7d3c12e654df86b4
+  R32-arm64.json 3444 7a56bf9b997e5646af323fbe053f9c76ab726e8da3f50432f553c26fbf218bbc
+  R33-index.json 1363 28e62daf706ed815a8bd1dd27b03294ba09421b2e1674e9a83bbac38e24ceb0c
+  R34-arm64.json 3444 832d4382ecb593a323c1e2fc4c481785143442f5e8517c583457841efb637f1f
+  R35-index.json 1363 028c847fc321b8a7f9787f7b1c0840f832d6b68439be2e5c09279ffb14203d6b
+  R36-arm64.json 3444 13a5b9f3a173a64f7c035538ef230915420d7bbd5335ec786889bcb52303b4e7
+  R37-index.json 1359 b2e075697d7ab4f0878775dff9e5dccf818b67644437175210ce72fc1ec70551
+  R38-arm64.json 952 f47365f080a042023d0cc5dfa1232a66de68903373ca67bef52388b6318c798a
+  R39-index.json 1363 6ecefbe2510c4a30573a62a4d6dd175acf881ca67003fcd91849a16df7a724d5
+  R4-SHA256SUMS.gpg 833 68aae716a548e466e58afddd8b767c54c791f40f1d20d1d12e27c471edb535e5
+  R40-arm64.json 3858 141de174189a9097c2c75c51cb64b4a4d3d2fcb43e5115b854243611ebd0212c
+  R41-index.json 2319 900f9c109f7a33545d3c811516e8376df9019147b750f5ce3e254468769176ea
+  R42-arm64.json 3023 d5cc132a34e034ecfd2d4c73c5bf341e5d8af9a0ba46bd7619d9448beb27e7a2
+  R43-index.json 2762 f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4
+  R44-arm64.json 501 a433214620b407678934ebd69690a9ed6066247231eacfba181fab20dbc3dbf1
+  R45-index.json 2344 6e2eef87d0dc77e070a7549bc5fdfa290c0fefe3359eb33c2ad1eda692fe66a4
+  R46-arm64.json 2385 d24772f6f2b0299b2781c8797cd4f17a3578af2ed129c1cf947f38c6322a93af
+  R48-index.json 4648 b1a9ddf5f93425acff2ab79c01cc5660ef15bbb1bd4503d8c31522fc8ef16310
+  R49-arm64.json 2196 e916c85fe1b1a3de6174921632933739515e2d8b7c7a801d4b24adebdc77ca18
+  R5-ubuntu-24.04-server-cloudimg-arm64.manifest 21160 820cdc3ef86f90ed996308913718960b6dbd1bccf8cd7cfad4032d0344f60711
+  R51-index.json 4642 ec045a03f34228c2f9e357fbe6c3681935c70038c412ef24fc07de9e109d03ce
+  R52-arm64.json 673 6191741c96bf00c783926962553d5ddd5a70c96b093087ba9f338e773ef270b2
+  R6-Release.key 1738 7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d
+  R6-k8s-keyring.gpg 1200 5c463ffcfcb24088da4b049ac7b2c7b61dd9d6a7fa4f24e74eb0a533c53bfa17
+  R7-InRelease 1227 a250380688a1f8a5d9e4628c64f62ac70bc38641e9d3f64693c369368f3d400f
+  R7-Release 656 e1e3827cd3b85a90e5fca95437d7e3ca296580e9afa421c59167897b9cdbd43b
+  R8-Packages 40889 58d8636759ea525faa6d50b60dc11955df89a44a96c4d8df66a1ae4e6afa5fa9
+  metadata.env 3946 210f909d39c5e0a93a71034fef35f30771af2a1e88f915e993aaff4778f7a441
+  provenance.tsv 5963 f168dd9cd157ddf0929a53d94d8f8fbe596cd270ff87c76d6b77bbf4e60a105e
+  stage-manifest.sha256 4909 426cf198ad0898f67f3e99bc1025c8d65f80cfd002dbda8e1ffab925ddb2290b
+cache: bin/cache
+cache difference: added: [] changed: [] removed: []
+--- END AFTER STATE
+RESULT: FAIL at R53: unexpected error (exit 1)
+resolver-exit: 1
