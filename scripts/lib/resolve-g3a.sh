@@ -419,6 +419,43 @@ init_cni_command() {
 	' "$1"
 }
 
+# cni_bin_dir CODE DQ: containerd's default CNI binary directory, read from
+# config_unix.go as rp_go_code gives it (CODE: literals emptied, for the
+# structure; DQ: interpreted strings kept, for the values; same line numbers).
+# Prints "<path><TAB><source>" or "ERR: <reason>". The NetworkPluginBinDir(s)
+# field must appear once in code, as a direct field of the single
+# "CniConfig: CniConfig{" initializer, with a value that is either a string
+# literal (NetworkPluginBinDir: "/p", NetworkPluginBinDirs: []string{"/p"}) or a call without arguments to a function
+# of the same file, defined once as "func NAME() []string {" whose only
+# statement is return []string{"/p"}. One path only; anything else (another
+# expression, several paths, a function with arguments or several
+# statements) is ambiguous.
+cni_bin_dir() {
+	local code="$1" dq="$2" at line fn hdr body
+	at="$(awk '
+		/^[ \t]*CniConfig:[ \t]*CniConfig\{[ \t]*$/ { starts++; if (starts == 1) { depth = 1; next } }
+		/^[ \t]*NetworkPluginBinDirs?:/ { nall++; if (depth == 1) { nin++; ln = NR } }
+		depth > 0 { o = gsub(/\{/, "{"); c = gsub(/\}/, "}"); depth += o - c }
+		END { if (starts == 1 && nall == 1 && nin == 1) print ln; else printf "ERR: NetworkPluginBinDir(s) on %d code lines, %d of them direct fields of %d CniConfig initializers (expected 1, 1, 1)\n", nall, nin, starts }' "$code")"
+	[[ "$at" != ERR:* ]] || { echo "$at"; return 0; }
+	line="$(sed -n "${at}p" "$dq")"
+	if [[ "$line" =~ ^[[:space:]]*NetworkPluginBinDir:[[:space:]]*\"(/[^\"]*)\",?[[:space:]]*$ ||
+		"$line" =~ ^[[:space:]]*NetworkPluginBinDirs:[[:space:]]*\[\]string\{\"(/[^\"]*)\"\},?[[:space:]]*$ ]]; then
+		printf '%s\t%s\n' "${BASH_REMATCH[1]}" "string literal in the CniConfig initializer"
+		return 0
+	fi
+	[[ "$line" =~ ^[[:space:]]*NetworkPluginBinDirs:[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)\(\),?[[:space:]]*$ ]] ||
+		{ echo "ERR: NetworkPluginBinDir(s) is neither a string literal nor a call without arguments"; return 0; }
+	fn="${BASH_REMATCH[1]}"
+	hdr="$(awk -v fn="$fn" '$0 ~ ("^func[ \t]+" fn "\\(\\)[ \t]*\\[\\][ \t]*string[ \t]*\\{[ \t]*$") { n++; ln = NR } END { if (n == 1) print ln; else print "ERR:" n + 0 }' "$code")"
+	[[ "$hdr" != ERR:* ]] || { echo "ERR: function $fn() []string defined ${hdr#ERR:} times in config_unix.go code, expected once"; return 0; }
+	body="$(awk -v h="$hdr" 'NR > h && /^\}[ \t]*$/ { exit } NR > h && NF { print }' "$dq")"
+	# Anchored on the whole body: a second statement never matches.
+	[[ "$body" =~ ^[[:space:]]*return[[:space:]]+\[\]string\{\"(/[^\"]*)\"\}[[:space:]]*$ ]] ||
+		{ echo "ERR: function $fn() is not a single return []string{\"<one path>\"}"; return 0; }
+	printf '%s\t%s\n' "${BASH_REMATCH[1]}" "returned by $fn() in config_unix.go"
+}
+
 g3a_flannel() {
 	local F rel mdig f net images img_f img_p P conf types dtype itype dsrc isrc cp words ndst n
 	# Amendment A3: the version and the manifest's published digest come from
@@ -481,12 +518,17 @@ g3a_flannel() {
 
 	rp_gh_commit R27 flannel-io/cni-plugin "$P"
 	rp_raw R28 flannel_linux.go flannel-io/cni-plugin "$RP_COMMIT" flannel_linux.go
+	# Defaults only: each value must be the single statement of the branch
+	# flannel takes when the key is missing (G3a run 7: upstream assigns
+	# ipam["type"] = "host-local" under if !hasKey(ipam, "type")).
 	if [[ -z "$dtype" ]]; then
-		dtype="$(rp_one_match "$RP_FILE" 'n\.Delegate\["type"\][[:space:]]*=[[:space:]]*"([a-z0-9-]+)"' "flannel cni-plugin default delegate type")"
+		dtype="$(rp_go_default "$RP_FILE" n.Delegate)"
+		[[ "$dtype" != ERR:* ]] || rp_die "flannel cni-plugin default delegate type: ${dtype#ERR: }"
 		dsrc="default at $RP_COMMIT"
 	fi
 	if [[ -z "$itype" ]]; then
-		itype="$(rp_one_match "$RP_FILE" '^[[:space:]]*"type":[[:space:]]*"([a-z0-9-]+)",?[[:space:]]*$' "flannel cni-plugin IPAM type")"
+		itype="$(rp_go_default "$RP_FILE" ipam)"
+		[[ "$itype" != ERR:* ]] || rp_die "flannel cni-plugin IPAM type: ${itype#ERR: }"
 		isrc="default at $RP_COMMIT"
 	fi
 	rp_check "flannel delegate $dtype ($dsrc); IPAM $itype ($isrc)"
@@ -499,7 +541,7 @@ g3a_flannel() {
 	# it once, as a plain true/false field of the CniConfig initializer.
 	# Anything else (a string, a second assignment, another struct, a
 	# statement) is ambiguous and stops R29.
-	local cfg="$RP_FILE" loop bindir code nref line why
+	local cfg="$RP_FILE" loop bindir bdsrc code nref line why
 	code="$RP_TMP/R29a-config.go.code"
 	rp_go_code "$cfg" >"$code"
 	rp_go_code "$cfg" lit >"$code.lit"
@@ -531,8 +573,11 @@ g3a_flannel() {
 			rp_die "containerd config_unix.go: UseInternalLoopback is not a direct field of the single CniConfig initializer (ambiguous default)"
 		why="UseInternalLoopback: ${BASH_REMATCH[1]} in the CniConfig initializer"
 	fi
-	bindir="$(rp_one_match "$RP_FILE" '^[[:space:]]*NetworkPluginBinDirs?:[[:space:]]*(\[\]string\{)?"(/[^"]*)"' "containerd CNI binary directory" 2)"
-	rp_check "containerd at $RP_CC: loopback $([[ $loop == binary ]] && echo 'from the binary' || echo internal) ($why); CNI binary directory $bindir"
+	rp_go_code "$RP_FILE" dq >"$code.dq"
+	bindir="$(cni_bin_dir "$code" "$code.dq")"
+	[[ "$bindir" != ERR:* ]] || rp_die "containerd CNI binary directory: ${bindir#ERR: }"
+	bdsrc="${bindir#*$'\t'}" bindir="${bindir%%$'\t'*}"
+	rp_check "containerd at $RP_CC: loopback $([[ $loop == binary ]] && echo 'from the binary' || echo internal) ($why); CNI binary directory $bindir ($bdsrc)"
 
 	RP_STEP=R30
 	local inv="$RP_RUN_DIR/R10-cni-inventory.txt" req="" r

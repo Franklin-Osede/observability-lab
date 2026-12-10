@@ -26,7 +26,7 @@ Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 
 | Spec | Scope | Status |
 |---|---|---|
-| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs. Guard and doctor hardened for it (T9). VM lifecycle, typed pin list and host closure implemented and tested locally with fake tools (T10a). The resolver for the real pins is written and tested with fake tools (T10b code); its first six network runs (G3a, 2026-12-07 to 2026-12-09) stopped at R8, R9, R23, R24c, R25a and R26b without publishing `run.ok`; each cause is fixed, or removed by amendment A3, and tested locally, and the next run is pending; real pins, bootstrap (T11) and provisioning not done yet. Monitoring pending, on `obs-w2` |
+| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs. Guard and doctor hardened for it (T9). VM lifecycle, typed pin list and host closure implemented and tested locally with fake tools (T10a). The resolver for the real pins is written and tested with fake tools (T10b code); its first seven network runs (G3a, 2026-12-07 to 2026-12-09) stopped at R8, R9, R23, R24c, R25a, R26b and R28 without publishing `run.ok`; each cause is fixed, or removed by amendment A3, and tested locally; R26-R30 now pass when replayed offline on the real upstream files, and the next run is pending; real pins, bootstrap (T11) and provisioning not done yet. Monitoring pending, on `obs-w2` |
 | [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done and review fixes applied; Linux timing check passes in a VM; on-node timing check fails on node01 of the old cluster (2 of 3 acceptance runs pass; 9 of 10 in a later characterisation; cause unconfirmed), to be re-run on `obs-w1`; image and deploy scripts prepared and tested locally with fake tools, not yet run on the lab; on-node calibration pending |
 | 003 CPU throttling | EP01 scenario | Not started (needs approval) |
 | 004 Experimental evidence | Repetitions, mitigation comparison | Planned (V2) |
@@ -207,6 +207,20 @@ onwards still has to meet the real files. Tested with fake tools
 [evidence](evidence/dev/2026-12-09-spec-001-t10b-r26b-local-checks-2.txt)). The same change gives every mutation its
 own identifier: nine identifiers had been used twice since the H2 change,
 so the mutation totals recorded for H2 and H3 were overstated.
+The seventh run (2026-12-09) passed R1-R27 and stopped at R28 without
+publishing `run.ok`: the resolver expected flannel's default IPAM type as a
+map literal, and upstream assigns `ipam["type"] = "host-local"` under
+`if !hasKey(ipam, "type")` ([evidence](evidence/dev/2026-12-09-spec-001-t10b-metadata-2.txt)). R28 now reads the delegate
+and IPAM defaults only as the single statement of their missing-key branch.
+Before the next run, containerd's two CRI config sources were read in one
+approved observation ([evidence](evidence/dev/2026-12-09-spec-001-t10b-containerd-sources.txt)). They showed that R29b
+would also stop: upstream sets the CNI binary directory through a call to
+`defaultNetworkPluginBinDirs()`. R29b now resolves such a call only to a
+function of the same file whose single statement returns one literal path.
+Replayed offline with the files of the seventh run and the two observed
+sources, R26-R30 pass (CNI coverage included). Tested with fake tools
+([evidence](evidence/dev/2026-12-09-spec-001-t10b-r28-local-checks.txt),
+[evidence](evidence/dev/2026-12-09-spec-001-t10b-r28-local-checks-2.txt)).
 A full G3a run is still pending and needs its own approval; G3b follows.
 
 ## Lab setup (modifies the cluster, guarded)

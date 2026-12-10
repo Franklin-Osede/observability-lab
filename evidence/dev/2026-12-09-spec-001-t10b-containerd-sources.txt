@@ -1,0 +1,37 @@
+SPEC-001 T10b containerd CRI config sources: one approved observation (two requests), before G3a run 8
+revision: 1c771c7902b8d36ffa8a0ca2967c0695919de89c (branch spec-001-t10b-r28-defaults: run 7 evidence on 35724b6); working tree: clean (the
+requests were made right after the run 7 evidence commit, before any R28 change)
+approval: Codex verdict 2026-12-09, two HTTPS GET requests to raw.githubusercontent.com for
+internal/cri/config/config.go and internal/cri/config/config_unix.go at containerd commit
+dea7da592f5d1d2b7755e3a161be07f43fad8f75 (tag v2.2.1, as resolved by G3a run 7, evidence line 49), exact host, no
+token, no redirect followed; files kept to replay R29 offline
+command (once per file): lab_fetch --url <url> --initial-hosts raw.githubusercontent.com --out <file>
+  (scripts/lib/fetch.sh: curl -q --globoff --proto =https --tlsv1.2 --max-redirs 0; no redirect hosts allowed; no
+  Authorization header)
+files kept (git-ignored): bin/observe/2026-12-09-containerd-dea7da59/config.go and config_unix.go
+
+url: https://raw.githubusercontent.com/containerd/containerd/dea7da592f5d1d2b7755e3a161be07f43fad8f75/internal/cri/config/config.go
+  date (UTC): 2026-12-09T19:33:31Z
+  lab_fetch exit: 0
+  HTTP status: 200
+  content type: text/plain
+  redirect hops: raw.githubusercontent.com:200 
+  refused redirect host: none
+  error: none
+  body: 38316 bytes, SHA-256 ff2e95356f0cc455a5f1573c5992ae0342836d377f55f50b9e4a44ac04c70b62
+url: https://raw.githubusercontent.com/containerd/containerd/dea7da592f5d1d2b7755e3a161be07f43fad8f75/internal/cri/config/config_unix.go
+  date (UTC): 2026-12-09T19:33:31Z
+  lab_fetch exit: 0
+  HTTP status: 200
+  content type: text/plain
+  redirect hops: raw.githubusercontent.com:200 
+  refused redirect host: none
+  error: none
+  body: 3279 bytes, SHA-256 ba98f235ea2e58d5d2ba5004bdb053ce652c287f981f38442814fd68bcc987bc
+
+What the sources say for R29 (read offline, see the R28 local checks for the replay):
+config.go: UseInternalLoopback appears in code only as the field declaration (line 200; line 199 is its comment).
+config_unix.go: the CniConfig initializer (line 84) sets UseInternalLoopback: false (line 90) and
+NetworkPluginBinDirs: defaultNetworkPluginBinDirs() (line 85); defaultNetworkPluginBinDirs (line 26) returns
+[]string{"/opt/cni/bin"}. The current R29b reader expects a string literal on the NetworkPluginBinDirs line, so it
+would stop at R29b ("CNI binary directory: pattern matched 0 times"); not changed here.

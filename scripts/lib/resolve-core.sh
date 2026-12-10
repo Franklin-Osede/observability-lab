@@ -112,33 +112,69 @@ rp_line_hash() {
 # rp_count_re FILE ERE: number of lines matching.
 rp_count_re() { grep -cE -- "$2" "$1" || true; }
 
-# rp_go_code FILE [code|lit]: Go source split by lexical state, one output
-# line per input line. "code" (default): comments removed and the contents
-# of interpreted strings, raw strings and runes removed (their delimiters
-# stay), so neither comment markers nor braces nor names inside literals
-# count as code, including raw strings over several lines. "lit": only the
-# contents of those literals, so a caller can refuse a name found there.
+# rp_go_code FILE [code|lit|dq]: Go source split by lexical state, one
+# output line per input line. "code" (default): comments removed and the
+# contents of interpreted strings, raw strings and runes removed (their
+# delimiters stay), so neither comment markers nor braces nor names inside
+# literals count as code, including raw strings over several lines. "lit":
+# only the contents of those literals, so a caller can refuse a name found
+# there. "dq": comments removed, interpreted strings kept as written, the
+# contents of raw strings and runes removed (delimiters stay); an
+# interpreted string cannot span lines, so text inside a literal never
+# starts a line, while a raw string over several lines could.
 rp_go_code() {
 	awk -v mode="${2:-code}" '
 	{
-		out = ""; lit = ""; n = length($0); i = 1
+		out = ""; lit = ""; all = ""; n = length($0); i = 1
 		while (i <= n) {
 			c = substr($0, i, 1); d = substr($0, i, 2)
 			if (st == "block") { if (d == "*/") { st = ""; i += 2 } else i++; continue }
-			if (st == "raw") { if (c == "`") { st = ""; out = out c } else lit = lit c; i++; continue }
+			if (st == "raw") { if (c == "`") { st = ""; out = out c; all = all c } else lit = lit c; i++; continue }
 			if (st == "dq" || st == "rune") {
-				if (c == "\\") { lit = lit substr($0, i, 2); i += 2; continue }
-				if ((st == "dq" && c == "\"") || (st == "rune" && c == "\047")) { st = ""; out = out c } else lit = lit c
+				if (c == "\\") { lit = lit substr($0, i, 2); if (st == "dq") all = all substr($0, i, 2); i += 2; continue }
+				if ((st == "dq" && c == "\"") || (st == "rune" && c == "\047")) { st = ""; out = out c; all = all c }
+				else { lit = lit c; if (st == "dq") all = all c }
 				i++; continue
 			}
 			if (d == "//") break
-			if (d == "/*") { st = "block"; out = out " "; i += 2; continue }
+			if (d == "/*") { st = "block"; out = out " "; all = all " "; i += 2; continue }
 			if (c == "\"") st = "dq"; else if (c == "`") st = "raw"; else if (c == "\047") st = "rune"
-			out = out c; i++
+			out = out c; all = all c; i++
 		}
 		if (st == "dq" || st == "rune") st = ""
-		print (mode == "lit" ? lit : out)
+		print (mode == "lit" ? lit : (mode == "dq" ? all : out))
 	}' "$1"
+}
+
+# rp_go_default FILE VAR: the value VAR["type"] defaults to in Go code
+# (rp_go_code dq: no comments, no raw-string or rune contents), printed alone; or "ERR: <reason>". Accepted only as
+#     if !hasKey(VAR, "type") {
+#         VAR["type"] = "<value>"
+#     }
+# with that assignment the only one of VAR["type"] in the file and the only
+# statement of the branch taken when the key is missing: the previous code
+# line is the guard, the next one is a lone "}" (so no else, no other
+# statement in the branch).
+rp_go_default() {
+	rp_go_code "$1" dq | awk -v var="$2" '
+		function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+		{ L[NR] = $0 }
+		{
+			t = trim($0); pfx = var "[\"type\"]"
+			if (substr(t, 1, length(pfx)) == pfx && substr(t, length(pfx) + 1) ~ /^[ \t]*=[^=]/) { na++; at = NR }
+		}
+		END {
+			if (na != 1) { printf "ERR: %d assignments of %s[\"type\"] in code, expected one\n", na + 0, var; exit }
+			t = trim(L[at])
+			if (!match(t, /=[ \t]*"[a-z0-9-]+"$/)) { printf "ERR: %s[\"type\"] is not assigned a plain string\n", var; exit }
+			v = substr(t, RSTART); sub(/^=[ \t]*"/, "", v); sub(/"$/, "", v)
+			for (p = at - 1; p > 0 && trim(L[p]) == ""; p--) ;
+			for (q = at + 1; q <= NR && trim(L[q]) == ""; q++) ;
+			if (p < 1 || trim(L[p]) != "if !hasKey(" var ", \"type\") {" || q > NR || trim(L[q]) != "}") {
+				printf "ERR: %s[\"type\"] is not the only statement of if !hasKey(%s, \"type\") { ... } without else\n", var, var; exit
+			}
+			print v
+		}'
 }
 
 # rp_one_match FILE ERE WHAT [GROUP]: capture group GROUP (default 1) of the

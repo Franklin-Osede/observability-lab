@@ -1,0 +1,83 @@
+SPEC-001 T10b R28 defaults after G3a run 7: local checks (fake tools and an offline replay; no network, no VMs,
+no installs)
+date: 2026-12-09
+branch: spec-001-t10b-r28-defaults: 1c771c7 (run 7 evidence, committed alone) on 35724b6; the fix uncommitted when
+the checks ran
+approval: Codex verdict 2026-12-09 (approve the separate run 7 evidence commit, preparing the R28 fix uncommitted,
+and two bounded requests for containerd's CRI config sources; BLOCKING: both R28 defaults read only as the
+assignment of the branch taken when the key is missing; regressions for an assignment outside that branch and for
+several candidates; replay R26-R28 offline on run 7's files).
+run 7: evidence/dev/2026-12-09-spec-001-t10b-metadata-2.txt (FAIL at R28: IPAM type pattern matched 0 times).
+observation: evidence/dev/2026-12-09-spec-001-t10b-containerd-sources.txt.
+
+## Changes
+scripts/lib/resolve-core.sh: rp_go_code gains mode "all" (comments removed, literals kept as written; modes code
+and lit unchanged). New rp_go_default FILE VAR: the value VAR["type"] defaults to, accepted only when the file's
+code has exactly one assignment of VAR["type"], it is a plain string, the previous code line is
+if !hasKey(VAR, "type") { and the next one is a lone } (the only statement of the missing-key branch, no else);
+otherwise "ERR: <reason>".
+scripts/lib/resolve-g3a.sh: R28 reads the delegate (n.Delegate) and IPAM (ipam) defaults with rp_go_default and
+stops on ERR.
+tests/lib/t10b_fixture.sh: flannel_linux.go shaped as upstream (getDelegateIPAM with the ipam guard, doCmdAdd with
+the delegate guard).
+tests/resolve_pins_test.sh (168 -> 175 cases): c_delegate_zero, c_delegate_two, c_ipam_zero updated; new
+c_ipam_two (a second ipam["type"] assignment after the default), c_ipam_unguarded (the assignment outside its
+branch), c_ipam_other_guard (under if hasKey, an override), c_ipam_else (the branch followed by else),
+c_ipam_two_statements, c_ipam_expr (value from an expression), c_ipam_comment (a commented-out candidate is
+ignored: accepted).
+Mutations (152 -> 159): D1-D7.
+Docs: README (status line, run 7, R28, the observation, the R29b finding) and tasks.md (T10b row, narrative bullet).
+Not changed: R29b's CNI binary directory reading (see the replay; needs its own approval).
+
+## Offline replay of R26-R30 (no request)
+Script (scratchpad, not committed): sources resolve-core.sh and resolve-g3a.sh; rp_gh_release, rp_get,
+rp_gh_commit and rp_raw return run 7's staged files (bin/t10b/20261209T193104Z-metadata-6bd058: R26-release.json,
+R26b-kube-flannel.yml, R27 commit ab4936db3d76442ff83f13f3d4968f10425a2be8, R28-flannel_linux.go, R10 inventory) and
+the observed containerd files (bin/observe/2026-12-09-containerd-dea7da59) with RP_CC
+dea7da592f5d1d2b7755e3a161be07f43fad8f75; set -e, stops at the first failure.
+With this change:
+  R26 staged: bin/t10b/20261209T193104Z-metadata-6bd058/R26-release.json
+  R26b staged: bin/t10b/20261209T193104Z-metadata-6bd058/R26b-kube-flannel.yml
+    ok: kube-flannel.yml v0.28.11 equals its API digest; Network 10.244.0.0/16; images ghcr.io/flannel-io/flannel:v0.28.11 and ghcr.io/flannel-io/flannel-cni-plugin:v1.10.0-flannel1
+    meta: META_FLANNEL_VERSION=v0.28.11
+    meta: META_FLANNEL_CNI_TAG=v1.10.0-flannel1
+    meta: META_FLANNEL_UPSTREAM_SHA256=bc9e5462c8d09ee79d5bf29cefd9e31a6da109fbdebc358cca957d4ea0328133
+    ok: cni-conf.json plugin types: flannel portmap; delegate.type absent (absent); delegate.ipam.type absent (absent); init container: cp -f /flannel /opt/cni/bin/flannel
+  R27 staged: flannel-io/cni-plugin v1.10.0-flannel1 -> ab4936db3d76442ff83f13f3d4968f10425a2be8 (run 7)
+  R28 staged: bin/t10b/20261209T193104Z-metadata-6bd058/R28-flannel_linux.go (222f3394d6088c47ef02cb55ad998a2b38a4cc703d92de9220ee14730fbb242c)
+    ok: flannel delegate bridge (default at ab4936db3d76442ff83f13f3d4968f10425a2be8); IPAM host-local (default at ab4936db3d76442ff83f13f3d4968f10425a2be8)
+  R29a staged: bin/observe/2026-12-09-containerd-dea7da59/config.go (ff2e95356f0cc455a5f1573c5992ae0342836d377f55f50b9e4a44ac04c70b62)
+  R29b staged: bin/observe/2026-12-09-containerd-dea7da59/config_unix.go (ba98f235ea2e58d5d2ba5004bdb053ce652c287f981f38442814fd68bcc987bc)
+  RESULT: FAIL at R29b: containerd CNI binary directory: pattern matched 0 times in config_unix.go, expected once
+With the resolver at 35724b6 (same files):
+  RESULT: FAIL at R28: flannel cni-plugin IPAM type: pattern matched 0 times in R28-flannel_linux.go, expected once
+Reading: R26-R28 pass on the real files; R29a passes; R29b reads loopback from the binary (UseInternalLoopback:
+false in the CniConfig initializer) and then stops on the CNI binary directory: upstream sets
+NetworkPluginBinDirs: defaultNetworkPluginBinDirs(), whose body returns []string{"/opt/cni/bin"}. G3a run 8 would
+stop there unless that reading is changed.
+
+## Results
+make check: exit: 0 (run after the last change)
+  shellcheck: ok
+  guard tests: 63 passed, 0 failed
+  doctor tests: 40 passed, 0 failed
+  pins tests: 244 passed, 0 failed
+  fetch-inputs tests: 16 passed, 0 failed
+  fetch library tests: 38 passed, 0 failed
+  resolve-pins tests: 196 passed, 0 failed (175 cases)
+  t10b-evidence tests: 21 passed, 0 failed
+  vms tests: 79 passed, 0 failed
+  label-nodes tests: 38 passed, 0 failed
+  load-image tests: 39 passed, 0 failed
+  deploy-workload tests: 47 passed, 0 failed
+tests/mutation/spec001_t10b.sh: exit: 0, mutations: 159, killed: 159, survived or not applied: 0; identifiers repeated: 0
+  | D1 | several assignments of the key accepted | KILLED | resolve_pins_test.sh:c_ipam_two,c_delegate_two |
+  | D2 | a default from an expression accepted | KILLED | resolve_pins_test.sh:c_ipam_expr |
+  | D3 | assignment outside the missing-key branch accepted | KILLED | resolve_pins_test.sh:c_ipam_unguarded,c_ipam_other_guard |
+  | D4 | else or a second statement in the branch accepted | KILLED | resolve_pins_test.sh:c_ipam_else,c_ipam_two_statements |
+  | D5 | commented-out assignments counted as candidates | KILLED | resolve_pins_test.sh:c_ipam_comment |
+  | D6 | IPAM default error ignored | KILLED | resolve_pins_test.sh:c_ipam_two |
+  | D7 | delegate default error ignored | KILLED | resolve_pins_test.sh:c_delegate_two |
+T10a mutations not re-run: the change touches resolve-core.sh, resolve-g3a.sh, the T10b fixture, its tests
+and the T10b mutation suite.
+git diff --check: clean

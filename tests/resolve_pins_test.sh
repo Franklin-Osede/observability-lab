@@ -700,17 +700,57 @@ FLSRC="https://raw.githubusercontent.com/flannel-io/cni-plugin/$T10B_CP/flannel_
 c_delegate_zero() {
 	text_edit "$FLSRC" '/Delegate\["type"\] =/d'
 	g3a
-	check "R28 default delegate type not found: refused" "$(fails_g3a R28 "default delegate type: pattern matched 0 times" && echo yes)"
+	check "R28 default delegate type not found: refused" "$(fails_g3a R28 "default delegate type: 0 assignments of n.Delegate" && echo yes)"
 }
 c_delegate_two() {
 	text_edit "$FLSRC" 's/^(.*Delegate\["type"\] =.*)$/\1\n\1/'
 	g3a
-	check "R28 default delegate type matched twice: refused" "$(fails_g3a R28 "matched 2 times" && echo yes)"
+	check "R28 default delegate type assigned twice: ambiguous, refused" "$(fails_g3a R28 "2 assignments of n.Delegate" && echo yes)"
 }
 c_ipam_zero() {
-	text_edit "$FLSRC" '/"type": +"host-local"/d'
+	text_edit "$FLSRC" '/ipam\["type"\] =/d'
 	g3a
-	check "R28 IPAM type not found: refused" "$(fails_g3a R28 "IPAM type: pattern matched 0 times" && echo yes)"
+	check "R28 IPAM type not found: refused" "$(fails_g3a R28 "IPAM type: 0 assignments of ipam" && echo yes)"
+}
+c_ipam_two() {
+	text_edit "$FLSRC" 's/^(.*return ipam, nil)$/\tipam["type"] = "dhcp"\n\1/'
+	g3a
+	check "R28 a second ipam type assignment after the default: ambiguous, refused" "$(fails_g3a R28 "IPAM type: 2 assignments of ipam" && echo yes)"
+}
+c_ipam_unguarded() {
+	text_edit "$FLSRC" '/if !hasKey\(ipam, "type"\) \{/d; s/^(\t\tipam\["type"\] = .*)$/\1\n\tif false {/'
+	g3a
+	check "R28 IPAM type assigned outside its hasKey branch: refused" "$(fails_g3a R28 "IPAM type: ipam[\"type\"] is not the only statement" && echo yes)"
+}
+c_ipam_other_guard() {
+	text_edit "$FLSRC" 's/if !hasKey\(ipam, "type"\) \{/if hasKey(ipam, "type") {/'
+	g3a
+	check "R28 IPAM type assigned when the key is present (override, not default): refused" "$(fails_g3a R28 "IPAM type: ipam[\"type\"] is not the only statement" && echo yes)"
+}
+c_ipam_else() {
+	text_edit "$FLSRC" 's/^(\t\tipam\["type"\] = .*)$/\1\n\t} else {\n\t\tipam["mode"] = "x"/'
+	g3a
+	check "R28 IPAM default branch followed by an else: refused" "$(fails_g3a R28 "IPAM type: ipam[\"type\"] is not the only statement" && echo yes)"
+}
+c_ipam_two_statements() {
+	text_edit "$FLSRC" 's/^(\t\tipam\["type"\] = .*)$/\1\n\t\tipam["mode"] = "x"/'
+	g3a
+	check "R28 IPAM default branch with a second statement: refused" "$(fails_g3a R28 "IPAM type: ipam[\"type\"] is not the only statement" && echo yes)"
+}
+c_ipam_expr() {
+	text_edit "$FLSRC" 's/ipam\["type"\] = "host-local"/ipam["type"] = defaultIPAM/'
+	g3a
+	check "R28 IPAM default from an expression: refused" "$(fails_g3a R28 "IPAM type: ipam[\"type\"] is not assigned a plain string" && echo yes)"
+}
+c_ipam_raw() {
+	text_edit "$FLSRC" '/if !hasKey\(ipam, "type"\) \{/,/^\t\}$/d; s#^(\treturn ipam, nil)$#\tdoc := `\n\tif !hasKey(ipam, "type") {\n\t\tipam["type"] = "dhcp"\n\t}\n`\n\t_ = doc\n\1#'
+	g3a
+	check "R28 the whole default branch only inside a raw string: refused" "$(fails_g3a R28 "IPAM type: 0 assignments of ipam" && echo yes)"
+}
+c_ipam_comment() {
+	text_edit "$FLSRC" 's/^(\t\tipam\["type"\] = .*)$/\1\n\t\t\/\/ ipam["type"] = "dhcp"/'
+	g3a
+	check "R28 a commented-out ipam type assignment is not a candidate: accepted" "$(succeeded && grep -q 'IPAM host-local (default at' "$EV" && echo yes)"
 }
 CDSRC="https://raw.githubusercontent.com/containerd/containerd/$T10B_CC/internal/cri/config"
 c_loop_field() {
@@ -814,9 +854,55 @@ c_bindir() {
 	check "containerd CNI directory differs from the package directory: refused at R30" "$(fails_g3a R30 "differs from the package directory" && echo yes)"
 }
 c_bindir_zero() {
-	text_edit "$CDSRC/config_unix.go" '/NetworkPluginBinDirs/d'
+	text_edit "$CDSRC/config_unix.go" '/NetworkPluginBinDirs:/d'
 	g3a
-	check "R29b containerd CNI directory not found: refused" "$(fails_g3a R29b "CNI binary directory: pattern matched 0 times" && echo yes)"
+	check "R29b containerd CNI directory field not found: refused" "$(fails_g3a R29b "CNI binary directory: NetworkPluginBinDir(s) on 0 code lines" && echo yes)"
+}
+# R29b: the field is read in the CniConfig initializer; a call is resolved
+# only to a function of the same file that returns one literal path.
+c_bindir_literal() {
+	text_edit "$CDU" 's#defaultNetworkPluginBinDirs\(\),#[]string{"/opt/cni/bin"},#'
+	g3a
+	check "NetworkPluginBinDirs as a string literal: accepted" "$(succeeded && grep -q 'CNI binary directory /opt/cni/bin (string literal in the CniConfig initializer)' "$EV" && echo yes)"
+}
+c_bindir_func() {
+	g3a
+	check "NetworkPluginBinDirs from defaultNetworkPluginBinDirs() (upstream form): accepted" "$(succeeded && grep -q 'CNI binary directory /opt/cni/bin (returned by defaultNetworkPluginBinDirs() in config_unix.go)' "$EV" && echo yes)"
+}
+c_bindir_two_paths() {
+	text_edit "$CDU" 's#return \[\]string\{"/opt/cni/bin"\}#return []string{"/opt/cni/bin", "/usr/lib/cni"}#'
+	g3a
+	check "the function returns two paths: refused" "$(fails_g3a R29b "is not a single return []string" && echo yes)"
+}
+c_bindir_dynamic() {
+	text_edit "$CDU" 's#^(\treturn \[\]string\{"/opt/cni/bin"\})$#\tdirs := []string{"/opt/cni/bin"}\n\treturn dirs#'
+	g3a
+	check "the function builds its value in two statements: refused" "$(fails_g3a R29b "is not a single return []string" && echo yes)"
+}
+c_bindir_args() {
+	text_edit "$CDU" 's#defaultNetworkPluginBinDirs\(\),#defaultNetworkPluginBinDirs(goos),#'
+	g3a
+	check "a call with an argument: refused" "$(fails_g3a R29b "neither a string literal nor a call without arguments" && echo yes)"
+}
+c_bindir_no_func() {
+	text_edit "$CDU" 's#^func defaultNetworkPluginBinDirs\(\)#func otherBinDirs()#'
+	g3a
+	check "the called function is not defined in the file: refused" "$(fails_g3a R29b "defined 0 times" && echo yes)"
+}
+c_bindir_func_in_raw() {
+	text_edit "$CDU" 's#^func defaultNetworkPluginBinDirs\(\) \[\]string \{$#var doc = `\nfunc defaultNetworkPluginBinDirs() []string {#; s#^(\treturn \[\]string\{"/opt/cni/bin"\})$#\1\n}\n`\nfunc unused() {#'
+	g3a
+	check "the function exists only inside a raw string: refused" "$(fails_g3a R29b "defined 0 times" && echo yes)"
+}
+c_bindir_two_fields() {
+	text_edit "$CDU" 's#^(.*NetworkPluginConfDir.*)$#\1\n\t\t\tNetworkPluginBinDir: "/usr/lib/cni",#'
+	g3a
+	check "NetworkPluginBinDir and NetworkPluginBinDirs both set: refused" "$(fails_g3a R29b "on 2 code lines" && echo yes)"
+}
+c_bindir_outside() {
+	text_edit "$CDU" '/NetworkPluginBinDirs:/d; s#^(.*return PluginConfig\{.*)$#\1\n\t\tNetworkPluginBinDirs: defaultNetworkPluginBinDirs(),#'
+	g3a
+	check "the field outside the CniConfig initializer: refused" "$(fails_g3a R29b "0 of them direct fields" && echo yes)"
 }
 c_q1_bridge() {
 	cni_pkg "host-local loopback portmap"

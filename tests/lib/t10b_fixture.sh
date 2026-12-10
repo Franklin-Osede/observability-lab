@@ -273,7 +273,20 @@ t10b_world() {
 	t10b_raw containerd/containerd "$T10B_CC" script/setup/runc-version "$(printf 'v1.3.4\n' | t10b_put runc-version)"
 	# shellcheck disable=SC2016 # Go struct tags, literal backquotes
 	t10b_raw containerd/containerd "$T10B_CC" internal/cri/config/config.go "$(printf 'type CniConfig struct {\n\tNetworkPluginBinDirs []string `toml:"bin_dirs"`\n\tUseInternalLoopback bool `toml:"use_internal_loopback"`\n}\n' | t10b_put config.go)"
-	t10b_raw containerd/containerd "$T10B_CC" internal/cri/config/config_unix.go "$(printf 'func DefaultConfig() PluginConfig {\n\treturn PluginConfig{\n\t\tCniConfig: CniConfig{\n\t\t\tNetworkPluginBinDirs: []string{"/opt/cni/bin"},\n\t\t\tNetworkPluginConfDir: "/etc/cni/net.d",\n\t\t},\n\t}\n}\n' | t10b_put config_unix.go)"
+	t10b_raw containerd/containerd "$T10B_CC" internal/cri/config/config_unix.go "$(printf '%s\n' \
+		'// Shaped as upstream config_unix.go at v2.2.1 (observed 2026-12-09).' \
+		'func defaultNetworkPluginBinDirs() []string {' \
+		'	return []string{"/opt/cni/bin"}' \
+		'}' \
+		'' \
+		'func DefaultConfig() PluginConfig {' \
+		'	return PluginConfig{' \
+		'		CniConfig: CniConfig{' \
+		'			NetworkPluginBinDirs: defaultNetworkPluginBinDirs(),' \
+		'			NetworkPluginConfDir: "/etc/cni/net.d",' \
+		'		},' \
+		'	}' \
+		'}' | t10b_put config_unix.go)"
 
 	# ---- runc (R16-R20, R55)
 	T10B_RUNC="$(printf 'fake runc arm64 binary\n' | t10b_put runc.arm64)"
@@ -297,7 +310,28 @@ t10b_world() {
 	# ---- flannel (R26-R28)
 	t10b_flannel_manifest ""
 	t10b_ref flannel-io/cni-plugin "$T10B_P" "$T10B_CP"
-	t10b_raw flannel-io/cni-plugin "$T10B_CP" flannel_linux.go "$(printf '\tif !hasKey(n.Delegate, "type") {\n\t\tn.Delegate["type"] = "bridge"\n\t}\n\tn.Delegate["ipam"] = map[string]interface{}{\n\t\t"type":   "host-local",\n\t\t"subnet": sn,\n\t}\n' | t10b_put flannel_linux.go)"
+	t10b_raw flannel-io/cni-plugin "$T10B_CP" flannel_linux.go "$(printf '%s\n' \
+		'// Shaped as upstream flannel_linux.go (G3a run 7): defaults assigned under hasKey guards.' \
+		'func getDelegateIPAM(n *NetConf, fenv *subnetEnv) (map[string]interface{}, error) {' \
+		'	ipam := n.IPAM' \
+		'	if ipam == nil {' \
+		'		ipam = map[string]interface{}{}' \
+		'	}' \
+		'' \
+		'	if !hasKey(ipam, "type") {' \
+		'		ipam["type"] = "host-local"' \
+		'	}' \
+		'	return ipam, nil' \
+		'}' \
+		'' \
+		'func doCmdAdd(args *skel.CmdArgs, n *NetConf, fenv *subnetEnv) error {' \
+		'	if !hasKey(n.Delegate, "type") {' \
+		'		n.Delegate["type"] = "bridge"' \
+		'	}' \
+		'	ipam, err := getDelegateIPAM(n, fenv)' \
+		'	n.Delegate["ipam"] = ipam' \
+		'	return err' \
+		'}' | t10b_put flannel_linux.go)"
 
 	# ---- registries (R31-R52)
 	local e ns tag
