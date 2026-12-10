@@ -22,6 +22,8 @@
 # and stdin line), FAKE_ENV_LOG (environment of each call). FAKE_LOCK_DIRS
 # are made non-writable at the first ghcr.io request; FAKE_SCAN_DIRS are
 # searched for the canary at every request.
+# FAKE_LITTER=URL: that ordinary request also leaves a stray .part.litter
+# next to its output file (a temporary file left in staging).
 
 t10b_fakes() {
 	local b="$1"
@@ -71,6 +73,7 @@ fi
 line=$(awk -v u="$url" '$1 == u' "$FAKE_ROUTES" | tail -1)
 [[ -n $line ]] || { echo "curl: (6) Could not resolve host: $host" >&2; exit 6; }
 read -r _ code arg hfile <<<"$line"
+[[ -n ${FAKE_LITTER:-} && $url == "$FAKE_LITTER" && -n $o && $o != - ]] && : >"$(dirname "$o")/.part.litter"
 if [[ $code == fail ]]; then echo "curl: ($arg) simulated failure for $url" >&2; exit "$arg"; fi
 if [[ $code == raw ]]; then
 	[[ -n $memory ]] || { echo "fake curl: raw route needs memory mode" >&2; exit 2; }

@@ -125,6 +125,42 @@ no_canary() { ! grep -rqF -- "$T10B_TOKEN" "$LAB_ROOT" "$FAKE_LOG" "$FAKE_ENV_LO
 
 # ---- G3a: success and general properties
 
+# G3a from a clean checkout has no bin/cache (run 9 stopped at R53 on it).
+c_g3a_nocache() {
+	rm -rf "$LAB_ROOT/bin/cache"
+	g3a
+	check "G3a without bin/cache: run.ok published, bin/cache still absent, S1 recorded" \
+		"$(succeeded && [[ ! -e "$LAB_ROOT/bin/cache" ]] && grep -q 'ok: S1: cache unchanged' "$EV" && echo yes)"
+}
+# A find failure while searching a present directory for temporary files is an
+# explicit refusal, not an unexpected error.
+c_leftovers_find_fail() {
+	mkdir -p "$C/bin"
+	cat >"$C/bin/find" <<'FIND'
+#!/usr/bin/env bash
+if [[ " $* " == *" -name .part.* "* && " $* " != *" ! "* && " $* " != *" -newer "* ]]; then
+	echo "find: simulated traversal error" >&2
+	exit 1
+fi
+exec /usr/bin/find "$@"
+FIND
+	chmod +x "$C/bin/find"
+	SAFE_PATH="$C/bin:$SAFE_PATH"
+	g3a
+	check "R53 find fails on a present directory: refused explicitly" \
+		"$(fails R53 "cannot search the cache or staging for temporary files" && echo yes)"
+}
+c_leftovers_staging() {
+	export FAKE_LITTER="$REG/v1.37.2"
+	g3a
+	unset FAKE_LITTER
+	check "R53 a temporary file left in staging: refused" "$(fails R53 "temporary files left in the cache or staging" && echo yes)"
+}
+c_leftovers_cache() {
+	: >"$LAB_ROOT/bin/cache/.part.stale"
+	g3a
+	check "R53 a temporary file left in the cache: refused" "$([[ $rc -ne 0 ]] && grep -q '^RESULT: FAIL at R53: temporary files left in the cache or staging' "$EV" && [[ ! -e "$RD/run.ok" ]] && echo yes)"
+}
 c_success() {
 	g3a
 	check "G3a: all checks pass, run.ok published by the wrapper, cache unchanged" "$(succeeded && cache_same && echo yes)"

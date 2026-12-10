@@ -218,6 +218,12 @@ mut I6 $RC '[[ "$n" == 1 ]] || rp_die "index has' '[[ "$n" -ge 0 ]] || rp_die "i
 mut I7 $RC 'if [[ "$LAB_FETCH_HEADERS_HEX" == *"$tokhex"* ]]; then' 'if false; then' "$R:c_ghcr_tok_refl" "token reflection in the token response not checked"
 mut I8 $RC $'{ set +x; } 2>/dev/null\n\t_rp_ghcr_inner' $'_rp_ghcr_inner' "$R:c_bash_x" "tracing left on around the token (resolver)"
 mut I9 $RC '_rp_is "$ct" "$RP_IDX_TYPES" ||' "$T" "$R:c_reg_ctype" "unexpected Content-Type accepted"
+# ---- R53 postconditions without bin/cache (G3a run 9)
+mut Y1 $RS '[[ -d "$CACHE" ]] && dirs+=("$CACHE")' 'dirs+=("$CACHE")' "$R:c_g3a_nocache" "missing cache searched again (find fails)"
+mut Y2 $RS $'leftovers="$(find "${dirs[@]}" -name \'.part.*\' | wc -l | tr -d \' \')" ||' $'leftovers="$(find "${dirs[@]}" -name \'.part.*\' 2>/dev/null | wc -l | tr -d \' \')" || true ||' "$R:c_leftovers_find_fail" "find failure on a present directory ignored"
+mut Y3 $RS 'local -a dirs=("$RP_RUN_DIR")' 'local -a dirs=("$RP_TMP")' "$R:c_leftovers_staging" "staging not searched for temporary files"
+mut Y4 $RS '[[ -d "$CACHE" ]] && dirs+=("$CACHE")' 'true' "$R:c_leftovers_cache" "cache not searched for temporary files"
+mut Y5 $RS '[[ "$leftovers" == 0 ]] ||' "$T" "$R:c_leftovers_staging,c_leftovers_cache" "temporary files left accepted"
 # ---- a redirect Location with a query (run 9 replay review): never in the evidence or the terminal
 mut X1 $FL 'if ((hop > 0)) && [[ "$url" == *"?"* ]]; then' 'if false; then' "$R:c_o2q_curlfail" "curl message shown for a redirect URL with a query"
 mut X2 $FL $'\t\t\t: >"$err"\n\t\t\tif ((crc != 0)); then\n\t\t\t\trm -f "$part" "$hdr" "$err"\n\t\t\t\t_lf_err "request to $host failed (curl exit' $'\t\t\tcat "$err" >&2\n\t\t\tif ((crc != 0)); then\n\t\t\t\trm -f "$part" "$hdr" "$err"\n\t\t\t\t_lf_err "request to $host failed (curl exit' "$R:c_o2q_curlfail" "query branch passes curl's message through"

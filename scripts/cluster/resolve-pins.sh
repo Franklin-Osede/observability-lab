@@ -254,10 +254,16 @@ close_run() {
 
 postconditions() {
 	local leftovers want p
+	local -a dirs=("$RP_RUN_DIR")
 	cache_listing >"$RP_TMP/cache.now"
 	cp "$RP_TMP/cache.now" "$RP_TMP/cache.after"
 	cache_diff
-	leftovers="$(find "$CACHE" "$RP_RUN_DIR" -name '.part.*' 2>/dev/null | wc -l | tr -d ' ')"
+	# Staging always; the cache only when it exists (G3a from a clean checkout
+	# has none: absent = empty, as in rp_listing). A find failure on a present
+	# directory stays an explicit refusal.
+	[[ -d "$CACHE" ]] && dirs+=("$CACHE")
+	leftovers="$(find "${dirs[@]}" -name '.part.*' | wc -l | tr -d ' ')" ||
+		rp_die "cannot search the cache or staging for temporary files"
 	[[ "$leftovers" == 0 ]] || rp_die "temporary files left in the cache or staging"
 	[[ -z "$RP_CHANGED$RP_REMOVED" ]] || rp_die "cache entries changed or removed: ${RP_CHANGED}${RP_REMOVED}"
 	[[ "$(rp_sha "$LAB_CLUSTER_DEF_FILE")" == "$RP_DEF_SHA" ]] || rp_die "cluster/obs-cluster.env changed during the run"
