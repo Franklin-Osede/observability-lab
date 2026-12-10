@@ -78,7 +78,7 @@ mut M10 $FL 'if [[ -z "$init" ]] || ! _lf_in "$host" "$init"; then' 'if false; t
 mut M11 $FL 'extra+=(--header @-)' 'extra+=(--header "$line")' "$L $R:c_success" "credential passed as a curl argument"
 mut M12 $FL $'{ set +x; } 2>/dev/null\n\t_lf_memory_inner' $'_lf_memory_inner' "$L" "tracing left on around the credential (fetch)"
 mut M13 $FL '[[ -z "$ct" || "$ct" =~ ^[a-z0-9.+/-]+$ ]] ||' "$T" "$L" "Content-Type not validated"
-mut M14 $FL $'\trm -f "$hdr"\n\t_lf_sanitize' $'\t_lf_sanitize' "$L" "header temp file kept after success"
+mut M14 $FL $'\trm -f "$hdr" "$err"\n\t_lf_sanitize' $'\t_lf_sanitize' "$L" "header temp file kept after success"
 mut M15 $FL '[[ "$auth" == yes ]]; then printf' '[[ "$auth" == never ]]; then printf' "$L $R:c_success" "credential not sent on stdin"
 # ---- OpenPGP
 mut G1 $RC '[[ -z "${2:-}" || "$fpr" == "$2" ]] ||' "$T" "$R:c_key_fpr" "key fingerprint not compared"
@@ -218,6 +218,16 @@ mut I6 $RC '[[ "$n" == 1 ]] || rp_die "index has' '[[ "$n" -ge 0 ]] || rp_die "i
 mut I7 $RC 'if [[ "$LAB_FETCH_HEADERS_HEX" == *"$tokhex"* ]]; then' 'if false; then' "$R:c_ghcr_tok_refl" "token reflection in the token response not checked"
 mut I8 $RC $'{ set +x; } 2>/dev/null\n\t_rp_ghcr_inner' $'_rp_ghcr_inner' "$R:c_bash_x" "tracing left on around the token (resolver)"
 mut I9 $RC '_rp_is "$ct" "$RP_IDX_TYPES" ||' "$T" "$R:c_reg_ctype" "unexpected Content-Type accepted"
+# ---- a redirect Location with a query (run 9 replay review): never in the evidence or the terminal
+mut X1 $FL 'if ((hop > 0)) && [[ "$url" == *"?"* ]]; then' 'if false; then' "$R:c_o2q_curlfail" "curl message shown for a redirect URL with a query"
+mut X2 $FL $'\t\t\t: >"$err"\n\t\t\tif ((crc != 0)); then\n\t\t\t\trm -f "$part" "$hdr" "$err"\n\t\t\t\t_lf_err "request to $host failed (curl exit' $'\t\t\tcat "$err" >&2\n\t\t\tif ((crc != 0)); then\n\t\t\t\trm -f "$part" "$hdr" "$err"\n\t\t\t\t_lf_err "request to $host failed (curl exit' "$R:c_o2q_curlfail" "query branch passes curl's message through"
+mut X3 $FL 'redirect URL has a query)"' 'redirect URL has a query) $url"' "$R:c_o2q_curlfail" "redirect URL with its query put in the diagnostic"
+mut X4 $FL $'\t\t\tcat "$err" >&2\n' $'\t\t\t:\n' "$R:c_o2_curlfail_noquery,c_curlfail_initial" "curl message dropped for the caller's own URLs"
+mut X5 $RC 'rp_die "body mediaType differs from Content-Type (values not recorded)"' 'rp_die "body mediaType $bmt differs from Content-Type (values not recorded)"' "$R:c_o2q_body_mt" "body mediaType quoted in the refusal"
+mut X6 $RC 'rp_die "unexpected Content-Type (value not recorded)"' 'rp_die "unexpected Content-Type $ct (value not recorded)"' "$R:c_o2q_ctype,c_reg_ctype" "Content-Type quoted in the index refusal"
+mut X7 $RC 'rp_die "linux/arm64 entry is not a manifest (media type not recorded)"' 'rp_die "linux/arm64 entry is not a manifest $emt (media type not recorded)"' "$R:c_o2q_entry_mt" "descriptor mediaType quoted in the refusal"
+mut X8 $RC 'rp_die "arm64 response is not a manifest (Content-Type not recorded)"' 'rp_die "arm64 response is not a manifest $LAB_FETCH_CTYPE (Content-Type not recorded)"' "$R:c_o2q_arm64_ct" "manifest Content-Type quoted in the refusal"
+mut X9 $FL 'url="$loc"' 'url="${loc%%\?*}"' "$R:c_o2q_ok" "query dropped from the followed redirect"
 # ---- run entry check and G3b
 mut E1 $RC '[[ "$(rp_sha "$man")" == "$m" ]] ||' "$T" "$R:b_manifest_altered b_runok_other_m" "manifest hash not compared with run.ok first"
 mut E2 $RC '[[ "$(rp_sha "$f")" == "$h" ]] ||' "$T" "$R:b_staged_altered" "staged files not re-hashed"

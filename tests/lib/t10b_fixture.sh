@@ -13,6 +13,8 @@
 #   3xx          ARG is the Location value.
 #   raw          memory mode only: ARG holds the exact response bytes
 #                (status line, headers, body); HDRFILE is curl's exit code.
+#   fail         ARG is curl's exit code; the full URL is written to stderr
+#                (worst case for curl's own error text).
 # ghcr.io requests must use memory mode (-D - -o - into a pipe); a /v2/
 # request without "Authorization: Bearer <token in FAKE_TOKEN_FILE>" on
 # stdin gets 401.
@@ -69,6 +71,7 @@ fi
 line=$(awk -v u="$url" '$1 == u' "$FAKE_ROUTES" | tail -1)
 [[ -n $line ]] || { echo "curl: (6) Could not resolve host: $host" >&2; exit 6; }
 read -r _ code arg hfile <<<"$line"
+if [[ $code == fail ]]; then echo "curl: ($arg) simulated failure for $url" >&2; exit "$arg"; fi
 if [[ $code == raw ]]; then
 	[[ -n $memory ]] || { echo "fake curl: raw route needs memory mode" >&2; exit 2; }
 	cat "$arg"

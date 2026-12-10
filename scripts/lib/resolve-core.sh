@@ -335,6 +335,8 @@ rp_raw() {
 
 _rp_is() { [[ " $2 " == *" $1 "* ]]; }
 
+# Refusal messages here never quote a value taken from the response (it can
+# reflect a redirect query); only fixed text and validated digests.
 # rp_index_check FILE: the response of a tag request (Content-Type and
 # Docker-Content-Digest from the last lab_fetch). Sets RP_INDEX (digest of
 # the exact body) and RP_ARM64 (the only linux/arm64 entry).
@@ -342,16 +344,16 @@ rp_index_check() {
 	local f="$1" ct="$LAB_FETCH_CTYPE" bmt n emt ad
 	jq -e '.schemaVersion == 2' "$f" >/dev/null 2>&1 || rp_die "registry response is not a schemaVersion 2 document"
 	bmt="$(jq -r '.mediaType // ""' "$f")"
-	[[ -z "$bmt" || "$bmt" == "$ct" ]] || rp_die "body mediaType $bmt differs from Content-Type $ct"
+	[[ -z "$bmt" || "$bmt" == "$ct" ]] || rp_die "body mediaType differs from Content-Type (values not recorded)"
 	if _rp_is "$ct" "$RP_MAN_TYPES"; then rp_die "tag names a direct manifest, not an index (D-SINGLE)"; fi
-	_rp_is "$ct" "$RP_IDX_TYPES" || rp_die "unexpected Content-Type ${ct:-none}"
+	_rp_is "$ct" "$RP_IDX_TYPES" || rp_die "unexpected Content-Type (value not recorded)"
 	RP_INDEX="$(rp_sha "$f")"
 	[[ -z "$LAB_FETCH_DIGEST" || "$LAB_FETCH_DIGEST" == "sha256:$RP_INDEX" ]] ||
 		rp_die "Docker-Content-Digest differs from the SHA-256 of the body"
 	n="$(jq '[.manifests[]? | select(.platform.os == "linux" and .platform.architecture == "arm64" and ((.platform.variant // "v8") == "v8"))] | length' "$f")"
 	[[ "$n" == 1 ]] || rp_die "index has $n linux/arm64 entries, expected 1"
 	emt="$(jq -r '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "arm64" and ((.platform.variant // "v8") == "v8")) | .mediaType // ""' "$f")"
-	_rp_is "$emt" "$RP_MAN_TYPES" || rp_die "linux/arm64 entry is not a manifest ($emt)"
+	_rp_is "$emt" "$RP_MAN_TYPES" || rp_die "linux/arm64 entry is not a manifest (media type not recorded)"
 	ad="$(jq -r '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "arm64" and ((.platform.variant // "v8") == "v8")) | .digest // ""' "$f")"
 	[[ "$ad" =~ ^sha256:[0-9a-f]{64}$ ]] || rp_die "linux/arm64 entry has a malformed digest"
 	RP_ARM64="${ad#sha256:}"
@@ -360,7 +362,7 @@ rp_index_check() {
 # rp_manifest_check FILE: the arm64 manifest fetched by digest.
 rp_manifest_check() {
 	local f="$1" got
-	_rp_is "$LAB_FETCH_CTYPE" "$RP_MAN_TYPES" || rp_die "arm64 response is not a manifest (${LAB_FETCH_CTYPE:-none})"
+	_rp_is "$LAB_FETCH_CTYPE" "$RP_MAN_TYPES" || rp_die "arm64 response is not a manifest (Content-Type not recorded)"
 	jq -e '.schemaVersion == 2' "$f" >/dev/null 2>&1 || rp_die "arm64 manifest is not schemaVersion 2"
 	got="$(rp_sha "$f")"
 	[[ "$got" == "$RP_ARM64" ]] || rp_die "arm64 manifest SHA-256 differs from the index entry"

@@ -102,7 +102,7 @@ _lf_sha256() { shasum -a 256 "$1" | awk '{print $1}'; }
 # _lf_ordinary URL OUT REDIRECT-HOSTS SHA256 ACCEPT
 _lf_ordinary() {
 	local url="$1" out="$2" redir="$3" want="$4" accept="$5"
-	local dir part hdr hop=0 code host text loc rh got
+	local dir part hdr err hop=0 code host text loc rh got crc
 	local -a extra=()
 	[[ -n "$accept" ]] && extra=(-H "Accept: $accept")
 	dir="$(dirname "$out")"
@@ -110,16 +110,34 @@ _lf_ordinary() {
 	_lf_tmpdir || { _lf_err "cannot create a private temporary directory"; return 1; }
 	part="$(mktemp "$dir/.part.XXXXXX")" || { _lf_err "cannot create a temporary file"; return 1; }
 	hdr="$(mktemp "$LAB_FETCH_TMPDIR/hdr.XXXXXX")" || { rm -f "$part"; _lf_err "cannot create a temporary file"; return 1; }
+	err="$(mktemp "$LAB_FETCH_TMPDIR/err.XXXXXX")" || { rm -f "$part" "$hdr"; _lf_err "cannot create a temporary file"; return 1; }
 	while :; do
 		host="$(_lf_host "$url")"
 		# -q first: no user curlrc; --globoff: the URL is used literally.
-		if ! code="$(curl -q --globoff --proto =https --tlsv1.2 --max-redirs 0 --connect-timeout 15 \
-			--max-time "${LAB_FETCH_MAX_TIME:-1800}" -sS "${extra[@]}" -o "$part" -D "$hdr" -w '%{http_code}' "$url")"; then
-			rm -f "$part" "$hdr"
-			_lf_err "request to $host failed"
-			return 1
+		crc=0
+		code="$(curl -q --globoff --proto =https --tlsv1.2 --max-redirs 0 --connect-timeout 15 \
+			--max-time "${LAB_FETCH_MAX_TIME:-1800}" -sS "${extra[@]}" -o "$part" -D "$hdr" -w '%{http_code}' "$url" 2>"$err")" || crc=$?
+		# curl's own messages can quote the URL. A URL taken from a redirect
+		# with a query (it can carry a signature) keeps them off the terminal:
+		# discarded, replaced by a fixed diagnostic with the host and curl's
+		# exit code. Any other URL is the caller's own: messages shown as before.
+		if ((hop > 0)) && [[ "$url" == *"?"* ]]; then
+			: >"$err"
+			if ((crc != 0)); then
+				rm -f "$part" "$hdr" "$err"
+				_lf_err "request to $host failed (curl exit $crc; curl message not shown: redirect URL has a query)"
+				return 1
+			fi
+		else
+			cat "$err" >&2
+			: >"$err"
+			if ((crc != 0)); then
+				rm -f "$part" "$hdr" "$err"
+				_lf_err "request to $host failed"
+				return 1
+			fi
 		fi
-		[[ "$code" =~ ^[0-9]{3}$ ]] || { rm -f "$part" "$hdr"; _lf_err "malformed HTTP status from $host"; return 1; }
+		[[ "$code" =~ ^[0-9]{3}$ ]] || { rm -f "$part" "$hdr" "$err"; _lf_err "malformed HTTP status from $host"; return 1; }
 		LAB_FETCH_HOPS+="$host:$code "
 		text="$(cat "$hdr")"
 		case "$code" in
@@ -127,30 +145,30 @@ _lf_ordinary() {
 			301 | 302 | 303 | 307 | 308)
 				loc="$(_lf_field location "$text")"
 				if ! [[ "$loc" =~ ^https://([^/]+)/ ]]; then
-					rm -f "$part" "$hdr"
+					rm -f "$part" "$hdr" "$err"
 					_lf_err "redirect to a non-https or relative location refused"
 					return 1
 				fi
 				rh="${BASH_REMATCH[1]}"
-				[[ "$rh" =~ ^[a-z0-9.-]+$ ]] || { rm -f "$part" "$hdr"; _lf_err "redirect to a malformed host refused"; return 1; }
+				[[ "$rh" =~ ^[a-z0-9.-]+$ ]] || { rm -f "$part" "$hdr" "$err"; _lf_err "redirect to a malformed host refused"; return 1; }
 				if ! _lf_in "$rh" "$redir"; then
 					LAB_FETCH_REFUSED_HOST="$rh"
-					rm -f "$part" "$hdr"
+					rm -f "$part" "$hdr" "$err"
 					_lf_err "redirect to host $rh is not allowed for this input: refused"
 					return 1
 				fi
 				hop=$((hop + 1))
-				((hop <= LAB_FETCH_MAX_HOPS)) || { rm -f "$part" "$hdr"; _lf_err "more than $LAB_FETCH_MAX_HOPS redirects: refused"; return 1; }
+				((hop <= LAB_FETCH_MAX_HOPS)) || { rm -f "$part" "$hdr" "$err"; _lf_err "more than $LAB_FETCH_MAX_HOPS redirects: refused"; return 1; }
 				url="$loc"
 				;;
 			*)
-				rm -f "$part" "$hdr"
+				rm -f "$part" "$hdr" "$err"
 				_lf_err "HTTP $code from $host"
 				return 1
 				;;
 		esac
 	done
-	rm -f "$hdr"
+	rm -f "$hdr" "$err"
 	_lf_sanitize "$text" || { rm -f "$part"; return 1; }
 	LAB_FETCH_CODE=200
 	if [[ -n "$want" ]]; then

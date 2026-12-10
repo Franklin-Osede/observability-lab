@@ -1042,7 +1042,7 @@ c_reg_mediatype() {
 c_reg_ctype() {
 	t10b_set_body "$REG/v1.37.2" "$(jq -c 'del(.mediaType)' "$(idx_body)" | put i)" "$(printf 'Content-Type: text/html\n' | put h)"
 	g3a
-	check "R31 unexpected Content-Type: refused" "$(fails_g3a R31 "unexpected Content-Type text/html" && echo yes)"
+	check "R31 unexpected Content-Type: refused, value not recorded" "$(fails_g3a R31 "unexpected Content-Type (value not recorded)" && ! grep -q 'text/html' "$EV" && echo yes)"
 }
 c_reg_arm64_hash() {
 	local d
@@ -1069,6 +1069,73 @@ c_o2_approved() {
 	t10b_route "$REG/v1.37.2 307 $AR"
 	g3a --registry-redirect-host europe-west1-docker.pkg.dev
 	check "O2: approved redirect host followed: accepted" "$(succeeded && grep -qF "$AR" "$FAKE_LOG" && echo yes)"
+}
+# A redirect Location with a query (G3a run 8, observation 2): the query is
+# sent intact and never reaches the evidence or the terminal output, whether
+# the request fails or a response reflects it into a refused field.
+SENT=zqsentinelzq
+ARQ="https://europe-west1-docker.pkg.dev/v2/k8s-artifacts-prod/images/kube-apiserver/manifests/v1.37.2?X-Goog-Signature=$SENT&x=%2F"
+g3aq() { g3a --registry-redirect-host europe-west1-docker.pkg.dev "$@"; }
+nosent() { ! grep -qF -- "$SENT" "$EV" && [[ "$out" != *"$SENT"* ]] && ! grep -rqF -- "$SENT" "$LAB_ROOT/evidence"; }
+idx_ct() { printf 'Content-Type: application/vnd.oci.image.index.v1+json\n' | put h; }
+c_o2q_ok() {
+	t10b_set_body "$ARQ" "$(idx_body)" "$BASE/r/hdr-idx-kube-apiserver"
+	t10b_route "$REG/v1.37.2 307 $ARQ"
+	g3aq
+	check "O2 query: sent intact to the approved host, hops host:code only, query not in evidence or output" \
+		"$(succeeded && grep -qF -- " $ARQ" "$FAKE_LOG" && nosent &&
+			grep -qxE "R31 GET $REG/v1.37.2 hops: registry.k8s.io:307 europe-west1-docker.pkg.dev:200 -> [0-9a-f]{64}" "$EV" && echo yes)"
+}
+c_o2q_curlfail() {
+	t10b_route "$ARQ fail 28"
+	t10b_route "$REG/v1.37.2 307 $ARQ"
+	g3aq
+	check "O2 query: transfer error, curl message (quoting the URL) not shown, fixed diagnostic with host and exit code" \
+		"$(fails_g3a R31 "request to europe-west1-docker.pkg.dev failed (curl exit 28; curl message not shown: redirect URL has a query)" && grep -qF -- " $ARQ" "$FAKE_LOG" && nosent && echo yes)"
+}
+c_o2_curlfail_noquery() {
+	t10b_route "$AR fail 28"
+	t10b_route "$REG/v1.37.2 307 $AR"
+	g3a --registry-redirect-host europe-west1-docker.pkg.dev
+	check "O2 redirect without a query, transfer error: curl message shown as before" \
+		"$(fails_g3a R31 "request to europe-west1-docker.pkg.dev failed" && [[ "$out" == *"simulated failure for $AR"* ]] && ! grep -q 'message not shown' "$EV" && echo yes)"
+}
+c_curlfail_initial() {
+	t10b_route "$REG/v1.37.2 fail 7"
+	g3a
+	check "initial URL, transfer error: curl message shown as before" \
+		"$(fails_g3a R31 "request to registry.k8s.io failed" && [[ "$out" == *"simulated failure for $REG/v1.37.2"* ]] && echo yes)"
+}
+c_o2q_body_mt() {
+	t10b_set_body "$ARQ" "$(jq -c --arg s "$SENT" '.mediaType = "application/vnd.\($s)+json"' "$(idx_body)" | put i)" "$(idx_ct)"
+	t10b_route "$REG/v1.37.2 307 $ARQ"
+	g3aq
+	check "O2 query reflected in the body mediaType: refused with a fixed message" \
+		"$(fails_g3a R31 "body mediaType differs from Content-Type (values not recorded)" && nosent && echo yes)"
+}
+c_o2q_ctype() {
+	t10b_set_body "$ARQ" "$(jq -c 'del(.mediaType)' "$(idx_body)" | put i)" "$(printf 'Content-Type: application/vnd.%s+json\n' "$SENT" | put h)"
+	t10b_route "$REG/v1.37.2 307 $ARQ"
+	g3aq
+	check "O2 query reflected in the Content-Type: refused with a fixed message" \
+		"$(fails_g3a R31 "unexpected Content-Type (value not recorded)" && nosent && echo yes)"
+}
+c_o2q_entry_mt() {
+	t10b_set_body "$ARQ" "$(jq -c --arg s "$SENT" '(.manifests[] | select(.platform.architecture == "arm64") | .mediaType) = "application/vnd.\($s)+json"' "$(idx_body)" | put i)" "$(idx_ct)"
+	t10b_route "$REG/v1.37.2 307 $ARQ"
+	g3aq
+	check "O2 query reflected in the linux/arm64 descriptor mediaType: refused with a fixed message" \
+		"$(fails_g3a R31 "linux/arm64 entry is not a manifest (media type not recorded)" && nosent && echo yes)"
+}
+c_o2q_arm64_ct() {
+	local d
+	d="$(jq -r '.manifests[0].digest' "$(idx_body)")"
+	t10b_set_body "$ARQ" "$(idx_body)" "$BASE/r/hdr-idx-kube-apiserver"
+	t10b_route "$REG/v1.37.2 307 $ARQ"
+	t10b_set_body "$REG/$d" "$(route_file "$REG/$d")" "$(printf 'Content-Type: application/vnd.%s+json\n' "$SENT" | put h)"
+	g3aq
+	check "O2 query reflected in the arm64 manifest Content-Type: refused with a fixed message" \
+		"$(fails_g3a R32 "arm64 response is not a manifest (Content-Type not recorded)" && nosent && echo yes)"
 }
 
 # ---- GHCR and the token
