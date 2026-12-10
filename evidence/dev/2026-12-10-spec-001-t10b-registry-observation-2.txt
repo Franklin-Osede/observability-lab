@@ -1,0 +1,16 @@
+SPEC-001 T10b registry.k8s.io redirect observation, revision 3 (at most two requests; a Location query is sent but never recorded), after G3a run 8
+date (UTC): 2026-12-10T17:38:39Z
+revision: f726a617d2ddba42d184c4bd12b89dc4d70514ca; working tree: clean before this evidence file
+approval: Codex APRUEBO 2026-12-10: one run of observation rev 3 (review 3 fix), script SHA-256 544688eb6ad8c1dc6e5adc092c0e983c56e8edc41f54d60f56573e2534e65769, from spec-001-t10b-run8 at f726a61, at most two GET
+tool curl: /usr/bin/curl curl 8.7.1 (x86_64-apple-darwin26.0) libcurl/8.7.1 (SecureTransport) LibreSSL/3.3.6 zlib/1.2.12 nghttp2/1.69.0
+expected redirect host (G3a run 8, R31): europe-southwest1-docker.pkg.dev
+Accept (RP_ACCEPT_ALL): application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json
+request options: curl -q --globoff --proto =https --tlsv1.2 --max-redirs 0 --connect-timeout 15 --max-time 60 --max-filesize 1048576; no Authorization header; no cookie file
+request 1: GET https://registry.k8s.io/v2/kube-apiserver/manifests/v1.37.2
+  curl exit: 0; HTTP status: 307
+  Location (validated): https://europe-southwest1-docker.pkg.dev/v2/k8s-artifacts-prod/images/kube-apiserver/manifests/v1.37.2; query: present (sent to europe-southwest1-docker.pkg.dev only, not recorded)
+  body: 175 bytes (not kept)
+request 2: GET https://europe-southwest1-docker.pkg.dev/v2/k8s-artifacts-prod/images/kube-apiserver/manifests/v1.37.2; query: present (sent to europe-southwest1-docker.pkg.dev only, not recorded)
+  curl exit: 0; HTTP status: 200
+  query present: body and headers not kept, not recorded
+RESULT: OBSERVED: 200 from europe-southwest1-docker.pkg.dev without a credential (query present: response not kept)
