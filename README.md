@@ -26,7 +26,7 @@ Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 
 | Spec | Scope | Status |
 |---|---|---|
-| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs. Guard and doctor hardened for it (T9). VM lifecycle, typed pin list and host closure implemented and tested locally with fake tools (T10a). The resolver for the real pins is written and tested with fake tools (T10b code); its first seven network runs (G3a, 2026-12-07 to 2026-12-09) stopped at R8, R9, R23, R24c, R25a, R26b and R28 without publishing `run.ok`; each cause is fixed, or removed by amendment A3, and tested locally; R26-R30 now pass when replayed offline on the real upstream files, and the next run is pending; real pins, bootstrap (T11) and provisioning not done yet. Monitoring pending, on `obs-w2` |
+| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs. Guard and doctor hardened for it (T9). VM lifecycle, typed pin list and host closure implemented and tested locally with fake tools (T10a). The resolver for the real pins is written and tested with fake tools (T10b code); its first nine network runs (G3a, 2026-12-07 to 2026-12-10) stopped at R8, R9, R23, R24c, R25a, R26b, R28, R31 and R53 without publishing `run.ok`; each cause is fixed, or removed by amendment A3, and tested locally; the tenth run (2026-12-10) verified all 39 checks and published `run.ok` ([evidence](evidence/dev/2026-12-10-spec-001-t10b-metadata-3.txt)). The artefact phase (G3b), real pins, bootstrap (T11) and provisioning not done yet. Monitoring pending, on `obs-w2` |
 | [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done and review fixes applied; Linux timing check passes in a VM; on-node timing check fails on node01 of the old cluster (2 of 3 acceptance runs pass; 9 of 10 in a later characterisation; cause unconfirmed), to be re-run on `obs-w1`; image and deploy scripts prepared and tested locally with fake tools, not yet run on the lab; on-node calibration pending |
 | 003 CPU throttling | EP01 scenario | Not started (needs approval) |
 | 004 Experimental evidence | Repetitions, mitigation comparison | Planned (V2) |
@@ -111,7 +111,7 @@ confirmation and `multipass delete --purge <names>`.
 ## obs-lab pins (SPEC-001 T10b, in progress)
 
 ```bash
-make cluster-resolve-pins-metadata FLANNEL_VERSION=<vX.Y.Z> FLANNEL_MANIFEST_SHA256=<hex>   # network (G3a): pin metadata into bin/t10b/<run>
+make cluster-resolve-pins-metadata FLANNEL_VERSION=<vX.Y.Z> FLANNEL_MANIFEST_SHA256=<hex> [REGISTRY_REDIRECT_HOST=<host>]   # network (G3a): pin metadata into bin/t10b/<run>
 make cluster-resolve-pins-artifacts RUN=<G3a run> K8S_KEY_SHA256=<hex>   # network (G3b): artefacts into bin/cache
 make test-resolve-pins                # fake curl, gpg, gpgv, ar, tar, zstd, git; part of make check
 make test-mutation-t10b               # mutation tests (slow, not in make check)
@@ -221,7 +221,34 @@ Replayed offline with the files of the seventh run and the two observed
 sources, R26-R30 pass (CNI coverage included). Tested with fake tools
 ([evidence](evidence/dev/2026-12-09-spec-001-t10b-r28-local-checks.txt),
 [evidence](evidence/dev/2026-12-09-spec-001-t10b-r28-local-checks-2.txt)).
-A full G3a run is still pending and needs its own approval; G3b follows.
+The eighth run (2026-12-10) passed R1-R30 and the CNI coverage against the
+real servers and stopped at R31 without publishing `run.ok`: registry.k8s.io
+answered with a 307 to `europe-southwest1-docker.pkg.dev`, a host no run had
+approved; the host was recorded and not contacted
+([evidence](evidence/dev/2026-12-10-spec-001-t10b-metadata.txt)). Two
+approved observations of that redirect followed. The first stopped at the
+307 because its Location carries a query
+([evidence](evidence/dev/2026-12-10-spec-001-t10b-registry-observation.txt));
+the second sent the query to that host only, without recording it, and got a
+200 without a credential
+([evidence](evidence/dev/2026-12-10-spec-001-t10b-registry-observation-2.txt)).
+A run approves one redirect host with `REGISTRY_REDIRECT_HOST`; runs 9 and
+10 named this one. Before run 9, the resolver stopped quoting response
+values in its refusals, and it hides curl's error message for a redirected
+URL that carries a query, so the query reaches neither the evidence nor the
+terminal (tested with fake tools). The ninth run (2026-12-10) passed R1-R52 against the real servers,
+including 16 registry.k8s.io requests redirected to the approved host, and
+stopped at R53 without publishing `run.ok`: the final check for temporary
+files searched `bin/cache`, which does not exist in a clean checkout
+([evidence](evidence/dev/2026-12-10-spec-001-t10b-metadata-2.txt)). R53 now
+searches staging always and the cache only when it exists (tested with fake
+tools). The tenth run (2026-12-10, revision `ccecd84`) verified all 39 checks,
+left the cache and `cluster/obs-cluster.env` unchanged, and published
+`run.ok` for run `20261210T214618Z-metadata-b5b74d`
+([evidence](evidence/dev/2026-12-10-spec-001-t10b-metadata-3.txt)). G3a is
+done. G3b (artefact downloads into `bin/cache` and proposed pins, using that
+run) is pending and needs its own approval; the pins are not written to
+`cluster/obs-cluster.env` yet.
 
 ## Lab setup (modifies the cluster, guarded)
 
