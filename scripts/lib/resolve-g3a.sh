@@ -155,7 +155,7 @@ apt_rels() {
 }
 
 g3a_apt() {
-	local kfpr ksha entry pkgs recs k n line deps dep name op want cand v ok c fname psha psize members member inv
+	local kfpr ksha entry pkgs recs k n line deps dups dep name op want cand v ok c fname psha psize members member inv
 	# The only relation forms evaluated: "name" and "name (OP version)".
 	# Anything else (alternatives, architecture qualifiers, profiles, the
 	# obsolete < and > operators, epochs) stops the run.
@@ -200,6 +200,16 @@ g3a_apt() {
 	! awk -F'\t' '$2 ~ /:/' "$recs" | grep -q . || rp_die "epoch versions are not supported by this resolver"
 	awk -F'\t' '{print $2}' "$recs" | while IFS= read -r v; do [[ "$v" =~ $RP_DEBVER_RE ]] || exit 1; done ||
 		rp_die "an arm64 version cannot be compared by this resolver"
+	# H7: one arm64 stanza per package and version. Candidates below are
+	# deduplicated and the kubernetes-cni stanza is taken by version, so a
+	# second stanza with the same version (another Filename or SHA256) would
+	# otherwise be merged or chosen silently. The pipeline status is checked
+	# on its own: a failed pipeline with no output is not "no duplicates".
+	for k in $RP_PKG_KEYS; do
+		dups="$(awk -F'\t' -v k="$k" '$1 == k {print $2}' "$recs" | LC_ALL=C sort | uniq -d)" ||
+			rp_die "$k: cannot check the arm64 stanzas for duplicate versions"
+		[[ -z "$dups" ]] || rp_die "$k: the same arm64 version appears in more than one stanza"
+	done
 	deps=""
 	for k in kubeadm kubelet kubectl; do
 		n="$(awk -F'\t' -v k="$k" -v w="$RP_K8S_VERSION-" '$1 == k && index($2, w) == 1' "$recs" | grep -c . || true)"

@@ -522,6 +522,39 @@ c_cni_two() {
 	g3a
 	check "R9 two kubernetes-cni versions satisfy the dependencies: refused" "$(fails_g3a R9 "kubernetes-cni: 2 arm64 versions satisfy" && echo yes)"
 }
+# H7: a second arm64 stanza with the same package and version (another
+# Filename and SHA256) stops R9 before any candidate is chosen and before R10.
+c_dup_cri() {
+	t10b_packages "$(printf 'Package: cri-tools\nVersion: 1.37.0-1.1\nArchitecture: arm64\nFilename: arm64/cri-tools_1.37.0-1.1_arm64.dup.deb\nSHA256: %s\nSize: 100\n' "$ZERO64")"
+	g3a
+	check "R9 two cri-tools 1.37.0-1.1 stanzas with different SHA256: refused at R9, no R10 request" \
+		"$(fails_g3a R9 "cri-tools: the same arm64 version appears in more than one stanza" && ! grep -q 'kubernetes-cni_.*\.deb' "$FAKE_LOG" && echo yes)"
+}
+c_dup_cni() {
+	t10b_packages "$(printf 'Package: kubernetes-cni\nVersion: 1.7.1-1.1\nArchitecture: arm64\nFilename: arm64/kubernetes-cni_1.7.1-1.1_arm64.dup.deb\nSHA256: %s\nSize: 100\n' "$ZERO64")"
+	g3a
+	check "R9 two kubernetes-cni 1.7.1-1.1 stanzas with different SHA256: refused at R9, no R10 request" \
+		"$(fails_g3a R9 "kubernetes-cni: the same arm64 version appears in more than one stanza" && ! grep -q 'kubernetes-cni_.*\.deb' "$FAKE_LOG" && echo yes)"
+}
+# H7: a failure of the duplicate-check pipeline (here uniq) with no output is
+# not read as "no duplicates": R9 stops before R10.
+c_dup_check_fail() {
+	mkdir -p "$C/bin"
+	cat >"$C/bin/uniq" <<'UNIQ'
+#!/usr/bin/env bash
+if [[ " $* " == *" -d "* ]]; then
+	cat >/dev/null
+	echo "uniq: simulated failure" >&2
+	exit 1
+fi
+exec /usr/bin/uniq "$@"
+UNIQ
+	chmod +x "$C/bin/uniq"
+	SAFE_PATH="$C/bin:$SAFE_PATH"
+	g3a
+	check "R9 duplicate-check pipeline fails without output: refused at R9, no R10 request" \
+		"$(fails_g3a R9 "kubeadm: cannot check the arm64 stanzas for duplicate versions" && ! grep -q 'kubernetes-cni_.*\.deb' "$FAKE_LOG" && echo yes)"
+}
 c_cni_big() {
 	packages_edit '{ if ($0 ~ /^Package: kubernetes-cni\nVersion: 1.7.1/) sub(/Size: [0-9]+/, "Size: 104857601"); print }'
 	g3a
@@ -1241,6 +1274,20 @@ b_success() {
 	g3b
 	check "  second G3b: every entry already present, cache unchanged, new evidence file" \
 		"$(succeeded && [[ $(grep -c 'already present' "$EV") == 5 && "$(listing "$LAB_ROOT/bin/cache")" == "$(cat "$C/cache.mid")" && $EV == *-artifacts-2.txt ]] && echo yes)"
+}
+# H5: G3a reads a quoted image reference, but the G3b rewrite replaces only
+# unquoted references at the end of the line; the check after the rewrite
+# stops G3b at S2 and no proposed pins are written.
+b_flannel_quoted() {
+	flannel_edit 's#image: (ghcr\.io/flannel-io/flannel:[^[:space:]]+)$#image: "\1"#'
+	rm -rf "$LAB_ROOT/bin/t10b" "$LAB_ROOT/evidence"
+	g3a
+	check "G3a with a quoted flannel image reference: verified, run.ok published" \
+		"$(succeeded && grep -q 'image: "ghcr.io/flannel-io/flannel:' "$RD/R26b-kube-flannel.yml" && echo yes)"
+	G3A_RUN="$(basename "$RD")"
+	g3b
+	check "G3b on that run: refused at S2 (manifest not rewritten), no proposed-pins.env" \
+		"$(fails S2 "rewritten flannel manifest images" && [[ ! -e "$RD/proposed-pins.env" ]] && echo yes)"
 }
 b_refused() { # NAME TEXT: G3b refused before any request
 	check "$1" "$(fails R53b "$2" && cache_same && [[ ! -s $FAKE_LOG ]] && echo yes)"

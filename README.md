@@ -248,7 +248,11 @@ left the cache and `cluster/obs-cluster.env` unchanged, and published
 ([evidence](evidence/dev/2026-12-10-spec-001-t10b-metadata-3.txt)). G3a is
 done. G3b (artefact downloads into `bin/cache` and proposed pins, using that
 run) is pending and needs its own approval; the pins are not written to
-`cluster/obs-cluster.env` yet.
+`cluster/obs-cluster.env` yet. After run 10, R9 also refuses two arm64
+stanzas with the same package and version (review finding H7); replayed
+offline on run 10's package index, the check passes, so that run stays
+usable for G3b
+([evidence](evidence/dev/2026-12-11-spec-001-t10b-h5-h7-local-checks.txt), [evidence](evidence/dev/2026-12-11-spec-001-t10b-h5-h7-local-checks-2.txt)).
 
 ## Lab setup (modifies the cluster, guarded)
 

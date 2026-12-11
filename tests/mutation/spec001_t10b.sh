@@ -224,6 +224,11 @@ mut Y2 $RS $'leftovers="$(find "${dirs[@]}" -name \'.part.*\' | wc -l | tr -d \'
 mut Y3 $RS 'local -a dirs=("$RP_RUN_DIR")' 'local -a dirs=("$RP_TMP")' "$R:c_leftovers_staging" "staging not searched for temporary files"
 mut Y4 $RS '[[ -d "$CACHE" ]] && dirs+=("$CACHE")' 'true' "$R:c_leftovers_cache" "cache not searched for temporary files"
 mut Y5 $RS '[[ "$leftovers" == 0 ]] ||' "$T" "$R:c_leftovers_staging,c_leftovers_cache" "temporary files left accepted"
+# ---- H7: one arm64 stanza per package and version; H5: unquoted rewrite checked in G3b
+mut Z1 $RG '[[ -z "$dups" ]] ||' "$T" "$R:c_dup_cri,c_dup_cni" "duplicate arm64 stanzas accepted"
+mut Z2 $RG $'for k in $RP_PKG_KEYS; do\n\t\tdups=' $'for k in kubeadm kubelet kubectl; do\n\t\tdups=' "$R:c_dup_cri,c_dup_cni" "duplicate check limited to kubeadm, kubelet and kubectl"
+mut Z4 $RG $'uniq -d)" ||\n\t\t\trp_die "$k: cannot check' $'uniq -d)" || true ||\n\t\t\trp_die "$k: cannot check' "$R:c_dup_check_fail" "duplicate-check pipeline failure read as no duplicates"
+mut Z3 $RS '[[ "$images" == "$want" ]] || rp_die "rewritten flannel manifest images' "$T rp_die \"x" "$R:b_flannel_quoted" "rewritten flannel manifest not checked in G3b"
 # ---- a redirect Location with a query (run 9 replay review): never in the evidence or the terminal
 mut X1 $FL 'if ((hop > 0)) && [[ "$url" == *"?"* ]]; then' 'if false; then' "$R:c_o2q_curlfail" "curl message shown for a redirect URL with a query"
 mut X2 $FL $'\t\t\t: >"$err"\n\t\t\tif ((crc != 0)); then\n\t\t\t\trm -f "$part" "$hdr" "$err"\n\t\t\t\t_lf_err "request to $host failed (curl exit' $'\t\t\tcat "$err" >&2\n\t\t\tif ((crc != 0)); then\n\t\t\t\trm -f "$part" "$hdr" "$err"\n\t\t\t\t_lf_err "request to $host failed (curl exit' "$R:c_o2q_curlfail" "query branch passes curl's message through"

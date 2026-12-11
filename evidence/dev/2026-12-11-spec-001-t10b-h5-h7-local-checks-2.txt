@@ -1,0 +1,71 @@
+SPEC-001 T10b review findings H5-H7, revision 2: local checks (fake tools and an offline replay; no network,
+no VMs, no installs)
+date: 2026-12-11
+branch: spec-001-t10b-h5-h7 on 2f70129 (main); the change uncommitted when the checks ran
+approval: Codex verdict 2026-12-11 on revision 1 (HOLD): the R9 duplicate check read a failed pipeline with no
+output as no duplicates ([[ -z "$(...)" ]] ignores the pipeline status); capture the output in a variable,
+check the assignment status and stop R9 on failure, then test for duplicates; add a case forcing the pipeline
+failure that stops at R9 before the .deb request. H5 and H6 as approved.
+Revision 1 checks: evidence/dev/2026-12-11-spec-001-t10b-h5-h7-local-checks.txt (unchanged).
+
+## Changes since revision 1
+scripts/lib/resolve-g3a.sh: R9 assigns the pipeline output to dups (declared local in g3a_apt); a non-zero
+status stops R9 with "<package>: cannot check the arm64 stanzas for duplicate versions"; then a non-empty
+dups stops R9 with "<package>: the same arm64 version appears in more than one stanza".
+tests/resolve_pins_test.sh: c_dup_check_fail (a fake uniq that exits 1 without output when called with -d;
+RESULT: FAIL at R9 on kubeadm, highest request R9, no kubernetes-cni .deb request, cache unchanged).
+tests/mutation/spec001_t10b.sh: Z1 and Z2 follow the new code; Z4 ignores the pipeline status (the revision 1
+behaviour).
+
+## make check
+command: make check
+guard tests: 63 passed, 0 failed
+doctor tests: 40 passed, 0 failed
+pins tests: 244 passed, 0 failed
+fetch-inputs tests: 16 passed, 0 failed
+fetch library tests: 38 passed, 0 failed
+resolve-pins tests: 223 passed, 0 failed (201 cases)
+t10b-evidence tests: 21 passed, 0 failed
+vms tests: 79 passed, 0 failed
+label-nodes tests: 38 passed, 0 failed
+load-image tests: 39 passed, 0 failed
+deploy-workload tests: 47 passed, 0 failed
+make-check-exit: 0
+H5-H7 cases:
+PASS  G3a with a quoted flannel image reference: verified, run.ok published
+PASS  G3b on that run: refused at S2 (manifest not rewritten), no proposed-pins.env
+PASS  R9 duplicate-check pipeline fails without output: refused at R9, no R10 request
+PASS  R9 two kubernetes-cni 1.7.1-1.1 stanzas with different SHA256: refused at R9, no R10 request
+PASS  R9 two cri-tools 1.37.0-1.1 stanzas with different SHA256: refused at R9, no R10 request
+
+## Mutations
+command: make test-mutation-t10b
+| Z1 | duplicate arm64 stanzas accepted | KILLED | resolve_pins_test.sh:c_dup_cri,c_dup_cni |
+| Z2 | duplicate check limited to kubeadm, kubelet and kubectl | KILLED | resolve_pins_test.sh:c_dup_cri,c_dup_cni |
+| Z4 | duplicate-check pipeline failure read as no duplicates | KILLED | resolve_pins_test.sh:c_dup_check_fail |
+| Z3 | rewritten flannel manifest not checked in G3b | KILLED | resolve_pins_test.sh:b_flannel_quoted |
+mutations: 185, killed: 185, survived or not applied: 0
+mutation-exit: 0
+
+## Offline replay of the R9 duplicate check on G3a run 10's index
+script: R9's duplicate-check lines and packages_arm64 extracted from the working tree's resolve-g3a.sh
+(sed between markers, then eval), RP_PKG_KEYS read from resolve-pins.sh; no network.
+input: bin/t10b/20261210T214618Z-metadata-b5b74d/R8-Packages (58d8636759ea525faa6d50b60dc11955df89a44a96c4d8df66a1ae4e6afa5fa9, the file R8 staged in run 20261210T214618Z-metadata-b5b74d)
+package keys: kubeadm kubelet kubectl cri-tools kubernetes-cni
+arm64 stanzas: 18 ; distinct package+version: 18
+  kubeadm: 5 arm64 stanzas
+  kubelet: 5 arm64 stanzas
+  kubectl: 5 arm64 stanzas
+  cri-tools: 2 arm64 stanzas
+  kubernetes-cni: 1 arm64 stanzas
+check lines extracted: 10
+H7 duplicate check: passed
+exit: 0
+control: the same index plus a copy of its cri-tools 1.37.0-1.1 stanza with SHA256 000...0
+REFUSED: cri-tools: the same arm64 version appears in more than one stanza
+exit: 1
+
+## Run 10
+Not re-run. G3b does not re-run R9 and does not bind the G3a code revision; the replay above shows run 10's
+index passes the new rule. run.ok of 20261210T214618Z-metadata-b5b74d not touched by this change (modified
+2026-12-10T22:46:45 local time, when run 10 published it), sha256 d1c932e7d82c97b7f254e8bec2303141d1a077755ceada10b6ab48105b26d393
