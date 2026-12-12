@@ -1,0 +1,38 @@
+SPEC-001 T10b resolver, phase artifacts (G3b)
+run-id: 20261212T123554Z-artifacts-2982fb
+date (UTC): 2026-12-12T12:35:54Z
+revision: 5cfb5c5c3b637df2a9f1f2d2973fd9ede975a53a
+working tree: clean except this run's evidence evidence/dev/2026-12-12-spec-001-t10b-artifacts.txt (untracked)
+tool curl: curl 8.7.1 (x86_64-apple-darwin26.0) libcurl/8.7.1 (SecureTransport) LibreSSL/3.3.6 zlib/1.2.12 nghttp2/1.69.0
+tool gpgv: gpgv (GnuPG) 2.5.24
+tool gpg: gpg (GnuPG) 2.5.24
+tool jq: jq-1.8.2
+tool shasum: 6.02
+tool tar: bsdtar 3.5.3 - libarchive 3.7.4 zlib/1.2.12 liblzma/5.4.3 bz2lib/1.0.8 
+tool ar: present (no version option)
+tool zstd: *** Zstandard CLI (64-bit) v1.5.7, by Yann Collet ***
+inputs: UBUNTU_RELEASE=none FLANNEL_VERSION=none FLANNEL_MANIFEST_SHA256=none K8S_KEY_SHA256=7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d REGISTRY_REDIRECT_HOST=none RUN=20261210T214618Z-metadata-b5b74d
+Ubuntu signing key source (O1): https://ubuntu.com/docs/public-images/public-images-how-to/verify-image-checksum/ read 2026-12-07
+--- BEFORE STATE
+staging: bin/t10b/20261212T123554Z-artifacts-2982fb (did not exist)
+existing run: 20261207T210536Z-metadata-537ae3
+existing run: 20261208T071818Z-metadata-baa947
+existing run: 20261208T075315Z-metadata-a8ef32
+existing run: 20261208T134816Z-metadata-80bc78
+existing run: 20261208T184415Z-metadata-c2065d
+existing run: 20261209T170429Z-metadata-9bba4d
+existing run: 20261209T193104Z-metadata-6bd058
+existing run: 20261210T074934Z-metadata-6cd363
+existing run: 20261210T205102Z-metadata-b6bf16
+existing run: 20261210T214618Z-metadata-b5b74d
+cache: bin/cache
+cluster/obs-cluster.env sha256: 1c99c029de33efe2deddde7656bc1e9bd477ec5b9cda6da339d75d10a94365e7
+--- END BEFORE STATE
+  ok: G3a run 20261210T214618Z-metadata-b5b74d: run.ok, manifest hash, every staged file and its evidence (evidence/dev/2026-12-10-spec-001-t10b-metadata-3.txt) verified
+--- AFTER STATE
+staging: bin/t10b/20261212T123554Z-artifacts-2982fb
+cache: bin/cache
+cache difference: added: [] changed: [] removed: []
+--- END AFTER STATE
+RESULT: FAIL at R54: cannot create a cache directory
+resolver-exit: 1
