@@ -229,6 +229,10 @@ mut Z1 $RG '[[ -z "$dups" ]] ||' "$T" "$R:c_dup_cri,c_dup_cni" "duplicate arm64 
 mut Z2 $RG $'for k in $RP_PKG_KEYS; do\n\t\tdups=' $'for k in kubeadm kubelet kubectl; do\n\t\tdups=' "$R:c_dup_cri,c_dup_cni" "duplicate check limited to kubeadm, kubelet and kubectl"
 mut Z4 $RG $'uniq -d)" ||\n\t\t\trp_die "$k: cannot check' $'uniq -d)" || true ||\n\t\t\trp_die "$k: cannot check' "$R:c_dup_check_fail" "duplicate-check pipeline failure read as no duplicates"
 mut Z3 $RS '[[ "$images" == "$want" ]] || rp_die "rewritten flannel manifest images' "$T rp_die \"x" "$R:b_flannel_quoted" "rewritten flannel manifest not checked in G3b"
+# G3b without bin/cache (G3b run 1 stopped at R54)
+mut Z5 $RS 'if [[ ! -d "$CACHE" ]]; then' 'if false; then' "$R:b_nocache_success,b_nocache_fail_first,b_nocache_fail_late" "cache directory not created when missing"
+mut Z6 $RS 'for ((i = ${#RP_NEW_CACHE_DIRS[@]} - 1; i >= 0; i--)); do rmdir "${RP_NEW_CACHE_DIRS[i]}" 2>/dev/null; done' 'for d in "${RP_NEW_CACHE_DIRS[@]}"; do rmdir "$d" 2>/dev/null; done' "$R:b_nocache_fail_first,b_nocache_fail_late" "new cache directories removed in creation order (cache before its entries)"
+mut Z7 $RS $'if [[ ! -d "$CACHE" ]]; then\n\t\tmkdir "$CACHE" || rp_die "cannot create the cache directory"\n\t\tRP_NEW_CACHE_DIRS+=("$CACHE")\n\tfi' $'[[ -d "$CACHE" ]] || mkdir "$CACHE" || rp_die "cannot create the cache directory"\n\tRP_NEW_CACHE_DIRS+=("$CACHE")' "$R:b_foreign_redirect" "cache recorded as new even when it existed before the run"
 # ---- a redirect Location with a query (run 9 replay review): never in the evidence or the terminal
 mut X1 $FL 'if ((hop > 0)) && [[ "$url" == *"?"* ]]; then' 'if false; then' "$R:c_o2q_curlfail" "curl message shown for a redirect URL with a query"
 mut X2 $FL $'\t\t\t: >"$err"\n\t\t\tif ((crc != 0)); then\n\t\t\t\trm -f "$part" "$hdr" "$err"\n\t\t\t\t_lf_err "request to $host failed (curl exit' $'\t\t\tcat "$err" >&2\n\t\t\tif ((crc != 0)); then\n\t\t\t\trm -f "$part" "$hdr" "$err"\n\t\t\t\t_lf_err "request to $host failed (curl exit' "$R:c_o2q_curlfail" "query branch passes curl's message through"

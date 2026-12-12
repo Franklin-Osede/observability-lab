@@ -1379,6 +1379,35 @@ b_foreign_redirect() {
 	t10b_route "https://github.com/containerd/containerd/releases/download/v2.2.1/containerd-2.2.1-linux-arm64.tar.gz 302 https://evil.example.com/t"
 	g3b
 	check "R54 redirect to a foreign host: refused, not requested, cache unchanged" "$(fails R54 "not allowed" && cache_same && ! grep -q evil.example.com "$FAKE_LOG" && echo yes)"
+	check "  the bin/cache that existed before the run is kept" "$([[ -d $LAB_ROOT/bin/cache ]] && echo yes)"
+}
+# G3b from a clean checkout has no bin/cache (G3b run 1 stopped at R54 on it).
+b_nocache_success() {
+	rm -rf "$LAB_ROOT/bin/cache"
+	cp "$LAB_ROOT/cluster/obs-cluster.env" "$C/def.before"
+	g3b
+	check "G3b without bin/cache: cache created, the five file inputs published, run.ok and proposed-pins.env written" \
+		"$(succeeded && [[ -f $RD/proposed-pins.env && $(listing "$LAB_ROOT/bin/cache" | wc -l | tr -d ' ') == 5 ]] &&
+			grep -q 'cache difference: added: \[.*Release.key.*containerd-2.2.1-linux-arm64.tar.gz.*containerd.service.*runc.arm64.*ubuntu-24.04-server-cloudimg-arm64.img\] changed: \[\] removed: \[\]' "$EV" && echo yes)"
+	check "  cluster/obs-cluster.env unchanged" "$(cmp -s "$C/def.before" "$LAB_ROOT/cluster/obs-cluster.env" && echo yes)"
+}
+b_nocache_fail_first() {
+	rm -rf "$LAB_ROOT/bin/cache"
+	cp "$LAB_ROOT/cluster/obs-cluster.env" "$C/def.before"
+	t10b_set_body "https://github.com/containerd/containerd/releases/download/v2.2.1/containerd-2.2.1-linux-arm64.tar.gz" "$(printf 'tampered\n' | put ctd)"
+	g3b
+	check "G3b without bin/cache, first download fails: refused at R54 after the request, bin/cache removed again" \
+		"$(fails R54 "does not match the pin" && grep -q 'containerd-2.2.1-linux-arm64.tar.gz' "$FAKE_LOG" && [[ ! -e $LAB_ROOT/bin/cache ]] && echo yes)"
+	check "  no run.ok, no proposed-pins.env, cluster/obs-cluster.env unchanged" \
+		"$([[ ! -e $RD/run.ok && ! -e $RD/proposed-pins.env ]] && cmp -s "$C/def.before" "$LAB_ROOT/cluster/obs-cluster.env" && echo yes)"
+}
+b_nocache_fail_late() {
+	rm -rf "$LAB_ROOT/bin/cache"
+	t10b_set_body "$T10B_UB/release-$T10B_D/$T10B_IMG.img" "$(printf 'tampered image\n' | put img)"
+	g3b
+	check "G3b without bin/cache, R56 fails: containerd and runc kept in the cache, no empty directory left" \
+		"$(fails R56 "does not match the pin" && [[ -z $(find "$LAB_ROOT/bin/cache" -name '*.img') && -z $(find "$LAB_ROOT/bin/cache" -type d -empty) ]] &&
+			[[ $(listing "$LAB_ROOT/bin/cache" | grep -cE '/(containerd-2.2.1-linux-arm64.tar.gz|runc.arm64) ') == 2 && $(listing "$LAB_ROOT/bin/cache" | wc -l | tr -d ' ') == 2 ]] && echo yes)"
 }
 b_runc_sig() {
 	# A G3a run whose runc signature names a key outside the keyring (G3a

@@ -1,0 +1,64 @@
+SPEC-001 T10b G3b cache directory fix: local checks (fake tools; no network, no VMs, no installs)
+date: 2026-12-12
+branch: spec-001-g3b-cache on efc5516 (G3b run 1 evidence); the change uncommitted when the checks ran
+cause: G3b run 1 (evidence/dev/2026-12-12-spec-001-t10b-artifacts.txt) stopped at R54 before any request:
+cache_get ran mkdir on bin/cache/<sha256> and a clean checkout has no bin/cache; the tests always created it.
+approval: Codex verdict 2026-12-12 on the design (APPROVE): create bin/cache when missing, record only the
+directories the run creates, walk RP_NEW_CACHE_DIRS in reverse so empty entries go before the cache.
+
+## Changes
+scripts/cluster/resolve-pins.sh: rp_cache_dir DIR, called by cache_get and publish_staged, creates bin/cache
+when missing (recorded first) and then the entry directory (recorded after); the EXIT cleanup removes the
+recorded directories newest first with rmdir, so non-empty ones (verified artefacts) and directories that
+existed before the run stay.
+tests/resolve_pins_test.sh: b_nocache_success, b_nocache_fail_first, b_nocache_fail_late; b_foreign_redirect
+also checks that a bin/cache that existed before the run is kept.
+tests/mutation/spec001_t10b.sh: Z5 (cache not created), Z6 (cleanup in creation order), Z7 (cache recorded
+as new although it existed).
+README.md, specs/001-lab-foundation/tasks.md: G3b run 1 and the fix; G3b run 2 pending its own approval.
+Not covered by a mutation: publish_staged going back to a plain mkdir. It runs after R54 has created the
+cache, so no test can tell; both functions call rp_cache_dir (read in the code).
+
+## New cases against the resolver of efc5516 (before the fix), in a copy of the tree
+FAIL  G3b without bin/cache, first download fails: ... RESULT: FAIL at R54: cannot create a cache directory
+FAIL  G3b without bin/cache, R56 fails: ... RESULT: FAIL at R54: cannot create a cache directory
+FAIL  G3b without bin/cache: cache created, ... RESULT: FAIL at R54: cannot create a cache directory
+resolve-pins tests: 4 passed, 3 failed (4 cases)
+
+## make check (with the fix)
+command: make check
+guard tests: 63 passed, 0 failed
+doctor tests: 40 passed, 0 failed
+pins tests: 244 passed, 0 failed
+fetch-inputs tests: 16 passed, 0 failed
+fetch library tests: 38 passed, 0 failed
+resolve-pins tests: 229 passed, 0 failed (204 cases)
+t10b-evidence tests: 21 passed, 0 failed
+vms tests: 82 passed, 0 failed
+label-nodes tests: 38 passed, 0 failed
+load-image tests: 39 passed, 0 failed
+deploy-workload tests: 47 passed, 0 failed
+make-check-exit: 0
+cases:
+PASS    the bin/cache that existed before the run is kept
+PASS  G3b without bin/cache, first download fails: refused at R54 after the request, bin/cache removed again
+PASS  G3b without bin/cache, R56 fails: containerd and runc kept in the cache, no empty directory left
+PASS  G3b without bin/cache: cache created, the five file inputs published, run.ok and proposed-pins.env written
+PASS  G3a without bin/cache: run.ok published, bin/cache still absent, S1 recorded
+
+## Mutations
+command: make test-mutation-t10b
+| Z5 | cache directory not created when missing | KILLED | resolve_pins_test.sh:b_nocache_success,b_nocache_fail_first,b_nocache_fail_late |
+| Z6 | new cache directories removed in creation order (cache before its entries) | KILLED | resolve_pins_test.sh:b_nocache_fail_first,b_nocache_fail_late |
+| Z7 | cache recorded as new even when it existed before the run | KILLED | resolve_pins_test.sh:b_foreign_redirect |
+mutations: 188, killed: 188, survived or not applied: 0
+mutation-exit: 0
+git diff --check: clean
+
+## G3a run 10 not touched
+bin/t10b/20261210T214618Z-metadata-b5b74d/run.ok sha256 d1c932e7d82c97b7f254e8bec2303141d1a077755ceada10b6ab48105b26d393, modified 2026-12-10T22:46:45
+bin/cache in the working tree: absent (no G3b run since run 1)
+
+## Not checked
+No network run. That G3b creates bin/cache and publishes the five artefacts on the real servers is checked
+by G3b run 2, which needs its own approval.

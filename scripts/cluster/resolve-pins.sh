@@ -122,13 +122,14 @@ cache_listing() { rp_listing "$CACHE"; }
 
 # shellcheck disable=SC2329 # invoked by the EXIT trap
 rp_on_exit() {
-	local rc=$? reason
+	local rc=$? reason i
 	set +e
 	lab_fetch_cleanup
 	if [[ -z "$RP_DONE" ]]; then
 		rm -f "$RP_RUN_DIR/marker.pending" "$RP_RUN_DIR/marker.pending.tmp" "${RP_REMOVE_ON_FAIL[@]}" 2>/dev/null
 		find "$CACHE" -name '.part.*' -newer "$RP_TMP/start" -exec rm -f {} + 2>/dev/null
-		for d in "${RP_NEW_CACHE_DIRS[@]}"; do rmdir "$d" 2>/dev/null; done
+		# Newest first: an entry directory goes before the cache it was made in.
+		for ((i = ${#RP_NEW_CACHE_DIRS[@]} - 1; i >= 0; i--)); do rmdir "${RP_NEW_CACHE_DIRS[i]}" 2>/dev/null; done
 		reason="$RP_FAIL_REASON"
 		[[ -z "$reason" && -s "$RP_TMP/reason" ]] && reason="$(head -1 "$RP_TMP/reason")"
 		[[ -n "$reason" ]] || reason="unexpected error (exit $rc)"
@@ -291,6 +292,21 @@ postconditions() {
 
 # ---- G3b: artefacts (R54-R56, publication, proposed pins)
 
+# rp_cache_dir DIR: makes the cache entry directory DIR, and the cache itself
+# when a clean checkout has none (G3b run 1 stopped at R54 on it). Only the
+# directories this run creates are recorded, the cache before its entries, so
+# a failure removes them again (newest first) and keeps anything that existed.
+rp_cache_dir() {
+	local dir="$1"
+	[[ ! -d "$dir" ]] || return 0
+	if [[ ! -d "$CACHE" ]]; then
+		mkdir "$CACHE" || rp_die "cannot create the cache directory"
+		RP_NEW_CACHE_DIRS+=("$CACHE")
+	fi
+	mkdir "$dir" || rp_die "cannot create a cache directory"
+	RP_NEW_CACHE_DIRS+=("$dir")
+}
+
 # cache_get ID PREFIX REDIRECT-HOSTS: downloads a file input into the cache
 # (temporary file in the cache, moved only after the hash matches).
 cache_get() {
@@ -303,10 +319,7 @@ cache_get() {
 		return 0
 	fi
 	[[ ! -e "$dest" ]] || rp_die "$p: cache entry exists and does not match"
-	if [[ ! -d "$dir" ]]; then
-		mkdir "$dir" || rp_die "cannot create a cache directory"
-		RP_NEW_CACHE_DIRS+=("$dir")
-	fi
+	rp_cache_dir "$dir"
 	host="$(lab_def_url_host "$url_var")"
 	if ! lab_fetch --url "${!url_var}" --initial-hosts "$host" --redirect-hosts "$redir" --out "$dest" --sha256 "${!sha_var}"; then
 		rp_log "$id GET ${!url_var} hops: ${LAB_FETCH_HOPS:-none} -> FAILED"
@@ -329,10 +342,7 @@ publish_staged() {
 		return 0
 	fi
 	[[ ! -e "$dest" ]] || rp_die "$p: cache entry exists and does not match"
-	if [[ ! -d "$dir" ]]; then
-		mkdir "$dir" || rp_die "cannot create a cache directory"
-		RP_NEW_CACHE_DIRS+=("$dir")
-	fi
+	rp_cache_dir "$dir"
 	tmp="$(mktemp "$dir/.part.XXXXXX")" || rp_die "cannot create a temporary file in the cache"
 	if ! cp "$src" "$tmp" || [[ "$(rp_sha "$tmp")" != "${!sha_var}" ]] || ! mv -f "$tmp" "$dest"; then
 		rm -f "$tmp"
