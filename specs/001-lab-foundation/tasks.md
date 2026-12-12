@@ -161,7 +161,24 @@ load and deploy, SPEC-002 T9 calibration.
 - **Kernel policy (FR-009).** The pinned image fixes the kernel at creation;
   disabling unattended-upgrades and holding kernel packages keeps it there.
   The provisioning evidence records `uname -r` per node and requires all three
-  to match.
+  to match. cloud-init holds `linux-image-$(uname -r)` and
+  `linux-modules-$(uname -r)`, and each kernel metapackage whose dpkg
+  `db:Status-Status` is `installed` (not `dpkg -s`, which also succeeds for a
+  removed package that kept its configuration files; Codex review
+  2026-12-11): `linux-image-generic`, `linux-generic`,
+  `linux-headers-generic`, and (added 2026-12-11, review of 2026-12-08)
+  `linux-image-virtual`, `linux-virtual`, `linux-headers-virtual`. The arm64
+  image manifest staged by G3a run 10 lists the three virtual metapackages
+  and, of the generic ones, only `linux-headers-generic` (all at
+  6.8.0-147.147), so before this change `linux-virtual` and
+  `linux-image-virtual`, which pull new kernels, would not have been held on
+  that image. Tested by running the hold command of the rendered user data
+  with fake `uname`, `dpkg-query`, `dpkg` and `apt-mark`, one metapackage in
+  state config-files (`make test-vms`, mutations V9-V13 in
+  `make test-mutation-t10a`) (evidence:
+  [first revision](../../evidence/dev/2026-12-11-spec-001-cloud-init-holds-local-checks.txt),
+  [second revision](../../evidence/dev/2026-12-11-spec-001-cloud-init-holds-local-checks-2.txt));
+  that the holds are in place on the VMs is checked in T13.
 - **T10b code (G2, 2026-12-07).** `scripts/lib/fetch.sh` holds the T10a
   download policy (`lab_fetch`), now shared by `fetch-inputs.sh` and the
   resolver; its memory mode keeps GHCR responses off the disk until the

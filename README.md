@@ -106,7 +106,14 @@ not written yet (T10b), so `make cluster-check-inputs` refuses until then.
 `scripts/cluster/vms.sh` creates, checks and deletes only `obs-cp`, `obs-w1`
 and `obs-w2`. It proves each VM belongs to this installation through a
 name-bound marker before touching it, and it deletes only with a typed
-confirmation and `multipass delete --purge <names>`.
+confirmation and `multipass delete --purge <names>`. Its cloud-init user
+data disables automatic upgrades and holds the running kernel and every
+installed kernel metapackage, generic and virtual (the arm64 cloud image of
+G3a run 10 ships `linux-virtual`, `linux-image-virtual` and
+`linux-headers-virtual`). A metapackage counts as installed only when dpkg
+reports it `installed`, not when it was removed and kept its configuration
+files. Tested by running the rendered hold command with fake tools, not yet
+on real VMs (T13).
 
 ## obs-lab pins (SPEC-001 T10b, in progress)
 

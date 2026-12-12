@@ -173,6 +173,60 @@ check "  intent entries written before each launch" "$([[ $(grep -c ' launch ' "
 check "  cloud-init: name-bound marker, 0600, timers disabled, kernel held, no upgrades" \
 	"$(U="$FAKE_MP/w1/userdata"; grep -qx "      obs-lab w1 $(token)" "$U" && grep -q "permissions: '0600'" "$U" && grep -q 'apt-daily-upgrade.timer' "$U" &&
 		grep -q 'apt-mark hold "linux-image-$(uname -r)"' "$U" && grep -q '^package_upgrade: false' "$U" && echo yes)"
+# shellcheck disable=SC2016 # the template text is matched literally
+check "  cloud-init: the metapackage loop names exactly the six kernel metapackages (generic and virtual)" \
+	"$(U="$FAKE_MP/w1/userdata"; l="$(grep -F 'apt-mark hold "linux-image-$(uname -r)"' "$U")"; loop="$(printf '%s' "$l" | sed -n 's/.*for p in \([^;]*\); do.*/\1/p')"
+		ok=yes; for p in linux-image-generic linux-generic linux-headers-generic linux-image-virtual linux-virtual linux-headers-virtual; do [[ " $loop " == *" $p "* ]] || ok=""; done
+		[[ -n $ok && $(wc -w <<<"$loop" | tr -d ' ') == 6 ]] && echo yes)"
+# The hold command of the rendered user data, run by sh with fake uname,
+# dpkg-query, dpkg and apt-mark. dpkg states: linux-image-generic removed with
+# its configuration files kept (config-files; dpkg -s still exits 0 for it, as
+# the real one does), linux-generic unknown, the other four installed.
+CIB="$WORK/ci-bin"; mkdir -p "$CIB"
+cat >"$CIB/uname" <<'FAKE'
+#!/bin/sh
+[ "$1" = -r ] && echo 6.8.0-147-generic
+FAKE
+cat >"$CIB/apt-mark" <<'FAKE'
+#!/bin/sh
+echo "apt-mark $*" >>"$CI_LOG"
+FAKE
+cat >"$CIB/dpkg-query" <<'FAKE'
+#!/bin/sh
+# usage here: dpkg-query -W -f=<format> <package>
+[ "$1" = -W ] || exit 2
+case $3 in
+	linux-image-generic) word=config-files; full="deinstall ok config-files" ;;
+	linux-headers-generic | linux-image-virtual | linux-virtual | linux-headers-virtual) word=installed; full="install ok installed" ;;
+	*) echo "dpkg-query: no packages found matching $3" >&2; exit 1 ;;
+esac
+case $2 in
+	'-f=${db:Status-Status}') printf '%s' "$word" ;;
+	'-f=${Status}') printf '%s' "$full" ;;
+	*) exit 2 ;;
+esac
+FAKE
+cat >"$CIB/dpkg" <<'FAKE'
+#!/bin/sh
+# dpkg -s exits 0 for every package dpkg knows, config-files included.
+[ "$1" = -s ] || exit 2
+case $2 in linux-image-generic | linux-headers-generic | linux-image-virtual | linux-virtual | linux-headers-virtual) exit 0 ;; esac
+exit 1
+FAKE
+chmod +x "$CIB"/*
+CI_LOG="$WORK/ci-holds.log"; : >"$CI_LOG"
+ci_cmd="$(sed -n "s/^  - \[sh, -c, '\(.*\)'\]\$/\1/p" "$FAKE_MP/w1/userdata")"
+ci_cmd="${ci_cmd//\'\'/\'}"
+ci_rc=0; CI_LOG="$CI_LOG" PATH="$CIB:/usr/bin:/bin" sh -c "$ci_cmd" >/dev/null 2>&1 || ci_rc=$?
+ci_want="apt-mark hold linux-image-6.8.0-147-generic linux-modules-6.8.0-147-generic
+apt-mark hold linux-headers-generic
+apt-mark hold linux-image-virtual
+apt-mark hold linux-virtual
+apt-mark hold linux-headers-virtual"
+check "  cloud-init hold command run: running kernel and the four installed metapackages held, exit 0" \
+	"$([[ -n $ci_cmd && $ci_rc -eq 0 && "$(cat "$CI_LOG")" == "$ci_want" ]] && echo yes)"
+check "  cloud-init hold command run: config-files linux-image-generic and unknown linux-generic not held" \
+	"$([[ -n $ci_cmd && -s $CI_LOG ]] && ! grep -Eq 'hold linux-(image-)?generic$' "$CI_LOG" && echo yes)"
 check "  rendered cloud-init files removed, lock released" "$([[ -z "$(ls -A "$WORK/tmp")" && ! -e "$OBS_LAB_STATE_DIR/lock" ]] && echo yes)"
 : >"$FAKE_LOG"; vms create
 check "repeated create on a healthy state: zero mutating calls" "$([[ $rc -eq 0 && $(mutating) -eq 0 && $out == *"nothing to do"* ]] && echo yes)"

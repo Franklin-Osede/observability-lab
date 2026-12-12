@@ -118,6 +118,12 @@ mut V5 $VM 's/\t\tlab_guard_bootstrap create "\$vm" \|\| die "\$vm not launched"
 mut V6 $VM 's/\tlab_check_host_closure \|\| die "host closure failed: nothing changed"/\ttrue/' "$V" "create: closure not run before the token and multipass"
 mut V7 $VM 's/\[\[ "\$OBS_CLASS" == owned \]\] \|\|\n\t\t\tdie "\$vm: launched/true ||\n\t\t\tdie "\$vm: launched/' "$V" "create: launched VM not required to be owned"
 mut V8 $VM 's/create\)\n\t\(\(\$# == 0\)\) \|\| die "create takes no arguments"\n\tlab_check_target_identity \|\| die "nothing changed"/create)\n\t((\$# == 0)) || die "create takes no arguments"/' "$V" "create: identity not checked before the lock and state directory"
+CI=scripts/cluster/cloud-init.tmpl
+mut V9 $CI 's/ linux-image-virtual linux-virtual linux-headers-virtual; do/; do/' "$V" "cloud-init: virtual kernel metapackages not held"
+mut V10 $CI 's/ linux-headers-virtual; do/; do/' "$V" "cloud-init: linux-headers-virtual not held"
+mut V11 $CI 's/if \[ "\$\(dpkg-query [^;]*\]; then apt-mark hold "\$p"; fi;/if dpkg -s "\$p" >\/dev\/null 2>&1; then apt-mark hold "\$p"; fi;/' "$V" "cloud-init: metapackage installed check back to dpkg -s (true for config-files)"
+mut V12 $CI 's/if \[ "\$\(dpkg-query [^;]*\]; then apt-mark hold "\$p"; fi;/apt-mark hold "\$p";/' "$V" "cloud-init: metapackages held without the installed check"
+mut V13 $CI 's/2>\/dev\/null\)" = installed \]/2>\/dev\/null)" != "" ]/' "$V" "cloud-init: any dpkg state counted as installed"
 
 echo
 echo "mutations: $total, killed: $killed, survived or not applied: $bad"

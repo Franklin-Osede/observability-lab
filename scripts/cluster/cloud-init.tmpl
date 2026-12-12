@@ -3,6 +3,12 @@
 # scripts/lib/obsvm.sh; @OBS_MARKER@ becomes "obs-lab <vm-name> <token>".
 # The rendered file holds the installation token: it is written with mode
 # 0600 to a private temporary directory and deleted after the launch.
+# Kernel policy (FR-009): the running kernel's image and modules are held,
+# and every kernel metapackage that is installed (generic and virtual; the
+# arm64 cloud image ships the virtual ones) is held, so apt cannot move the
+# kernel away from the pinned image's. "Installed" is dpkg's db:Status-Status
+# field: dpkg -s also succeeds for a removed package that kept its
+# configuration files (state config-files).
 package_update: false
 package_upgrade: false
 write_files:
@@ -19,4 +25,4 @@ write_files:
       APT::Periodic::Unattended-Upgrade "0";
 runcmd:
   - [systemctl, disable, --now, unattended-upgrades.service, apt-daily.timer, apt-daily-upgrade.timer]
-  - [sh, -c, 'set -e; apt-mark hold "linux-image-$(uname -r)" "linux-modules-$(uname -r)"; for p in linux-image-generic linux-generic linux-headers-generic; do if dpkg -s "$p" >/dev/null 2>&1; then apt-mark hold "$p"; fi; done']
+  - [sh, -c, 'set -e; apt-mark hold "linux-image-$(uname -r)" "linux-modules-$(uname -r)"; for p in linux-image-generic linux-generic linux-headers-generic linux-image-virtual linux-virtual linux-headers-virtual; do if [ "$(dpkg-query -W -f="\${db:Status-Status}" "$p" 2>/dev/null)" = installed ]; then apt-mark hold "$p"; fi; done']
