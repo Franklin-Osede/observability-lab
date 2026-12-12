@@ -199,6 +199,28 @@ load and deploy, SPEC-002 T9 calibration.
   `cp -f /flannel /opt/cni/bin/flannel`. Limits recorded in the code: G4 has no code yet and will use the same run entry check
   (`rp_verify_run`). Test-only hooks: `LAB_TEST_FAULT` (closing failures)
   and `T10B_RESOLVER` (fake resolver for the wrapper tests).
+- **Network request during the G2 tests (2026-12-07).** G2 was approved
+  with fake tools and no network. While debugging the GHCR token fetch, one
+  ad-hoc shell command (not a test, not a Make target) set
+  `W=$(ls -dt <temp dirs> | head -1)`. In that shell `ls` is an alias for
+  `eza`, which refused `-dt`, so `W` was empty and the command's
+  `PATH="$W/bin:/usr/bin:/bin"` reached the real `/usr/bin/curl` instead of
+  the fake one. It sent one HTTPS GET,
+  `https://ghcr.io/token?scope=repository:flannel-io/flannel:pull&service=ghcr.io`,
+  with no credentials, and ghcr.io returned an anonymous token, which was
+  not used for anything. No artefacts were downloaded and no file in
+  the repository changed. The token was printed in the command output, which the
+  local Claude Code session transcript keeps, outside the repository. The
+  [G2 evidence](../../evidence/dev/2026-12-07-spec-001-t10b-g2-local-checks.txt)
+  (section "Incident") records the request; it calls the cause an empty work
+  directory and says the token was not stored, and this note makes both
+  precise. A search on 2026-12-12 found the value in no file of the working
+  tree (ignored files included) and in none of the patches
+  inspected by `git log --all -p`
+  ([evidence](../../evidence/dev/2026-12-12-spec-001-ghcr-request-checks.txt)).
+  The procedure adopted since then: an ad-hoc command that relies on a fake
+  `curl` first checks that it is the one on `PATH`, and calls `command ls`
+  (the transcript shows it applied in the next command).
 - **T10b fixes before and after G3a run 1 (2026-12-07).** R0 lists untracked
   files one by one and excludes only the run's own new evidence file, which
   the wrapper creates before the resolver starts; anything else still stops

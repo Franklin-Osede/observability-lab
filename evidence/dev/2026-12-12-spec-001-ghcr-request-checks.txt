@@ -1,0 +1,28 @@
+SPEC-001 T10b: checks on the ghcr.io token request of 2026-12-07 (local, read-only; no network)
+date: 2026-12-12
+branch: spec-001-ghcr-note on e974bb4 (main); the note uncommitted when the checks ran
+subject: the request recorded in evidence/dev/2026-12-07-spec-001-t10b-g2-local-checks.txt, section "Incident"
+
+## Source
+The local Claude Code session transcript of 2026-12-07 (outside the repository) holds the command, run at
+2026-12-07T09:53:06Z, and its output. The token value is not reproduced here.
+command (ad-hoc, debugging; not a test, not a Make target):
+W=$(ls -dt <temp dirs> | head -1) && ...; PATH="$W/bin:/usr/bin:/bin" ... bash -c 'source scripts/lib/fetch.sh;
+lab_fetch --url "https://ghcr.io/token?scope=repository:flannel-io/flannel:pull&service=ghcr.io"
+--initial-hosts ghcr.io --memory --limit 65536 --body-to-var tokjson ...'
+output, first line: error: invalid value '<temp dir>' for '--time <FIELD>' [possible values: modified,
+changed, accessed, created]; then: /calls.log: No such file or directory (no fake log);
+then: rc=0 err= body=[{"token":"<omitted>"}] (no expires_in field; the fake's body has expires_in: 300)
+
+## Cause
+type ls (2026-12-12): ls is an alias for eza --icons --group-directories-first
+eza -t takes a field name, so W was empty and PATH was /bin:/usr/bin:/bin, without the fake curl.
+
+## Where the token value is (compared in memory, never printed; length 56)
+grep -rlF over the repository directory, ignored files and .git included: no file (git objects are
+compressed, so this does not cover the history; the patch search below does, for patches only)
+git log --all -p (every ref, every patch): not found
+local Claude Code transcripts of this project: only the 2026-12-07 session transcript
+
+## Not checked
+Server-side logs of ghcr.io. The token's lifetime (the response carried no expires_in field).
