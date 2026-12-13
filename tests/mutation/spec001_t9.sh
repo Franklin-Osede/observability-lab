@@ -56,8 +56,8 @@ mut G3 scripts/lib/guard.sh 's/if \[\[ "\$\{LAB_WORKLOAD_NODE:-\}" != "\$OBS_WOR
 	"guard: workload role compared with the definition: disabled"
 mut G4 scripts/lib/guard.sh 's/if \[\[ "\$\{LAB_PLATFORM_NODE:-\}" != "\$OBS_PLATFORM_NODE" \]\]/if false/' "$ALL" \
 	"guard: platform role compared with the definition: disabled"
-mut G5 scripts/lib/guard.sh 's/lab_check_env_matches_definition \|\| return 1/true/' "$ALL" \
-	"guard: whole stale-configuration step skipped"
+mut G5 scripts/lib/guard.sh 's/(lab_check_target_identity\(\) \{\n\tlab_load_env \|\| return 1\n)\tlab_check_env_matches_definition\n/$1\ttrue\n/' "$ALL vms_test.sh" \
+	"guard: whole stale-configuration step skipped (normal and bootstrap)"
 mut G6 scripts/lib/guard.sh 's/\tunset "\$\{LAB_ENV_VARS\[@\]\}"\n/\t:\n/' "$G" \
 	"guard: inherited LAB_* environment not discarded before sourcing lab.env"
 mut G7 scripts/lib/guard.sh 's/lab_read_cluster_def "\$LAB_CLUSTER_DEF_FILE" \|\| return 1/true/' "$G" \
@@ -97,13 +97,13 @@ mut R3 scripts/lib/guard.sh 's/if ! server="(\$\(lab_kubectl config view[^\n]*\)
 # ---- cluster definition parser
 mut C1 scripts/lib/cluster-def.sh "s/^LAB_CLUSTER_DEF_LINE_RE=.*\$/LAB_CLUSTER_DEF_LINE_RE='^([A-Z][A-Z0-9_]*)=(.*)\\\$'/m" "$G" \
 	"parser: any value accepted (quotes, spaces, \$, backticks)"
-mut C2 scripts/lib/cluster-def.sh 's/\[\[ " \$\{LAB_CLUSTER_DEF_KEYS\[\*\]\} " == \*" \$key "\* \]\] \|\|/true ||/' "$G" \
-	"parser: unknown keys accepted"
+mut C2 scripts/lib/cluster-def.sh 's/(\tOBS_IMG_\*\) echo image ;;\n\t\t)\*\) return 1 ;;/$1*) echo name ;;/' "$G" \
+	"parser: unknown keys accepted (lab_def_type types them as name)"
 mut C3 scripts/lib/cluster-def.sh 's/\[\[ "\$seen" != \*" \$key "\* \]\] \|\|/true ||/' "$G" \
 	"parser: duplicate keys accepted"
 mut C4 scripts/lib/cluster-def.sh 's/\[\[ "\$seen" == \*" \$k "\* \]\] \|\|/true ||/' "$G" \
 	"parser: missing keys accepted"
-mut C5 scripts/lib/cluster-def.sh 's/if \[\[ "\$OBS_CONTROL_PLANE" == "\$OBS_WORKLOAD_NODE" \|\|/if false \&\& [[ "\$OBS_CONTROL_PLANE" == "\$OBS_WORKLOAD_NODE" ||/' "$G" \
+mut C5 scripts/lib/cluster-def.sh 's/if \[\[ "\$seen" == \*" OBS_CONTROL_PLANE "\* &&/if false \&\& [[ "\$seen" == *" OBS_CONTROL_PLANE "* \&\&/' "$G" \
 	"parser: repeated role names accepted"
 mut C6 scripts/lib/cluster-def.sh 's/\[\[ -f "\$file" && -r "\$file" \]\] \|\|/true ||/' "$G" \
 	"parser: missing file not reported as such"
