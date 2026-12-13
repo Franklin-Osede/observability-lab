@@ -15,7 +15,7 @@ help: ## Show this help
 	@awk 'BEGIN{FS=":.*##"} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-zA-Z0-9_-]+:.*##/{printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 .PHONY: check
-check: fmt-check vet test lint test-guard test-doctor test-pins test-fetch-inputs test-fetch-lib test-resolve-pins test-t10b-evidence test-vms test-label-nodes test-load-image test-deploy-workload ## Run every local check (no cluster needed)
+check: fmt-check vet test lint test-guard test-doctor test-pins test-fetch-inputs test-fetch-lib test-resolve-pins test-t10b-evidence test-write-pins test-vms test-label-nodes test-load-image test-deploy-workload ## Run every local check (no cluster needed)
 
 ##@ Lab foundation (SPEC-001) — read-only, never modifies the cluster
 .PHONY: doctor
@@ -107,6 +107,22 @@ test-resolve-pins: ## Tests for the T10b resolver (fake curl, gpg, gpgv, ar, tar
 .PHONY: test-t10b-evidence
 test-t10b-evidence: ## Tests for the T10b evidence wrapper (closing outcomes, noclobber, next phase refuses)
 	@tests/t10b_evidence_test.sh
+
+.PHONY: cluster-write-pins
+# RUN reaches the script as data: $(value RUN) is its text unexpanded by
+# make, exported as WP_RUN, and passed as one quoted argument, so the shell
+# never parses it; write-pins.sh validates it before anything else. RUN
+# itself is not exported: make would expand it to build each recipe's
+# environment, running any $(shell ...) in the value.
+unexport RUN
+cluster-write-pins: export WP_RUN = $(value RUN)
+cluster-write-pins: ## G4 (no network; writes cluster/, needs approval): RUN=<G3b run>; pins into cluster/obs-cluster.env, flannel manifest into cluster/flannel
+	@[[ -n "$$WP_RUN" ]] || { echo "RUN=<G3b run id> is required"; exit 2; }
+	@scripts/cluster/write-pins.sh --run "$$WP_RUN"
+
+.PHONY: test-write-pins
+test-write-pins: ## Tests for the G4 pin writer (fake root, no network; states A and B, lock, links)
+	@tests/write_pins_test.sh
 
 .PHONY: test-mutation-t10b
 test-mutation-t10b: ## Mutation tests for SPEC-001 T10b on a temp copy (slow; not in check)

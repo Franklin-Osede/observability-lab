@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016 # mutation texts are single-quoted on purpose: "$" must stay literal
 # Mutation tests for SPEC-001 T10b (fetch library memory mode and credential
-# handling, resolver checks R1-R56, run entry check, evidence wrapper). Not
+# handling, resolver checks R1-R56, run entry check, evidence wrapper, G4
+# pin writer). Not
 # part of `make check`.
 #
 # Each mutation replaces one literal text (exactly one occurrence) in a copy
@@ -23,7 +24,7 @@ ids=()
 run_mut() {
 	local id="$1" file="$2" old="$3" new="$4" tests="$5" desc="$6" copy="$WORK/$1" content rest n t name only failed=""
 	mkdir -p "$copy"
-	cp -R "$ROOT/scripts" "$ROOT/tests" "$ROOT/cluster" "$copy/"
+	cp -R "$ROOT/scripts" "$ROOT/tests" "$ROOT/cluster" "$ROOT/Makefile" "$copy/"
 	content="$(cat "$copy/$file"; printf x)"
 	content="${content%x}"
 	rest="${content//"$old"/}"
@@ -61,6 +62,7 @@ mut() {
 
 FL=scripts/lib/fetch.sh RC=scripts/lib/resolve-core.sh RG=scripts/lib/resolve-g3a.sh
 RS=scripts/cluster/resolve-pins.sh WR=scripts/cluster/t10b-evidence.sh
+WS=scripts/cluster/write-pins.sh WT=write_pins_test.sh
 L=fetch_lib_test.sh R=resolve_pins_test.sh E=t10b_evidence_test.sh
 T='true ||'
 
@@ -274,6 +276,40 @@ mut W4 $WR '((rc == 0)) || refuse "$rc" "resolver exited $rc"' ':' "$E" "a faile
 mut W5 $WR '>>"$EV" 2>/dev/null || refuse "$(code_or 70)"' '>>"$EV" 2>/dev/null || true' "$E" "failed append ignored"
 mut W6 $WR $'refuse() { # CODE REASON\n\trm -f "$RUN_DIR/marker.pending"' $'refuse() { # CODE REASON\n\t:' "$E" "marker.pending kept after a refusal"
 mut W7 $WR '&& ! -L "$RUN_DIR/stage-manifest.sha256" ]]' ' ]]' "$E" "stage-manifest.sha256 may be a symlink when run.ok is published"
+# ---- G4 pin writer (design: bin/handoff/2026-12-13-g4-proposal.md, revision 2)
+mut P1 $WS 'rp_verify_run "$g3b"' 'true "$g3b"' "$WT:entry" "G3b run entry check skipped"
+mut P2 $WS 'rp_verify_run "$LAB_ROOT/bin/t10b/$g3a_id"' 'true' "$WT:entry" "G3a run entry check skipped"
+mut P3 $WS '[[ "${BASH_REMATCH[2]}" == "$RUN" ]] ||' "$T" "$WT:pins" "header naming another G3b run accepted"
+mut P4 $WS "WP_G3B_RE='^[0-9]{8}T[0-9]{6}Z-artifacts-" "WP_G3B_RE='^[0-9]{8}T[0-9]{6}Z-[a-z]+-" "$WT:ids" "G3b run id regex without its phase"
+mut P5 $WS "Z-artifacts-[0-9a-f]{6}\$'" "Z-artifacts-[0-9a-f]{6}'" "$WT:ids" "G3b run id regex not anchored at the end"
+mut P6 $WS "WP_G3A_RE='^[0-9]{8}T[0-9]{6}Z-metadata-" "WP_G3A_RE='^[0-9]{8}T[0-9]{6}Z-[a-z]+-" "$WT:pins" "G3a run id regex without its phase"
+mut P7 $WS '|| wp_die "the run lists metadata.env' '|| true "x' "$WT:entry" "a run listing metadata.env accepted as G3b"
+mut P8 $WS '[[ " ${LAB_CLUSTER_DEF_PINS[*]} " == *" $k "* ]] ||' "$T" "$WT:pins" "a non-pin key in proposed-pins.env accepted"
+mut P9 $WS '! grep -q "^$k=" "$WP_DEF" || wp_die "pins already written' 'true || wp_die "pins already written' "$WT:def,success" "pins already written not checked"
+mut P10 $WS '[[ "$(tail -n 3 "$WP_DEF")" == "$WP_PENDING" &&' '[[' "$WT:def" "pending block not required"
+mut P11 $WS '[[ "$(rp_sha "$staged")" == "$WP_P_OBS_FLANNEL_MANIFEST_SHA256" ]] ||' "$T" "$WT:manifest" "staged manifest hash not compared with its pin"
+mut P12 $WS '[[ "$images" == "$want" ]] || wp_die "staged' "$T wp_die \"staged" "$WT:manifest" "staged manifest images not checked"
+mut P13 $WS '[[ "$mname" =~ ^[A-Za-z0-9._-]+\.ya?ml$ && "$WP_MAN_REL" == "cluster/flannel/$mname" ]] ||' "$T" "$WT:manifest" "OBS_FLANNEL_MANIFEST outside cluster/flannel accepted"
+mut P14 $WS '[[ ! -L "$WP_MAN" && ! -e "$WP_MAN" ]] || wp_die "$WP_MAN_REL already exists' "$T wp_die \"\$WP_MAN_REL already exists" "$WT:manifest" "an existing manifest may be overwritten"
+mut P15 $WS '[[ ! -L "$WP_MAN" && ! -e "$WP_MAN" ]] || wp_die "$WP_MAN_REL already exists' '[[ ! -e "$WP_MAN" ]] || wp_die "$WP_MAN_REL already exists' "$WT:links" "a broken link at the manifest destination accepted"
+mut P16 $WS '[[ ! -L "$WP_CLUSTER" && -d' '[[ -d' "$WT:links" "cluster/ may be a link"
+mut P17 $WS '[[ ! -L "$WP_DEF" && -f "$WP_DEF" ]] || { say' '[[ -f "$WP_DEF" ]] || { say' "$WT:links" "cluster/obs-cluster.env may be a link"
+mut P18 $WS '[[ ! -L "$WP_FLDIR" ]] || { say' "$T { say" "$WT:links" "cluster/flannel link not refused before any check"
+mut P19 $WS 'LAB_CLUSTER_DEF_FILE="$WP_CAND" lab_check_host_closure 2>"$RP_TMP/closure" ||' "$T" "$WT:closure" "host closure not run on the candidate"
+mut P20 $WS '[[ "${!k}" == "${!v}" ]] || wp_die "candidate changes $k"' 'true' "$WT:faults" "candidate definition and sizes not compared"
+mut P21 $WS '[[ "${!k}" == "${!v}" ]] || wp_die "candidate pin' 'true || wp_die "candidate pin' "$WT:faults" "candidate pins not compared"
+mut P22 $WS '[[ -n "$WP_MAN_CREATED" ]] && rm -f "$WP_MAN"' ':' "$WT:closure" "manifest created by a failed run kept"
+mut P23 $WS $'if ((s == 1)); then\n\t\t\t# Read' $'if true; then\n\t\t\t# Read' "$WT:faults" "cleanup removes the manifest whatever the file state"
+mut P24 $WS $'if ((s == 1)); then\n\t\t\t# Read' $'if ((s != 0)); then\n\t\t\t# Read' "$WT:faults" "unreadable definition read as not published"
+mut P25 $WS '((s == 1)) || state=B' ':' "$WT:faults" "state B not reported after publication"
+mut P26 $WS 'if mkdir "$WP_LOCK" 2>/dev/null; then' 'if mkdir -p "$WP_LOCK" 2>/dev/null; then' "$WT:lock" "no lock: a second G4 run is not refused"
+mut P27 $WS $'else\n\tsay "REFUSED: lock' $'else\n\tWP_LOCK_OWNED=1\n\tsay "REFUSED: lock' "$WT:lock" "a refused run removes the other run's lock"
+mut P28 $WS '((rc != 0)) || rc=74' ':' "$WT:faults" "failed last evidence line ignored (exit 0)"
+mut P29 $WS 'tmp="$(mktemp "$WP_FLDIR/.write-pins.$WP_TMP_X")" ||' 'tmp="$WP_FLDIR/.write-pins.$WP_TMP_X"; (set -C; : >"$tmp") ||' "$WT:collision" "manifest temp reserved with noclobber on a fixed name (opens a FIFO)"
+mut P30 $WS 'tmp="$(mktemp "$WP_CLUSTER/.obs-cluster.env.write-pins.$WP_TMP_X")" ||' 'tmp="$WP_CLUSTER/.obs-cluster.env.write-pins.$WP_TMP_X"; (set -C; : >"$tmp") ||' "$WT:collision" "candidate temp reserved with noclobber on a fixed name (opens a FIFO)"
+mut P31 Makefile $'unexport RUN\n' '' "$WT:make" "RUN exported: make expands it for every recipe"
+mut P32 Makefile '@scripts/cluster/write-pins.sh --run "$$WP_RUN"' '@scripts/cluster/write-pins.sh --run $(RUN)' "$WT:make" "RUN interpolated into the recipe (parsed by the shell)"
+mut P33 $WS 'chmod 0644 "$WP_CAND" ||' 'true ||' "$WT:success" "published definition keeps mktemp's mode 0600"
 wait || true
 
 echo "| ID | Mutation | Result | Failing tests |"

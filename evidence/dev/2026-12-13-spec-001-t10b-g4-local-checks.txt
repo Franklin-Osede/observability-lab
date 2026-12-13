@@ -1,0 +1,103 @@
+SPEC-001 T10b G4 pin writer: local checks (no network, no real files written)
+date: 2026-12-13
+branch: spec-001-g4-write-pins, base ff0042f (main = origin/main), changes uncommitted
+design: bin/handoff/2026-12-13-g4-proposal.md revision 2 (git-ignored), Codex APPROVE 2026-12-13
+
+Files in the change:
+  scripts/cluster/write-pins.sh      new (G4 writer)
+  tests/write_pins_test.sh           new (fake root, fake curl/wget/gpg/gpgv/skopeo/crane that log and fail)
+  tests/mutation/spec001_t10b.sh     mutations P1-P28 added
+  Makefile                           cluster-write-pins, test-write-pins (added to check)
+  README.md, specs/001-lab-foundation/tasks.md
+
+make check: exit 0
+  ok  	github.com/Franklin-Osede/observability-lab/workload/incident-workload	1.513s
+  shellcheck: ok
+  guard tests: 63 passed, 0 failed
+  doctor tests: 40 passed, 0 failed
+  pins tests: 244 passed, 0 failed
+  fetch-inputs tests: 16 passed, 0 failed
+  fetch library tests: 38 passed, 0 failed
+  resolve-pins tests: 229 passed, 0 failed (204 cases)
+  t10b-evidence tests: 21 passed, 0 failed
+  write-pins tests: 166 passed, 0 failed
+  vms tests: 82 passed, 0 failed
+  label-nodes tests: 38 passed, 0 failed
+  load-image tests: 39 passed, 0 failed
+  deploy-workload tests: 47 passed, 0 failed
+
+make test-mutation-t10b: exit 0
+  mutations: 216, killed: 216, survived or not applied: 0
+
+G4 mutations (copied from the suite output):
+  | ID | Mutation | Result | Failing tests |
+  | P1 | G3b run entry check skipped | KILLED | write_pins_test.sh:entry |
+  | P2 | G3a run entry check skipped | KILLED | write_pins_test.sh:entry |
+  | P3 | header naming another G3b run accepted | KILLED | write_pins_test.sh:pins |
+  | P4 | G3b run id regex without its phase | KILLED | write_pins_test.sh:ids |
+  | P5 | G3b run id regex not anchored at the end | KILLED | write_pins_test.sh:ids |
+  | P6 | G3a run id regex without its phase | KILLED | write_pins_test.sh:pins |
+  | P7 | a run listing metadata.env accepted as G3b | KILLED | write_pins_test.sh:entry |
+  | P8 | a non-pin key in proposed-pins.env accepted | KILLED | write_pins_test.sh:pins |
+  | P9 | pins already written not checked | KILLED | write_pins_test.sh:def,success |
+  | P10 | pending block not required | KILLED | write_pins_test.sh:def |
+  | P11 | staged manifest hash not compared with its pin | KILLED | write_pins_test.sh:manifest |
+  | P12 | staged manifest images not checked | KILLED | write_pins_test.sh:manifest |
+  | P13 | OBS_FLANNEL_MANIFEST outside cluster/flannel accepted | KILLED | write_pins_test.sh:manifest |
+  | P14 | an existing manifest may be overwritten | KILLED | write_pins_test.sh:manifest |
+  | P15 | a broken link at the manifest destination accepted | KILLED | write_pins_test.sh:links |
+  | P16 | cluster/ may be a link | KILLED | write_pins_test.sh:links |
+  | P17 | cluster/obs-cluster.env may be a link | KILLED | write_pins_test.sh:links |
+  | P18 | cluster/flannel link not refused before any check | KILLED | write_pins_test.sh:links |
+  | P19 | host closure not run on the candidate | KILLED | write_pins_test.sh:closure |
+  | P20 | candidate definition and sizes not compared | KILLED | write_pins_test.sh:faults |
+  | P21 | candidate pins not compared | KILLED | write_pins_test.sh:faults |
+  | P22 | manifest created by a failed run kept | KILLED | write_pins_test.sh:closure |
+  | P23 | cleanup removes the manifest whatever the file state | KILLED | write_pins_test.sh:faults |
+  | P24 | unreadable definition read as not published | KILLED | write_pins_test.sh:faults |
+  | P25 | state B not reported after publication | KILLED | write_pins_test.sh:faults |
+  | P26 | no lock: a second G4 run is not refused | KILLED | write_pins_test.sh:lock |
+  | P27 | a refused run removes the other run's lock | KILLED | write_pins_test.sh:lock |
+  | P28 | failed last evidence line ignored (exit 0) | KILLED | write_pins_test.sh:faults |
+
+Points the implementation review asked for, and the cases that cover them
+(tests/write_pins_test.sh):
+  - A read error on cluster/obs-cluster.env during cleanup keeps the
+    manifest; it is removed only when the file is read and does not name it:
+    "definition unreadable at cleanup" (LAB_TEST_FAULT=unreadable-before-publish);
+    mutation P24 (read error treated as not published) killed.
+  - Signals before and after the mv show the two states: "signal before the
+    mv" (exit 143, state A: definition unchanged, no manifest, no temp, no
+    lock) and "signal-after-publish" (state B: definition holds the pins,
+    manifest kept, rerun refused). Mutation P23 killed.
+  - A run refused by the lock keeps the other run's lock and writes no
+    evidence: "lock held"; mutations P26, P27 killed.
+  - An evidence write failure gives a non-zero exit even without the last
+    line: "evidence write fails after the mv" (no write-pins-exit line,
+    exit non-zero) and "only the last evidence line fails" (exit 74,
+    RESULT: PINS WRITTEN kept); mutation P28 killed.
+  - The candidate keeps definition and sizes byte for byte, holds exactly
+    the 43 pins in list order and passes host closure before publication:
+    "success" checks; "candidate with a changed size" / "changed pin"
+    (LAB_TEST_FAULT=candidate-size, candidate-pin); "candidate fails host
+    closure"; mutations P19, P20, P21 killed.
+
+Checks without a killing mutation (stated, not hidden):
+  - The 43-line count of proposed-pins.env: implied by the parser (every
+    pin key present, no duplicate) plus the non-pin key refusal, so
+    removing it alone changes no outcome. Kept as written in the design.
+  - Manifest before definition: an order of whole steps, not one literal;
+    host closure on the candidate needs the manifest at its final path, so
+    the definition cannot be validated before the manifest exists.
+  - A failed evidence append in wp_log: removing that refusal still ends
+    with a non-zero exit, because the trap's last append then fails (74).
+
+Real files (not touched by any test; checked after the runs):
+  cluster/obs-cluster.env sha256 1c99c029de33efe2deddde7656bc1e9bd477ec5b9cda6da339d75d10a94365e7 (unchanged, equal to HEAD)
+  cluster/flannel: absent; bin/write-pins.lock: absent; no *-t10b-pins*.txt evidence file
+  G3b run.ok 20261212T165110Z-artifacts-a4b515 sha256 dd7b829e159eb2a5f9c930f632f622fc98c665a6b3bd5a3c58cfc4c48d8c01e6
+  G3a run.ok 20261210T214618Z-metadata-b5b74d sha256 d1c932e7d82c97b7f254e8bec2303141d1a077755ceada10b6ab48105b26d393
+
+Not checked: the G4 run on the real files (make cluster-write-pins
+RUN=20261212T165110Z-artifacts-a4b515), which needs its own approval; T10c
+(host closure on the committed definition) is a separate task.
