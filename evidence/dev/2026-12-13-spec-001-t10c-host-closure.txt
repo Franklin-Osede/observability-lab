@@ -1,0 +1,23 @@
+SPEC-001 T10c: host closure on the committed cluster/obs-cluster.env against the real bin/cache (no network)
+date: 2026-12-13T13:32:40Z
+branch: main
+commit: afd353e1b238323dc70b6f43dcd3465e0d50e1ff
+origin/main: afd353e1b238323dc70b6f43dcd3465e0d50e1ff
+tree: clean (git status --porcelain empty)
+sha256 cluster/obs-cluster.env: 4345306d4fd9ecaa6c6ba538422c3079007dfc40ada36477a2919d8c4ad86537
+sha256 cluster/flannel/kube-flannel-v0.28.11.yml: 25ec518adc9ae439ad193c5880e4848f3619329842a2eb6ba9f97f2330521f55
+bin/cache (directory name, file, file SHA-256):
+  1941362cbaa89dd591b99c32b050d82c583d3cd2e5fa63085d7017457ec5fca8 containerd.service 1941362cbaa89dd591b99c32b050d82c583d3cd2e5fa63085d7017457ec5fca8 match
+  50e24e1fb79e89116e939d90aa7738f7af48c442fa1bc2510131e0b39c50348e ubuntu-24.04-server-cloudimg-arm64.img 50e24e1fb79e89116e939d90aa7738f7af48c442fa1bc2510131e0b39c50348e match
+  7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d Release.key 7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d match
+  d6dcab36d1b6af1b72c7f0662e5fcf446a291271ba6006532b95c4144e19d428 runc.arm64 d6dcab36d1b6af1b72c7f0662e5fcf446a291271ba6006532b95c4144e19d428 match
+  dac15a0d412a24be8bfe6a40cec8f51829062725169f1e72ac7d120a891ef5b6 containerd-2.2.1-linux-arm64.tar.gz dac15a0d412a24be8bfe6a40cec8f51829062725169f1e72ac7d120a891ef5b6 match
+network stubs first on PATH: curl wget gpg gpgv skopeo crane 
+command: make cluster-check-inputs
+--- output
+host-closure: OK (43 pins, 5 file inputs, flannel manifest)
+--- end of output
+network stub calls: none
+tree after run: clean
+RESULT: HOST CLOSURE OK
+exit: 0

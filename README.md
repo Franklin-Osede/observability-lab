@@ -1,10 +1,16 @@
 # observability-lab
 
-A local laboratory for reproducible SRE incident experiments on Kubernetes:
-inject a fault, diagnose it with telemetry down to the Linux kernel, fix it by
-hand, and prove the recovery with numbers under the same offered load.
+A local laboratory for reproducible SRE incident experiments on Kubernetes.
+The goal is to inject a fault, diagnose it with telemetry down to the Linux
+kernel, fix it by hand, and prove the recovery with numbers under the same
+offered load.
 
-It backs the video series **SRE Incident Files**.
+That goal is not reached yet: no incident scenario, monitoring stack or
+dedicated cluster exists today. What runs today is the instrumented Go
+workload (locally with `make run`), the safety guard and its tests, the
+tooling checks, and the offline check of the pinned cluster inputs (see
+[Status](#status)). The first scenario (EP01, CPU throttling) and the video
+series **SRE Incident Files** it is meant to back are planned.
 
 > Minimal infrastructure. Deep diagnosis. Maximum evidence.
 
@@ -16,8 +22,8 @@ Lightweight Spec-Driven Development plus TDD plus controlled experiments:
 |---|---|---|
 | Specs | What to build and why | `specs/` |
 | Tests | Does the software behave? | `*_test.go`, `tests/` |
-| Experiments | Does the system behave? | `scenarios/`, `evidence/` |
-| Incidents | Can a human diagnose and recover it? | videos, postmortems |
+| Experiments | Does the system behave? | `evidence/` (`scenarios/` planned) |
+| Incidents | Can a human diagnose and recover it? | videos, postmortems (planned) |
 
 Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 [AGENTS.md](AGENTS.md).
@@ -26,7 +32,7 @@ Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 
 | Spec | Scope | Status |
 |---|---|---|
-| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs. Guard and doctor hardened for it (T9). VM lifecycle, typed pin list and host closure implemented and tested locally with fake tools (T10a). The resolver for the real pins is written and tested with fake tools (T10b code); its first nine network runs (G3a, 2026-12-07 to 2026-12-10) stopped at R8, R9, R23, R24c, R25a, R26b, R28, R31 and R53 without publishing `run.ok`; each cause is fixed, or removed by amendment A3, and tested locally; the tenth run (2026-12-10) verified all 39 checks and published `run.ok` ([evidence](evidence/dev/2026-12-10-spec-001-t10b-metadata-3.txt)). The first artefact run (G3b, 2026-12-12) stopped at R54 before any request because a clean checkout has no `bin/cache` ([evidence](evidence/dev/2026-12-12-spec-001-t10b-artifacts.txt)); after the fix, the second G3b run (2026-12-12) verified and cached all five file inputs and published `run.ok` and the proposed pins ([evidence](evidence/dev/2026-12-12-spec-001-t10b-artifacts-2.txt)). The G4 run (2026-12-13) wrote the 43 pins into `cluster/obs-cluster.env` and the flannel manifest into `cluster/flannel/` ([evidence](evidence/dev/2026-12-13-spec-001-t10b-pins.txt)). The recorded host-closure check of the committed file (T10c), bootstrap (T11) and provisioning not done yet. Monitoring pending, on `obs-w2` |
+| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Local part done. On the old cluster: doctor and guard passed, node roles applied (`node01` workload, `node02` platform). Amended 2026-12-06 to provision a dedicated cluster `obs-lab` (`obs-cp`, `obs-w1`, `obs-w2`) from pinned inputs. Guard and doctor hardened for it (T9). VM lifecycle, typed pin list and host closure implemented and tested locally with fake tools (T10a). The resolver for the real pins is written and tested with fake tools (T10b code); its first nine network runs (G3a, 2026-12-07 to 2026-12-10) stopped at R8, R9, R23, R24c, R25a, R26b, R28, R31 and R53 without publishing `run.ok`; each cause is fixed, or removed by amendment A3, and tested locally; the tenth run (2026-12-10) verified all 39 checks and published `run.ok` ([evidence](evidence/dev/2026-12-10-spec-001-t10b-metadata-3.txt)). The first artefact run (G3b, 2026-12-12) stopped at R54 before any request because a clean checkout has no `bin/cache` ([evidence](evidence/dev/2026-12-12-spec-001-t10b-artifacts.txt)); after the fix, the second G3b run (2026-12-12) verified and cached all five file inputs and published `run.ok` and the proposed pins ([evidence](evidence/dev/2026-12-12-spec-001-t10b-artifacts-2.txt)). The G4 run (2026-12-13) wrote the 43 pins into `cluster/obs-cluster.env` and the flannel manifest into `cluster/flannel/` ([evidence](evidence/dev/2026-12-13-spec-001-t10b-pins.txt)). The recorded host-closure check of the committed file against the cache passed offline (T10c, 2026-12-13, [evidence](evidence/dev/2026-12-13-spec-001-t10c-host-closure.txt)). Bootstrap (T11) and provisioning not done yet. Monitoring pending, on `obs-w2` |
 | [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done and review fixes applied; Linux timing check passes in a VM; on-node timing check fails on node01 of the old cluster (2 of 3 acceptance runs pass; 9 of 10 in a later characterisation; cause unconfirmed), to be re-run on `obs-w1`; image and deploy scripts prepared and tested locally with fake tools, not yet run on the lab; on-node calibration pending |
 | 003 CPU throttling | EP01 scenario | Not started (needs approval) |
 | 004 Experimental evidence | Repetitions, mitigation comparison | Planned (V2) |
@@ -100,9 +106,11 @@ make vms-status             # read-only: ownership, health and IPv4 of obs-cp, o
 make cluster-inputs         # network: download the pinned inputs into bin/cache (needs approval)
 ```
 
-The scripts behind these targets are tested only with fake `multipass` and
-`curl`; none has been run against real VMs or the network yet. The pins are
-not written yet (T10b), so `make cluster-check-inputs` refuses until then.
+The scripts behind these targets are tested with fake `multipass` and
+`curl`. None has been run against real VMs yet. The pins are written (T10b)
+and `make cluster-check-inputs` passed on them offline (T10c). The cached
+inputs came from the T10b resolver runs, not from `make cluster-inputs`,
+which has not been run.
 `scripts/cluster/vms.sh` creates, checks and deletes only `obs-cp`, `obs-w1`
 and `obs-w2`. It proves each VM belongs to this installation through a
 name-bound marker before touching it, and it deletes only with a typed
@@ -296,8 +304,13 @@ The G4 run (2026-12-13, revision `94abf7c`, G3b run
 (SHA-256 `25ec518adc9ae439ad193c5880e4848f3619329842a2eb6ba9f97f2330521f55`, images by digest). The definition and size
 lines are unchanged, the pins equal the proposed ones, and host closure
 passed on the new file before it replaced the old one
-([evidence](evidence/dev/2026-12-13-spec-001-t10b-pins.txt)). T10c, the recorded host-closure check of
-the committed file on `main` with its own evidence, is pending.
+([evidence](evidence/dev/2026-12-13-spec-001-t10b-pins.txt)). T10c then ran `make cluster-check-inputs`
+once on `main` at `afd353e`, with the network tools replaced by stubs (none
+was called), against the real `bin/cache`: the five cached files match their
+pins and the result was `host-closure: OK (43 pins, 5 file inputs, flannel
+manifest)`, exit 0
+([evidence](evidence/dev/2026-12-13-spec-001-t10c-host-closure.txt)). The
+pins are written and checked; T11 (bootstrap) is next.
 
 ## Lab setup (modifies the cluster, guarded)
 
