@@ -310,6 +310,10 @@ mut P30 $WS 'tmp="$(mktemp "$WP_CLUSTER/.obs-cluster.env.write-pins.$WP_TMP_X")"
 mut P31 Makefile $'unexport RUN\n' '' "$WT:make" "RUN exported: make expands it for every recipe"
 mut P32 Makefile '@scripts/cluster/write-pins.sh --run "$$WP_RUN"' '@scripts/cluster/write-pins.sh --run $(RUN)' "$WT:make" "RUN interpolated into the recipe (parsed by the shell)"
 mut P33 $WS 'chmod 0644 "$WP_CAND" ||' 'true ||' "$WT:success" "published definition keeps mktemp's mode 0600"
+mut P34 Makefile '--run "$$G3B_RUN" $(RESOLVE_OPTS)' '--run $(RUN) $(RESOLVE_OPTS)' "$E" "G3b: RUN interpolated into the recipe (parsed by the shell)"
+mut P35 Makefile '@[[ -n "$$G3B_RUN" ]]' '@[[ -n "$(RUN)" ]]' "$E" "G3b: RUN interpolated into the missing-value check"
+mut P36 Makefile $'cluster-resolve-pins-artifacts: export G3B_RUN = $(value RUN)\n' '' "$E" "G3b: G3B_RUN not exported (the run never reaches the wrapper)"
+mut P37 Makefile $'\t@[[ -n "$$G3B_RUN" ]] || { echo "RUN=<G3a run id> is required"; exit 2; }\n' '' "$E" "G3b: missing RUN not refused before the wrapper"
 wait || true
 
 echo "| ID | Mutation | Result | Failing tests |"

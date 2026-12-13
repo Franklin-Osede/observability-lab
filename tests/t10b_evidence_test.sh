@@ -135,5 +135,55 @@ rc=0
 out="$(env PATH="$SAFE_PATH" bash "$ROOT/scripts/cluster/t10b-evidence.sh" bogus 2>&1)" || rc=$?
 check "unknown phase: refused, no evidence file created" "$([[ $rc -eq 2 && -z $(find "$LAB_ROOT/evidence" -name '*bogus*') ]] && echo yes)"
 
+# ---- make: the G3b recipe passes RUN to the wrapper as one literal argument
+# A copy of the real Makefile with a fake wrapper that records its argv (one
+# NUL-terminated argument each). No network, no resolver.
+MK="$WORK/mk"
+mkdir -p "$MK/scripts/cluster" "$WORK/marks"
+cp "$ROOT/Makefile" "$MK/Makefile"
+cat >"$MK/scripts/cluster/t10b-evidence.sh" <<'FAKE'
+#!/usr/bin/env bash
+printf '%s\0' "$@" >"$(dirname "$0")/../../argv"
+FAKE
+chmod +x "$MK/scripts/cluster/t10b-evidence.sh"
+MKENV=(env -u RUN -u K8S_KEY_SHA256 -u UBUNTU_RELEASE -u FLANNEL_VERSION -u FLANNEL_MANIFEST_SHA256 -u REGISTRY_REDIRECT_HOST
+	-u MAKEFLAGS -u MAKELEVEL)
+# g3b [VAR=value...]: runs the target; rc, out; argv file removed first
+g3b() { rm -f "$MK/argv"; rc=0; out="$("${MKENV[@]}" "$@" 2>&1)" || rc=$?; }
+mk_g3b() { g3b make -s --no-print-directory -C "$MK" cluster-resolve-pins-artifacts "$@"; }
+# argv_is ARG...: the wrapper was called with exactly these arguments
+argv_is() {
+	[[ -f "$MK/argv" ]] || return 1
+	local -a got=()
+	while IFS= read -r -d '' a; do got+=("$a"); done <"$MK/argv"
+	[[ ${#got[@]} -eq $# ]] || return 1
+	local i=0
+	for a in "$@"; do [[ "${got[i]}" == "$a" ]] || return 1; i=$((i + 1)); done
+}
+G3A_ID=20261212T164848Z-metadata-1a2b3c
+
+mk_g3b RUN="$G3A_ID"
+check "make G3b, RUN=<G3a run>: exit 0, wrapper gets exactly: artifacts --run <id>" \
+	"$([[ $rc -eq 0 ]] && argv_is artifacts --run "$G3A_ID" && echo yes)"
+mk_g3b
+check "make G3b, RUN unset: exit 2, message, wrapper not called" \
+	"$([[ $rc -eq 2 && "$out" == *"RUN=<G3a run id> is required"* && ! -e $MK/argv ]] && echo yes)"
+mk_g3b RUN=
+check "make G3b, RUN empty: exit 2, message, wrapper not called" \
+	"$([[ $rc -eq 2 && "$out" == *"RUN=<G3a run id> is required"* && ! -e $MK/argv ]] && echo yes)"
+M="$WORK/marks"
+for v in "a b" "x; touch $M/a" "\$(touch $M/b)" "\`touch $M/c\`" "\$(shell touch $M/d)" "\${shell touch $M/e}" "a'b" 'a"b'; do
+	mk_g3b RUN="$v"
+	check "make G3b, RUN='$v': one literal argument, no command run" \
+		"$([[ $rc -eq 0 && -z "$(command ls -A "$M")" ]] && argv_is artifacts --run "$v" && echo yes)"
+done
+g3b RUN="$G3A_ID" make -s --no-print-directory -C "$MK" cluster-resolve-pins-artifacts
+check "make G3b, RUN from the environment: same argv" \
+	"$([[ $rc -eq 0 ]] && argv_is artifacts --run "$G3A_ID" && echo yes)"
+K64=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+mk_g3b RUN="$G3A_ID" K8S_KEY_SHA256="$K64"
+check "make G3b, with K8S_KEY_SHA256: options still passed after the run" \
+	"$([[ $rc -eq 0 ]] && argv_is artifacts --run "$G3A_ID" --k8s-key-sha256 "$K64" && echo yes)"
+
 echo "t10b-evidence tests: $pass passed, $failc failed"
 [[ $failc -eq 0 ]]

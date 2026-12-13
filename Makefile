@@ -91,10 +91,19 @@ RESOLVE_OPTS = $(if $(UBUNTU_RELEASE),--ubuntu-release $(UBUNTU_RELEASE)) \
 cluster-resolve-pins-metadata: ## NETWORK (G3a, needs approval): metadata into bin/t10b/<run>; FLANNEL_VERSION FLANNEL_MANIFEST_SHA256 required; optional UBUNTU_RELEASE K8S_KEY_SHA256 REGISTRY_REDIRECT_HOST
 	@scripts/cluster/t10b-evidence.sh metadata $(RESOLVE_OPTS)
 
+# RUN reaches the scripts of G3b and G4 as data: $(value RUN) is its text
+# unexpanded by make, exported under a target-specific name (G3B_RUN, WP_RUN)
+# and passed as one quoted argument, so neither make nor the shell parses it;
+# the script validates it before anything else. RUN itself is not exported:
+# make would expand it to build each recipe's environment, running any
+# $(shell ...) in the value.
+unexport RUN
+
 .PHONY: cluster-resolve-pins-artifacts
+cluster-resolve-pins-artifacts: export G3B_RUN = $(value RUN)
 cluster-resolve-pins-artifacts: ## NETWORK (G3b, needs approval): RUN=<G3a run> K8S_KEY_SHA256=<hex>; artefacts into bin/cache, proposed pins
-	@[[ -n "$(RUN)" ]] || { echo "RUN=<G3a run id> is required"; exit 2; }
-	@scripts/cluster/t10b-evidence.sh artifacts --run $(RUN) $(RESOLVE_OPTS)
+	@[[ -n "$$G3B_RUN" ]] || { echo "RUN=<G3a run id> is required"; exit 2; }
+	@scripts/cluster/t10b-evidence.sh artifacts --run "$$G3B_RUN" $(RESOLVE_OPTS)
 
 .PHONY: test-fetch-lib
 test-fetch-lib: ## Tests for the download library (fake curl; memory mode, credential handling)
@@ -109,12 +118,6 @@ test-t10b-evidence: ## Tests for the T10b evidence wrapper (closing outcomes, no
 	@tests/t10b_evidence_test.sh
 
 .PHONY: cluster-write-pins
-# RUN reaches the script as data: $(value RUN) is its text unexpanded by
-# make, exported as WP_RUN, and passed as one quoted argument, so the shell
-# never parses it; write-pins.sh validates it before anything else. RUN
-# itself is not exported: make would expand it to build each recipe's
-# environment, running any $(shell ...) in the value.
-unexport RUN
 cluster-write-pins: export WP_RUN = $(value RUN)
 cluster-write-pins: ## G4 (no network; writes cluster/, needs approval): RUN=<G3b run>; pins into cluster/obs-cluster.env, flannel manifest into cluster/flannel
 	@[[ -n "$$WP_RUN" ]] || { echo "RUN=<G3b run id> is required"; exit 2; }
