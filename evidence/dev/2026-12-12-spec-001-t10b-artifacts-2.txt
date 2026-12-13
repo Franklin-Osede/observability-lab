@@ -1,0 +1,60 @@
+SPEC-001 T10b resolver, phase artifacts (G3b)
+run-id: 20261212T165110Z-artifacts-a4b515
+date (UTC): 2026-12-12T16:51:10Z
+revision: 176de1eba1ffd8dbdd7dbd8d8b63c7444fa983c1
+working tree: clean except this run's evidence evidence/dev/2026-12-12-spec-001-t10b-artifacts-2.txt (untracked)
+tool curl: curl 8.7.1 (x86_64-apple-darwin26.0) libcurl/8.7.1 (SecureTransport) LibreSSL/3.3.6 zlib/1.2.12 nghttp2/1.69.0
+tool gpgv: gpgv (GnuPG) 2.5.24
+tool gpg: gpg (GnuPG) 2.5.24
+tool jq: jq-1.8.2
+tool shasum: 6.02
+tool tar: bsdtar 3.5.3 - libarchive 3.7.4 zlib/1.2.12 liblzma/5.4.3 bz2lib/1.0.8 
+tool ar: present (no version option)
+tool zstd: *** Zstandard CLI (64-bit) v1.5.7, by Yann Collet ***
+inputs: UBUNTU_RELEASE=none FLANNEL_VERSION=none FLANNEL_MANIFEST_SHA256=none K8S_KEY_SHA256=7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d REGISTRY_REDIRECT_HOST=none RUN=20261210T214618Z-metadata-b5b74d
+Ubuntu signing key source (O1): https://ubuntu.com/docs/public-images/public-images-how-to/verify-image-checksum/ read 2026-12-07
+--- BEFORE STATE
+staging: bin/t10b/20261212T165110Z-artifacts-a4b515 (did not exist)
+existing run: 20261207T210536Z-metadata-537ae3
+existing run: 20261208T071818Z-metadata-baa947
+existing run: 20261208T075315Z-metadata-a8ef32
+existing run: 20261208T134816Z-metadata-80bc78
+existing run: 20261208T184415Z-metadata-c2065d
+existing run: 20261209T170429Z-metadata-9bba4d
+existing run: 20261209T193104Z-metadata-6bd058
+existing run: 20261210T074934Z-metadata-6cd363
+existing run: 20261210T205102Z-metadata-b6bf16
+existing run: 20261210T214618Z-metadata-b5b74d
+existing run: 20261212T123554Z-artifacts-2982fb
+cache: bin/cache
+cluster/obs-cluster.env sha256: 1c99c029de33efe2deddde7656bc1e9bd477ec5b9cda6da339d75d10a94365e7
+--- END BEFORE STATE
+  ok: G3a run 20261210T214618Z-metadata-b5b74d: run.ok, manifest hash, every staged file and its evidence (evidence/dev/2026-12-10-spec-001-t10b-metadata-3.txt) verified
+R54 GET https://github.com/containerd/containerd/releases/download/v2.2.1/containerd-2.2.1-linux-arm64.tar.gz hops: github.com:302 release-assets.githubusercontent.com:200 -> dac15a0d412a24be8bfe6a40cec8f51829062725169f1e72ac7d120a891ef5b6
+  ok: OBS_CONTAINERD: downloaded into the cache, SHA-256 equals the G3a record
+R55 GET https://github.com/opencontainers/runc/releases/download/v1.3.4/runc.arm64 hops: github.com:302 release-assets.githubusercontent.com:200 -> d6dcab36d1b6af1b72c7f0662e5fcf446a291271ba6006532b95c4144e19d428
+  ok: OBS_RUNC: downloaded into the cache, SHA-256 equals the G3a record
+  ok: runc.arm64 signed by C9C370B246B09F6DBCFC744C34401015D1D2D386 (signing key B64E4955B29FA3D463F2A9062897FAD2B7E9446F), a key of the runc repository keyring (same origin)
+R56 GET https://cloud-images.ubuntu.com/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-arm64.img hops: cloud-images.ubuntu.com:200 -> 50e24e1fb79e89116e939d90aa7738f7af48c442fa1bc2510131e0b39c50348e
+  ok: OBS_IMAGE: downloaded into the cache, SHA-256 equals the G3a record
+  ok: OBS_K8S_APT_KEY: published from the G3a staging into the cache (hash equals the record)
+  ok: OBS_CONTAINERD_UNIT: published from the G3a staging into the cache (hash equals the record)
+  ok: flannel manifest rewritten with digest references: kube-flannel-v0.28.11.yml 25ec518adc9ae439ad193c5880e4848f3619329842a2eb6ba9f97f2330521f55
+  ok: S2: proposed pins parse (43 keys); every file input cached and matching; cache difference exactly the expected entries; cluster/obs-cluster.env unchanged
+--- AFTER STATE
+staging: bin/t10b/20261212T165110Z-artifacts-a4b515
+  kube-flannel-v0.28.11.yml 4660 25ec518adc9ae439ad193c5880e4848f3619329842a2eb6ba9f97f2330521f55
+  proposed-pins.env 3809 08c08a9973e610595d85e0c1b95e6d7316c38b8f5497c018938ec16d93aa5657
+  provenance.tsv 6286 ce54647223ce511c415e3e59d8bda4a36e3f20e7667125674d2d75e9e30f6f70
+  stage-manifest.sha256 257 939a3fa0a9422728793af2311877e440415d7226dba81f2433c3f7d79d9d5a56
+cache: bin/cache
+  1941362cbaa89dd591b99c32b050d82c583d3cd2e5fa63085d7017457ec5fca8/containerd.service 1248 1941362cbaa89dd591b99c32b050d82c583d3cd2e5fa63085d7017457ec5fca8
+  50e24e1fb79e89116e939d90aa7738f7af48c442fa1bc2510131e0b39c50348e/ubuntu-24.04-server-cloudimg-arm64.img 616522752 50e24e1fb79e89116e939d90aa7738f7af48c442fa1bc2510131e0b39c50348e
+  7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d/Release.key 1738 7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d
+  d6dcab36d1b6af1b72c7f0662e5fcf446a291271ba6006532b95c4144e19d428/runc.arm64 12190824 d6dcab36d1b6af1b72c7f0662e5fcf446a291271ba6006532b95c4144e19d428
+  dac15a0d412a24be8bfe6a40cec8f51829062725169f1e72ac7d120a891ef5b6/containerd-2.2.1-linux-arm64.tar.gz 32135592 dac15a0d412a24be8bfe6a40cec8f51829062725169f1e72ac7d120a891ef5b6
+cache difference: added: [1941362cbaa89dd591b99c32b050d82c583d3cd2e5fa63085d7017457ec5fca8/containerd.service 50e24e1fb79e89116e939d90aa7738f7af48c442fa1bc2510131e0b39c50348e/ubuntu-24.04-server-cloudimg-arm64.img 7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d/Release.key d6dcab36d1b6af1b72c7f0662e5fcf446a291271ba6006532b95c4144e19d428/runc.arm64 dac15a0d412a24be8bfe6a40cec8f51829062725169f1e72ac7d120a891ef5b6/containerd-2.2.1-linux-arm64.tar.gz] changed: [] removed: []
+--- END AFTER STATE
+checks verified: 9
+RESULT: CHECKS VERIFIED (9 checks; marker pending)
+resolver-exit: 0
