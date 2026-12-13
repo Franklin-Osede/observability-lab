@@ -78,6 +78,19 @@ cp "$WORK/manifest.orig" "$M"
 set_manifest "      - image: $FL" "      - image: $FLC" "      - image: docker.io/library/busybox@sha256:$(printf '%064d' 7)"
 expect_fail "flannel manifest with an extra image" "are not exactly the pinned flannel images"
 cp "$WORK/manifest.orig" "$M"
+# Quoted images are read too: the two pinned images quoted pass, and a third
+# quoted image is refused by name, with the manifest pin updated each time.
+EXTRA="registry.example/extra@sha256:$(printf '%064d' 7)"
+set_manifest "      - image: \"$FL\"" "      - image: '$FLC'"
+closure
+if [[ $rc -eq 0 ]]; then ok "flannel manifest with the pinned images quoted: closure passes"; else no "quoted pinned images: $out"; fi
+reset; cp "$WORK/manifest.orig" "$M"
+set_manifest "      - image: $FL" "      - image: $FLC" "      - image: \"$EXTRA\""
+expect_fail "flannel manifest with a third image in double quotes" "$EXTRA"
+cp "$WORK/manifest.orig" "$M"
+set_manifest "      - image: $FL" "      - image: $FLC" "      - image: '$EXTRA'"
+expect_fail "flannel manifest with a third image in single quotes" "$EXTRA"
+cp "$WORK/manifest.orig" "$M"
 
 # ---- URL rules
 pins_set OBS_CONTAINERD_URL https://evil.example.com/containerd-2.2.1-linux-arm64.tar.gz
@@ -99,16 +112,26 @@ expect_fail "unknown key" "unknown key OBS_UNKNOWN_PIN"
 dup="$(grep '^OBS_RUNC_VERSION=' "$PIN_DEF")"; echo "$dup" >>"$PIN_DEF"
 expect_fail "duplicate pin" "duplicate key OBS_RUNC_VERSION"
 
-# ---- the repository file: definition and sizes valid, pins not written yet (T10b)
+# ---- the repository file: every key of every group, typed (pins written by
+# G4, 2026-12-13), and the committed flannel manifest present as a regular
+# file whose SHA-256 is its pin. Its images are read by lab_check_host_closure
+# (tested above on the fixture); closure against the real cache (bin/cache,
+# not in git) is T10c, recorded with its own evidence.
 rc=0
-out="$(env -u LAB_ROOT bash -c "source '$ROOT/scripts/lib/guard.sh' && lab_read_cluster_def \"\$LAB_CLUSTER_DEF_FILE\" definition sizes" 2>&1)" || rc=$?
-if [[ $rc -eq 0 ]]; then ok "repository cluster/obs-cluster.env: definition and sizes parse"; else no "repository file: $out"; fi
+out="$(env -u LAB_ROOT bash -c "source '$ROOT/scripts/lib/guard.sh' && lab_read_cluster_def \"\$LAB_CLUSTER_DEF_FILE\" definition sizes pins" 2>&1)" || rc=$?
+if [[ $rc -eq 0 ]]; then ok "repository cluster/obs-cluster.env: definition, sizes and the ${#LAB_CLUSTER_DEF_PINS[@]} pins parse"; else no "repository file: $out"; fi
 rc=0
-out="$(env -u LAB_ROOT bash -c "source '$ROOT/scripts/lib/guard.sh' && lab_check_host_closure" 2>&1)" || rc=$?
-if [[ $rc -ne 0 && "$out" == *"missing key OBS_IMAGE_URL"* ]]; then
-	ok "repository cluster/obs-cluster.env: host closure refuses until T10b writes the pins"
+# shellcheck disable=SC2016 # the inner script is single-quoted on purpose
+out="$(env -u LAB_ROOT bash -c '
+	source "'"$ROOT"'/scripts/lib/guard.sh" && lab_read_cluster_def "$LAB_CLUSTER_DEF_FILE" pins || exit 1
+	f="$LAB_ROOT/$OBS_FLANNEL_MANIFEST"
+	[[ -f "$f" && ! -L "$f" ]] || { echo "manifest $OBS_FLANNEL_MANIFEST is not a regular file"; exit 1; }
+	[[ "$(lab_sha256_file "$f")" == "$OBS_FLANNEL_MANIFEST_SHA256" ]] || { echo "manifest hash differs from its pin"; exit 1; }
+' 2>&1)" || rc=$?
+if [[ $rc -eq 0 ]]; then
+	ok "repository flannel manifest: a regular file that hashes to its pin"
 else
-	no "repository file closure: rc=$rc $out"
+	no "repository flannel manifest: rc=$rc $out"
 fi
 
 echo "pins tests: $pass passed, $failc failed"

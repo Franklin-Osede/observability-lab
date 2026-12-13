@@ -1,0 +1,13 @@
+G4 write-pins (SPEC-001 T10b): writes the pins of a G3b run into cluster/obs-cluster.env. No network.
+date: 2026-12-13T10:29:26Z
+revision: 94abf7cb9a9d121de40ab91d66cd73d46d8b9417
+run: 20261212T165110Z-artifacts-a4b515
+  ok: G3b run 20261212T165110Z-artifacts-a4b515: run.ok, manifest hash, every staged file and its evidence (evidence/dev/2026-12-12-spec-001-t10b-artifacts-2.txt) verified
+  ok: G3a run 20261210T214618Z-metadata-b5b74d: run.ok, manifest hash, every staged file and its evidence (evidence/dev/2026-12-10-spec-001-t10b-metadata-3.txt) verified
+  ok: proposed-pins.env: exactly the 43 pin keys, typed values (project parser)
+  ok: cluster/obs-cluster.env: definition and sizes valid, no pin, pending block at the end (sha256 1c99c029de33efe2deddde7656bc1e9bd477ec5b9cda6da339d75d10a94365e7)
+  ok: cluster/flannel/kube-flannel-v0.28.11.yml written from the staging: sha256 25ec518adc9ae439ad193c5880e4848f3619329842a2eb6ba9f97f2330521f55, images by digest
+  ok: candidate: definition and sizes unchanged, exactly the 43 proposed pins, host closure passed (sha256 4345306d4fd9ecaa6c6ba538422c3079007dfc40ada36477a2919d8c4ad86537)
+  ok: cluster/obs-cluster.env replaced: sha256 before 1c99c029de33efe2deddde7656bc1e9bd477ec5b9cda6da339d75d10a94365e7, after 4345306d4fd9ecaa6c6ba538422c3079007dfc40ada36477a2919d8c4ad86537
+RESULT: PINS WRITTEN (43 pins, cluster/flannel/kube-flannel-v0.28.11.yml)
+write-pins-exit: 0
