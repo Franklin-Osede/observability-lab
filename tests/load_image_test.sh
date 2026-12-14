@@ -148,7 +148,12 @@ node_changed() { grep -Eq 'mktemp|transfer|images import' "$FAKE_LOG"; }
 # ---- library
 got=$(tar_image_digests "$TAR")
 expect "tar_image_digests returns manifest and config digests" "$([[ "$got" == "$M $C" ]] && echo yes)"
-bad="$WORK/bad.tar"; d=$(mktemp -d); tar -xf "$TAR" -C "$d"; printf 'x' >>"$d/blobs/sha256/${C#sha256:}"; tar -cf "$bad" -C "$d" .
+# Control: the same unpack and repack, without tampering, is accepted, so the
+# refusal below comes from the altered blob and not from the archive layout
+# (GNU tar would store "./index.json" if the repack named "." instead).
+ok="$WORK/repacked.tar"; d=$(mktemp -d); tar -xf "$TAR" -C "$d"; tar -cf "$ok" -C "$d" index.json manifest.json oci-layout blobs
+expect "tar_image_digests accepts an untampered repack (control for the next case)" "$([[ "$(tar_image_digests "$ok")" == "$M $C" ]] && echo yes)"
+bad="$WORK/bad.tar"; d=$(mktemp -d); tar -xf "$TAR" -C "$d"; printf 'x'>>"$d/blobs/sha256/${C#sha256:}"; tar -cf "$bad" -C "$d" index.json manifest.json oci-layout blobs
 rc=0; out=$(tar_image_digests "$bad" 2>&1) || rc=$?
 expect "tar_image_digests rejects a config blob that does not hash to its name" "$([[ $rc -ne 0 && $out == *"config blob hash"* ]] && echo yes)"
 idx='{"manifests":[{"digest":"sha256:'"$(printf '%064d' 1)"'","platform":{"os":"linux","architecture":"amd64"}},{"digest":"'"$M"'","platform":{"os":"linux","architecture":"arm64"}}]}'

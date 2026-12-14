@@ -1,0 +1,79 @@
+# make check on macOS and Ubuntu. No secrets, read-only token, no cluster:
+# every test uses fake tools. Actions are pinned by commit SHA and ShellCheck
+# by version and SHA-256 (the digests GitHub publishes for the v0.11.0 assets),
+# the same rule as the lab's own pins. The mutation suites are slow and stay
+# out of CI (make test-mutation-t9, -t10a, -t10b run locally).
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            shellcheck_asset: shellcheck-v0.11.0.linux.x86_64.tar.xz
+            shellcheck_sha256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+          - os: macos-latest
+            shellcheck_asset: shellcheck-v0.11.0.darwin.aarch64.tar.xz
+            shellcheck_sha256: 56affdd8de5527894dca6dc3d7e0a99a873b0f004d7aabc30ae407d3f48b0a79
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: workload/incident-workload/go.mod
+
+      - name: Install tools (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends jq gnupg xz-utils zstd binutils
+
+      - name: Install tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install bash jq gnupg zstd xz
+
+      - name: Install ShellCheck (pinned)
+        env:
+          ASSET: ${{ matrix.shellcheck_asset }}
+          SHA256: ${{ matrix.shellcheck_sha256 }}
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/sc.tar.xz" "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/$ASSET"
+          echo "$SHA256  $RUNNER_TEMP/sc.tar.xz" | shasum -a 256 -c -
+          tar -C "$RUNNER_TEMP" -xJf "$RUNNER_TEMP/sc.tar.xz"
+          echo "$RUNNER_TEMP/shellcheck-v0.11.0" >>"$GITHUB_PATH"
+
+      # make lint skips ShellCheck when it is missing; CI must not.
+      - name: Require ShellCheck 0.11.0
+        run: |
+          v="$(shellcheck --version | sed -n 's/^version: //p')"
+          echo "shellcheck $v at $(command -v shellcheck)"
+          [[ "$v" == 0.11.0 ]] || { echo "ShellCheck 0.11.0 required, found '${v:-none}'"; exit 1; }
+
+      - name: Tool versions
+        run: |
+          uname -srm
+          bash --version | head -1
+          make --version | head -1
+          go version
+          jq --version
+          tar --version | head -1
+          sed --version 2>/dev/null | head -1 || echo "sed: BSD"
+
+      - name: make check
+        run: make check

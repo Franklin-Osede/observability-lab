@@ -36,8 +36,10 @@ echo "multipass $*" >>"$FAKE_LOG"
 printf '%s\n' "${FAKE_CGROUP-cgroup2fs}"
 FAKE
 for t in go git make jq curl helm k6 docker shellcheck; do printf '#!/bin/sh\nexit 0\n' >"$WORK/bin/$t"; done
-ln -s "$BASH" "$WORK/bin/bash"
 chmod +x "$WORK/bin/"*
+# Link bash after the chmod: chmod follows the link, and a system bash is
+# owned by root (on Linux, /usr/bin/bash), so chmod through it would fail.
+ln -s "$BASH" "$WORK/bin/bash"
 # A second tool dir without multipass, for the "not installed" case.
 for f in "$WORK/bin/"*; do [[ "$(basename "$f")" == multipass ]] || ln -s "$f" "$WORK/nomp/"; done
 SAFE_PATH="$WORK/bin:/usr/bin:/bin"

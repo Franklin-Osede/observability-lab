@@ -62,7 +62,10 @@ the commands to create the cluster will be added here when they exist.
 
 ## Quick start (local, no cluster)
 
-Requirements: Go 1.26+, make, jq, curl; `shellcheck` optional.
+Requirements: Go 1.26+, bash 4+, make, jq, curl, gnupg, zstd, xz and `ar`
+(binutils on Linux); `shellcheck` optional (0.11.0 is the version used here).
+`make check` needs no cluster and no network. The lab itself (VMs and pinned
+cluster inputs, all arm64) targets a macOS host on Apple Silicon only.
 
 ```bash
 make help              # list targets

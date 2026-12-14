@@ -49,7 +49,7 @@ test-label-nodes: ## Tests for the node-labelling script (fake kubectl)
 .PHONY: lint
 lint: ## shellcheck all scripts (skipped with a warning if not installed)
 	@if command -v shellcheck >/dev/null; then shellcheck -x $(SHELL_SCRIPTS) && echo "shellcheck: ok"; \
-	else echo "shellcheck not installed: skipping (brew install shellcheck)"; fi
+	else echo "shellcheck not installed: skipping (install shellcheck to lint)"; fi
 
 ##@ obs-lab inputs and VMs (SPEC-001 T10a)
 .PHONY: cluster-check-inputs

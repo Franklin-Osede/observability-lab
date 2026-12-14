@@ -29,3 +29,7 @@ lab_fixture() {
 	FIX_PIN="--kubeconfig $FIX_KUBECONFIG --context lab"
 	export FIX_KUBECONFIG FIX_ENV FIX_OLD_ENV FIX_PIN
 }
+
+# sedi SCRIPT FILE: edit FILE in place with sed, on BSD (macOS) and GNU sed
+# alike. `sed -i ''` is BSD only: GNU sed reads '' as a file name.
+sedi() { sed -i.bak "$1" "$2" && rm -f "$2.bak"; }

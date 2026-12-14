@@ -78,7 +78,7 @@ check "everything already cached: zero requests" "$([[ $rc -eq 0 && ! -s $FAKE_L
 
 empty_cache; direct_routes
 R=https://release-assets.githubusercontent.com/github-production-release-asset/1/containerd
-sed -i '' "s#^$(url_of OBS_CONTAINERD) .*#$(url_of OBS_CONTAINERD) 302 $R#" "$FAKE_ROUTES"
+sedi "s#^$(url_of OBS_CONTAINERD) .*#$(url_of OBS_CONTAINERD) 302 $R#" "$FAKE_ROUTES"
 echo "$R 200 $(content_file OBS_CONTAINERD)" >>"$FAKE_ROUTES"
 run OBS_CONTAINERD
 check "GitHub release redirect to an allowed host: cached, hops reported" \
@@ -88,7 +88,7 @@ check "  both hops: curl -q first and --globoff" \
 
 empty_cache; direct_routes
 K=https://prod-cdn.packages.k8s.io/repositories/isv:/kubernetes:/core:/stable:/v1.37/deb/Release.key
-sed -i '' "s#^$(url_of OBS_K8S_APT_KEY) .*#$(url_of OBS_K8S_APT_KEY) 302 $K#" "$FAKE_ROUTES"
+sedi "s#^$(url_of OBS_K8S_APT_KEY) .*#$(url_of OBS_K8S_APT_KEY) 302 $K#" "$FAKE_ROUTES"
 echo "$K 200 $(content_file OBS_K8S_APT_KEY)" >>"$FAKE_ROUTES"
 run OBS_K8S_APT_KEY
 check "APT key redirect to prod-cdn.packages.k8s.io: cached" "$([[ $rc -eq 0 && -f "$(cached OBS_K8S_APT_KEY)" ]] && echo yes)"
@@ -96,7 +96,7 @@ check "APT key redirect to prod-cdn.packages.k8s.io: cached" "$([[ $rc -eq 0 && 
 # ---- refusals
 redirect_case() { # NAME PREFIX LOCATION EXPECTED-TEXT
 	empty_cache; direct_routes
-	sed -i '' "s#^$(url_of "$2") .*#$(url_of "$2") 302 $3#" "$FAKE_ROUTES"
+	sedi "s#^$(url_of "$2") .*#$(url_of "$2") 302 $3#" "$FAKE_ROUTES"
 	echo "$3 200 $(content_file "$2")" >>"$FAKE_ROUTES"
 	run "$2"
 	check "$1" "$([[ $rc -ne 0 && $out == *"$4"* && ! -e "$(cached "$2")" && $(leftovers) -eq 0 ]] && ! grep -qF -- "$3" "$FAKE_LOG" && echo yes)"
@@ -111,7 +111,7 @@ redirect_case "relative redirect: refused" OBS_RUNC /download/runc "non-https or
 
 empty_cache; direct_routes
 H=https://objects.githubusercontent.com/hop
-sed -i '' "s#^$(url_of OBS_RUNC) .*#$(url_of OBS_RUNC) 302 ${H}1#" "$FAKE_ROUTES"
+sedi "s#^$(url_of OBS_RUNC) .*#$(url_of OBS_RUNC) 302 ${H}1#" "$FAKE_ROUTES"
 printf '%s\n' "${H}1 302 ${H}2" "${H}2 302 ${H}3" "${H}3 302 ${H}4" "${H}4 200 $(content_file OBS_RUNC)" >>"$FAKE_ROUTES"
 run OBS_RUNC
 check "more than 3 redirects: refused before the 4th hop is requested" \
@@ -119,7 +119,7 @@ check "more than 3 redirects: refused before the 4th hop is requested" \
 
 empty_cache; direct_routes
 printf 'tampered' >"$WORK/content/tampered"
-sed -i '' "s#^$(url_of OBS_CONTAINERD_UNIT) .*#$(url_of OBS_CONTAINERD_UNIT) 200 $WORK/content/tampered#" "$FAKE_ROUTES"
+sedi "s#^$(url_of OBS_CONTAINERD_UNIT) .*#$(url_of OBS_CONTAINERD_UNIT) 200 $WORK/content/tampered#" "$FAKE_ROUTES"
 run OBS_CONTAINERD_UNIT
 check "checksum mismatch: file discarded, nothing left in the cache" \
 	"$([[ $rc -ne 0 && $out == *"does not match the pin"* && ! -e "$(cached OBS_CONTAINERD_UNIT)" && $(leftovers) -eq 0 ]] && echo yes)"

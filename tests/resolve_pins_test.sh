@@ -574,12 +574,20 @@ c_deb_zst_missing() {
 	cni_pkg "bridge host-local loopback portmap" zst
 	mkdir -p "$C/bin"
 	for f in "$BASE"/bin/*; do [[ "$(basename "$f")" == zstd ]] || ln -s "$f" "$C/bin/"; done
-	SAFE_PATH="$C/bin:/usr/bin:/bin" g3a
+	# The system dirs may hold a real zstd (Ubuntu: /usr/bin/zstd), so they are
+	# not on this PATH; $C/sys links every system tool except zstd*.
+	mkdir -p "$C/sys"
+	for f in /usr/bin/* /bin/*; do
+		case "$(basename "$f")" in zstd*) continue ;; esac
+		[[ -e "$C/sys/$(basename "$f")" ]] || ln -s "$f" "$C/sys/"
+	done
+	check "R10 precondition: no zstd on the closed PATH" "$([[ -z "$(PATH="$C/bin:$C/sys" command -v zstd)" ]] && echo yes)"
+	SAFE_PATH="$C/bin:$C/sys" g3a
 	check "R10 data.tar.zst without zstd: refused, cache unchanged" "$(fails_g3a R10 "needs zstd" && echo yes)"
 }
 c_deb_two_members() {
 	t10b_cni_deb xz "bridge host-local loopback portmap"
-	sed -i '' '1s/.*/FAKEDEB data.tar.xz data.tar.gz/' "$T10B_DEB"
+	sedi '1s/.*/FAKEDEB data.tar.xz data.tar.gz/' "$T10B_DEB"
 	t10b_packages ""
 	t10b_set_body "$T10B_APT/arm64/kubernetes-cni_1.7.1-1.1_arm64.deb" "$T10B_DEB"
 	g3a
@@ -1320,7 +1328,7 @@ b_runok_symlink() {
 	b_refused "G3b with run.ok as a symlink: refused" "run.ok missing or not a regular file"
 }
 b_runok_other_m() {
-	sed -i '' "s/^manifest-sha256: .*/manifest-sha256: $ZERO64/" "$G3A_DIR/run.ok"
+	sedi "s/^manifest-sha256: .*/manifest-sha256: $ZERO64/" "$G3A_DIR/run.ok"
 	g3b
 	b_refused "G3b with run.ok naming another manifest hash: refused" "stage-manifest.sha256 differs from run.ok"
 }
@@ -1341,17 +1349,17 @@ b_evidence_symlink() {
 	b_refused "G3b when the G3a evidence is a symlink: refused" "evidence named in run.ok is a link"
 }
 b_evidence_other_runid() {
-	sed -i '' 's/^run-id: .*/run-id: 20261209T000000Z-metadata-000000/' "$(G3A_EV)"
+	sedi 's/^run-id: .*/run-id: 20261209T000000Z-metadata-000000/' "$(G3A_EV)"
 	g3b
 	b_refused "G3b when the G3a evidence names another run-id: refused" "exactly one run-id line naming"
 }
 b_evidence_two_runid() {
-	sed -i '' '/^run-id: /p' "$(G3A_EV)"
+	sedi '/^run-id: /p' "$(G3A_EV)"
 	g3b
 	b_refused "G3b when the G3a evidence has two run-id lines: refused" "exactly one run-id line naming"
 }
 b_evidence_two_results() {
-	sed -i '' 's/^\(run-id: .*\)$/\1\
+	sedi 's/^\(run-id: .*\)$/\1\
 RESULT: FAIL at R9: earlier attempt/' "$(G3A_EV)"
 	g3b
 	b_refused "G3b when the G3a evidence also holds a RESULT: FAIL line: refused" "exactly one RESULT line"
