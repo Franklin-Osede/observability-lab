@@ -81,15 +81,32 @@ test-mutation-t10a: ## Mutation tests for SPEC-001 T10a on a temp copy (slow; no
 	@tests/mutation/spec001_t10a.sh
 
 ##@ obs-lab pins (SPEC-001 T10b): resolve, verify, propose; never writes cluster/obs-cluster.env
-RESOLVE_OPTS = $(if $(UBUNTU_RELEASE),--ubuntu-release $(UBUNTU_RELEASE)) \
-	$(if $(FLANNEL_VERSION),--flannel-version $(FLANNEL_VERSION)) \
-	$(if $(FLANNEL_MANIFEST_SHA256),--flannel-manifest-sha256 $(FLANNEL_MANIFEST_SHA256)) \
-	$(if $(K8S_KEY_SHA256),--k8s-key-sha256 $(K8S_KEY_SHA256)) \
-	$(if $(REGISTRY_REDIRECT_HOST),--registry-redirect-host $(REGISTRY_REDIRECT_HOST))
+# The optional resolver options reach the wrapper as data, like RUN below:
+# each value is exported unexpanded ($(value ...)) under an RPO_ name, for the
+# two network targets only, and the recipe adds "--option value" as two
+# arguments when the value is not empty. A value of only spaces given on the
+# command line is trimmed to empty by make (omitted); from the environment it
+# is passed as is, and the resolver refuses it. The variables themselves are
+# not exported: make would expand them to build every recipe's environment.
+RESOLVE_VARS := UBUNTU_RELEASE FLANNEL_VERSION FLANNEL_MANIFEST_SHA256 K8S_KEY_SHA256 REGISTRY_REDIRECT_HOST
+unexport $(RESOLVE_VARS)
+T10B_TARGETS := cluster-resolve-pins-metadata cluster-resolve-pins-artifacts
+$(T10B_TARGETS): export RPO_UBUNTU_RELEASE = $(value UBUNTU_RELEASE)
+$(T10B_TARGETS): export RPO_FLANNEL_VERSION = $(value FLANNEL_VERSION)
+$(T10B_TARGETS): export RPO_FLANNEL_MANIFEST_SHA256 = $(value FLANNEL_MANIFEST_SHA256)
+$(T10B_TARGETS): export RPO_K8S_KEY_SHA256 = $(value K8S_KEY_SHA256)
+$(T10B_TARGETS): export RPO_REGISTRY_REDIRECT_HOST = $(value REGISTRY_REDIRECT_HOST)
+# Shell text written here (never user input): builds the bash array "opts".
+RESOLVE_OPTS_SH = opts=(); \
+	[[ -z "$$RPO_UBUNTU_RELEASE" ]] || opts+=(--ubuntu-release "$$RPO_UBUNTU_RELEASE"); \
+	[[ -z "$$RPO_FLANNEL_VERSION" ]] || opts+=(--flannel-version "$$RPO_FLANNEL_VERSION"); \
+	[[ -z "$$RPO_FLANNEL_MANIFEST_SHA256" ]] || opts+=(--flannel-manifest-sha256 "$$RPO_FLANNEL_MANIFEST_SHA256"); \
+	[[ -z "$$RPO_K8S_KEY_SHA256" ]] || opts+=(--k8s-key-sha256 "$$RPO_K8S_KEY_SHA256"); \
+	[[ -z "$$RPO_REGISTRY_REDIRECT_HOST" ]] || opts+=(--registry-redirect-host "$$RPO_REGISTRY_REDIRECT_HOST")
 
 .PHONY: cluster-resolve-pins-metadata
 cluster-resolve-pins-metadata: ## NETWORK (G3a, needs approval): metadata into bin/t10b/<run>; FLANNEL_VERSION FLANNEL_MANIFEST_SHA256 required; optional UBUNTU_RELEASE K8S_KEY_SHA256 REGISTRY_REDIRECT_HOST
-	@scripts/cluster/t10b-evidence.sh metadata $(RESOLVE_OPTS)
+	@$(RESOLVE_OPTS_SH); scripts/cluster/t10b-evidence.sh metadata $${opts[@]+"$${opts[@]}"}
 
 # RUN reaches the scripts of G3b and G4 as data: $(value RUN) is its text
 # unexpanded by make, exported under a target-specific name (G3B_RUN, WP_RUN)
@@ -103,7 +120,7 @@ unexport RUN
 cluster-resolve-pins-artifacts: export G3B_RUN = $(value RUN)
 cluster-resolve-pins-artifacts: ## NETWORK (G3b, needs approval): RUN=<G3a run> K8S_KEY_SHA256=<hex>; artefacts into bin/cache, proposed pins
 	@[[ -n "$$G3B_RUN" ]] || { echo "RUN=<G3a run id> is required"; exit 2; }
-	@scripts/cluster/t10b-evidence.sh artifacts --run "$$G3B_RUN" $(RESOLVE_OPTS)
+	@$(RESOLVE_OPTS_SH); scripts/cluster/t10b-evidence.sh artifacts --run "$$G3B_RUN" $${opts[@]+"$${opts[@]}"}
 
 .PHONY: test-fetch-lib
 test-fetch-lib: ## Tests for the download library (fake curl; memory mode, credential handling)

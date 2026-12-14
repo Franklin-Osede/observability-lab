@@ -185,5 +185,59 @@ mk_g3b RUN="$G3A_ID" K8S_KEY_SHA256="$K64"
 check "make G3b, with K8S_KEY_SHA256: options still passed after the run" \
 	"$([[ $rc -eq 0 ]] && argv_is artifacts --run "$G3A_ID" --k8s-key-sha256 "$K64" && echo yes)"
 
+# ---- make: G3a and G3b pass each resolver option as one literal argument
+# after its flag; absent or empty options are omitted; order is fixed.
+mk_g3a() { g3b make -s --no-print-directory -C "$MK" cluster-resolve-pins-metadata "$@"; }
+no_marks() { [[ -z "$(command ls -A "$M")" ]]; }
+OPT_VARS=(UBUNTU_RELEASE FLANNEL_VERSION FLANNEL_MANIFEST_SHA256 K8S_KEY_SHA256 REGISTRY_REDIRECT_HOST)
+OPT_FLAGS=(--ubuntu-release --flannel-version --flannel-manifest-sha256 --k8s-key-sha256 --registry-redirect-host)
+OPT_GOOD=(20261201 v0.28.11 "$K64" "$K64" registry.example.org)
+
+mk_g3a
+check "make G3a, no option: wrapper gets exactly: metadata" "$([[ $rc -eq 0 ]] && argv_is metadata && echo yes)"
+mk_g3a UBUNTU_RELEASE= FLANNEL_VERSION= FLANNEL_MANIFEST_SHA256= K8S_KEY_SHA256= REGISTRY_REDIRECT_HOST=
+check "make G3a, all five options empty: omitted" "$([[ $rc -eq 0 ]] && argv_is metadata && echo yes)"
+for i in 0 1 2 3 4; do
+	mk_g3a "${OPT_VARS[i]}=${OPT_GOOD[i]}"
+	check "make G3a, ${OPT_VARS[i]} alone: metadata ${OPT_FLAGS[i]} <value>" \
+		"$([[ $rc -eq 0 ]] && argv_is metadata "${OPT_FLAGS[i]}" "${OPT_GOOD[i]}" && echo yes)"
+done
+all=() want=()
+for i in 0 1 2 3 4; do all+=("${OPT_VARS[i]}=${OPT_GOOD[i]}"); want+=("${OPT_FLAGS[i]}" "${OPT_GOOD[i]}"); done
+mk_g3a "${all[@]}"
+check "make G3a, all five options: 11 arguments in the fixed order" "$([[ $rc -eq 0 ]] && argv_is metadata "${want[@]}" && echo yes)"
+for i in 0 1 2 3 4; do
+	for v in "a b" "x; touch $M/$i-a" "\$(shell touch $M/$i-b)" "\`touch $M/$i-c\`" 'a"b'; do
+		mk_g3a "${OPT_VARS[i]}=$v"
+		check "make G3a, ${OPT_VARS[i]}='$v': one literal argument, no command run" \
+			"$([[ $rc -eq 0 ]] && no_marks && argv_is metadata "${OPT_FLAGS[i]}" "$v" && echo yes)"
+	done
+done
+g3b FLANNEL_VERSION=v0.28.11 make -s --no-print-directory -C "$MK" cluster-resolve-pins-metadata
+check "make G3a, option from the environment: same argv" \
+	"$([[ $rc -eq 0 ]] && argv_is metadata --flannel-version v0.28.11 && echo yes)"
+# A value of only spaces: make trims it to empty on the command line (omitted,
+# as before); from the environment it is not trimmed and arrives as one
+# literal argument, which the resolver refuses (it is not vX.Y.Z).
+mk_g3a "FLANNEL_VERSION=  "
+check "make G3a, only spaces on the command line: omitted" "$([[ $rc -eq 0 ]] && argv_is metadata && echo yes)"
+g3b FLANNEL_VERSION="  " make -s --no-print-directory -C "$MK" cluster-resolve-pins-metadata
+check "make G3a, only spaces from the environment: passed as one literal argument" \
+	"$([[ $rc -eq 0 ]] && argv_is metadata --flannel-version "  " && echo yes)"
+
+mk_g3b RUN="$G3A_ID" K8S_KEY_SHA256=
+check "make G3b, K8S_KEY_SHA256 empty: omitted" "$([[ $rc -eq 0 ]] && argv_is artifacts --run "$G3A_ID" && echo yes)"
+mk_g3b RUN="$G3A_ID" K8S_KEY_SHA256="$K64" REGISTRY_REDIRECT_HOST=registry.example.org
+check "make G3b, two options: both pairs in the fixed order" \
+	"$([[ $rc -eq 0 ]] && argv_is artifacts --run "$G3A_ID" --k8s-key-sha256 "$K64" --registry-redirect-host registry.example.org && echo yes)"
+for v in "a b" "x; touch $M/g-a" "\$(shell touch $M/g-b)" "\`touch $M/g-c\`" 'a"b'; do
+	mk_g3b RUN="$G3A_ID" K8S_KEY_SHA256="$v"
+	check "make G3b, K8S_KEY_SHA256='$v': one literal argument, no command run" \
+		"$([[ $rc -eq 0 ]] && no_marks && argv_is artifacts --run "$G3A_ID" --k8s-key-sha256 "$v" && echo yes)"
+done
+mk_g3b K8S_KEY_SHA256="$K64"
+check "make G3b, RUN unset with options set: exit 2, wrapper not called" \
+	"$([[ $rc -eq 2 && "$out" == *"RUN=<G3a run id> is required"* && ! -e $MK/argv ]] && echo yes)"
+
 echo "t10b-evidence tests: $pass passed, $failc failed"
 [[ $failc -eq 0 ]]
