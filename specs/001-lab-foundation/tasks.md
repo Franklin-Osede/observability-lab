@@ -23,6 +23,16 @@ project owner before each run.
 | T13 | Provision obs-lab through an evidence wrapper, then repeat `cluster-up` on the healthy cluster (zero changes) — creates VMs | — | Pending; two separate approvals (provision, repeat) |
 | T14 | Label obs-w1 `workload` and obs-w2 `platform` with `make label-nodes` — modifies cluster | — | Pending; own approval, after T13 |
 
+Portability of the local checks (hygiene, no change to acceptance): the tests
+assumed BSD `sed -i ''`, BSD tar entry names, a user-owned bash and no system
+`zstd`; fixed in 7c8123f, with `.github/workflows/check.yml` (make check on
+macOS and Ubuntu, ShellCheck 0.11.0 pinned and required). From a clean tree at
+7c8123f (2026-12-14): `make check` exit 0 on macOS and exit 0 offline as a
+non-root user in a throwaway ubuntu:24.04 container (digest recorded), mutation
+suites t9 46/46, t10a 77/77, t10b 232/232, tree clean after
+([evidence](../../evidence/dev/2026-12-14-spec-001-portability-local-checks.txt)).
+The CI run itself is pending (it needs a push and a pull request).
+
 A proposed inventory of the old cluster was dropped on 2026-12-06 by owner
 decision: the amendment uses the existing evidence only; no new query
 of the old cluster was made. What that evidence records and what stays
