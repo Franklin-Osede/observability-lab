@@ -43,7 +43,12 @@ for Make 3.81 and 4.3, the versions they were tested with; the recorded G3a,
 G3b and G4 runs used Make 3.81 and valid values and are not affected. Fixed by
 unexporting both at the top of the Makefile, with a static test (exclusion
 present, and before the first `$(shell ...)`), per-case marker isolation in the
-make tests, and mutation P45 (t10b suite: 233).
+make tests, and mutation P45 (t10b suite: 233). From a clean tree at b1158a3
+(2026-12-15): `make check` exit 0 on macOS (Make 3.81) and offline in the
+Ubuntu 24.04 container with Make 4.3 and with Make 4.4.1, t10b mutations
+233/233, tree clean after
+([evidence](../../evidence/dev/2026-12-15-spec-001-make44-unexport-local-checks.txt)).
+The CI re-run is pending (it needs a push to the PR branch).
 
 A proposed inventory of the old cluster was dropped on 2026-12-06 by owner
 decision: the amendment uses the existing evidence only; no new query
