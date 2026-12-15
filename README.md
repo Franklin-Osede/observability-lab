@@ -66,6 +66,11 @@ Requirements: Go 1.26+, bash 4+, make, jq, curl, gnupg, zstd, xz and `ar`
 (binutils on Linux); `shellcheck` optional (0.11.0 is the version used here).
 `make check` needs no cluster and no network. The lab itself (VMs and pinned
 cluster inputs, all arm64) targets a macOS host on Apple Silicon only.
+CI runs `make check` on macOS and Ubuntu for pull requests targeting `main`
+and pushes to `main` ([workflow](.github/workflows/check.yml)). Both runners
+passed in run
+[49507155980](https://github.com/Franklin-Osede/observability-lab/actions/runs/49507155980)
+at c1ba8aa. The mutation suites run locally.
 
 ```bash
 make help              # list targets

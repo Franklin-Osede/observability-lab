@@ -31,7 +31,7 @@ macOS and Ubuntu, ShellCheck 0.11.0 pinned and required). From a clean tree at
 non-root user in a throwaway ubuntu:24.04 container (digest recorded), mutation
 suites t9 46/46, t10a 77/77, t10b 232/232, tree clean after
 ([evidence](../../evidence/dev/2026-12-14-spec-001-portability-local-checks.txt)).
-The CI run itself is pending (it needs a push and a pull request).
+The first CI run is recorded below.
 
 The first CI run (PR #2, run 49486004795) passed on macOS and failed on
 Ubuntu, which has GNU Make 4.4.1: from Make 4.4 on, `$(shell ...)` expands
@@ -48,7 +48,10 @@ make tests, and mutation P45 (t10b suite: 233). From a clean tree at b1158a3
 Ubuntu 24.04 container with Make 4.3 and with Make 4.4.1, t10b mutations
 233/233, tree clean after
 ([evidence](../../evidence/dev/2026-12-15-spec-001-make44-unexport-local-checks.txt)).
-The CI re-run is pending (it needs a push to the PR branch).
+The CI re-run (PR #2, run
+[49507155980](https://github.com/Franklin-Osede/observability-lab/actions/runs/49507155980),
+at c1ba8aa, 2026-12-15) passed on both runners: macOS and Ubuntu (GNU Make
+4.4.1, t10b-evidence 80/80).
 
 A proposed inventory of the old cluster was dropped on 2026-12-06 by owner
 decision: the amendment uses the existing evidence only; no new query
