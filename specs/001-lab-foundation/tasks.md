@@ -33,6 +33,18 @@ suites t9 46/46, t10a 77/77, t10b 232/232, tree clean after
 ([evidence](../../evidence/dev/2026-12-14-spec-001-portability-local-checks.txt)).
 The CI run itself is pending (it needs a push and a pull request).
 
+The first CI run (PR #2, run 49486004795) passed on macOS and failed on
+Ubuntu, which has GNU Make 4.4.1: from Make 4.4 on, `$(shell ...)` expands
+exported variables, and `unexport RUN` / `unexport $(RESOLVE_VARS)` came after
+the first `$(shell ...)`, so a `$(shell cmd)` value for RUN or a resolver option
+given on the command line ran while the Makefile was read (the wrapper still
+got the literal value). The G3b RUN and RESOLVE_OPTS guarantees above held only
+for Make 3.81 and 4.3, the versions they were tested with; the recorded G3a,
+G3b and G4 runs used Make 3.81 and valid values and are not affected. Fixed by
+unexporting both at the top of the Makefile, with a static test (exclusion
+present, and before the first `$(shell ...)`), per-case marker isolation in the
+make tests, and mutation P45 (t10b suite: 233).
+
 A proposed inventory of the old cluster was dropped on 2026-12-06 by owner
 decision: the amendment uses the existing evidence only; no new query
 of the old cluster was made. What that evidence records and what stays

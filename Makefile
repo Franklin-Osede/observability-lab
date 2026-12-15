@@ -3,6 +3,14 @@ SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := help
 
+# Values passed to the network targets as data (RUN and the resolver options,
+# see G3a, G3b and G4 below) are unexported here, before the first $(shell):
+# from GNU Make 4.4 on, $(shell) gets the exported variables in its
+# environment, so make expands them first, and a value such as $(shell cmd)
+# given on the command line would run while the Makefile is read.
+RESOLVE_VARS := UBUNTU_RELEASE FLANNEL_VERSION FLANNEL_MANIFEST_SHA256 K8S_KEY_SHA256 REGISTRY_REDIRECT_HOST
+unexport RUN $(RESOLVE_VARS)
+
 SHELL_SCRIPTS := $(shell find scripts tests -name '*.sh' 2>/dev/null)
 WORKLOAD_DIR  := workload/incident-workload
 VERSION       ?= $(shell git describe --always --dirty 2>/dev/null || echo dev)
@@ -87,9 +95,7 @@ test-mutation-t10a: ## Mutation tests for SPEC-001 T10a on a temp copy (slow; no
 # arguments when the value is not empty. A value of only spaces given on the
 # command line is trimmed to empty by make (omitted); from the environment it
 # is passed as is, and the resolver refuses it. The variables themselves are
-# not exported: make would expand them to build every recipe's environment.
-RESOLVE_VARS := UBUNTU_RELEASE FLANNEL_VERSION FLANNEL_MANIFEST_SHA256 K8S_KEY_SHA256 REGISTRY_REDIRECT_HOST
-unexport $(RESOLVE_VARS)
+# unexported at the top of this file (see the note there).
 T10B_TARGETS := cluster-resolve-pins-metadata cluster-resolve-pins-artifacts
 $(T10B_TARGETS): export RPO_UBUNTU_RELEASE = $(value UBUNTU_RELEASE)
 $(T10B_TARGETS): export RPO_FLANNEL_VERSION = $(value FLANNEL_VERSION)
@@ -111,10 +117,9 @@ cluster-resolve-pins-metadata: ## NETWORK (G3a, needs approval): metadata into b
 # RUN reaches the scripts of G3b and G4 as data: $(value RUN) is its text
 # unexpanded by make, exported under a target-specific name (G3B_RUN, WP_RUN)
 # and passed as one quoted argument, so neither make nor the shell parses it;
-# the script validates it before anything else. RUN itself is not exported:
-# make would expand it to build each recipe's environment, running any
-# $(shell ...) in the value.
-unexport RUN
+# the script validates it before anything else. RUN itself is unexported at
+# the top of this file: make would expand it to build an environment, running
+# any $(shell ...) in the value.
 
 .PHONY: cluster-resolve-pins-artifacts
 cluster-resolve-pins-artifacts: export G3B_RUN = $(value RUN)

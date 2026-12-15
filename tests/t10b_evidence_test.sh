@@ -148,8 +148,9 @@ FAKE
 chmod +x "$MK/scripts/cluster/t10b-evidence.sh"
 MKENV=(env -u RUN -u K8S_KEY_SHA256 -u UBUNTU_RELEASE -u FLANNEL_VERSION -u FLANNEL_MANIFEST_SHA256 -u REGISTRY_REDIRECT_HOST
 	-u MAKEFLAGS -u MAKELEVEL)
-# g3b [VAR=value...]: runs the target; rc, out; argv file removed first
-g3b() { rm -f "$MK/argv"; rc=0; out="$("${MKENV[@]}" "$@" 2>&1)" || rc=$?; }
+# g3b [VAR=value...]: runs the target; rc, out. The argv file and every marker
+# are removed first, so a marker found after a case was made by that case.
+g3b() { rm -f "$MK/argv"; find "$WORK/marks" -mindepth 1 -delete; rc=0; out="$("${MKENV[@]}" "$@" 2>&1)" || rc=$?; }
 mk_g3b() { g3b make -s --no-print-directory -C "$MK" cluster-resolve-pins-artifacts "$@"; }
 # argv_is ARG...: the wrapper was called with exactly these arguments
 argv_is() {
@@ -238,6 +239,17 @@ done
 mk_g3b K8S_KEY_SHA256="$K64"
 check "make G3b, RUN unset with options set: exit 2, wrapper not called" \
 	"$([[ $rc -eq 2 && "$out" == *"RUN=<G3a run id> is required"* && ! -e $MK/argv ]] && echo yes)"
+
+# Make 4.4+ expands exported variables to run $(shell ...), so RUN and the
+# resolver options must be unexported before the first $(shell ...) the
+# Makefile evaluates (a behaviour case only fails with make >= 4.4; this one
+# fails with any make). Two checks: the exclusion exists, and it comes first.
+mf_unexport_line() { grep -n '^unexport ' "$1" | grep -E ':unexport( .*)? RUN( |$)' | grep -F '$(RESOLVE_VARS)' | head -1 | cut -d: -f1; }
+mf_first_shell() { grep -n '\$(shell ' "$1" | grep -v '^[0-9]*:[[:space:]]*#' | head -1 | cut -d: -f1; }
+ul="$(mf_unexport_line "$ROOT/Makefile")"; fs="$(mf_first_shell "$ROOT/Makefile")"
+check "Makefile: one unexport line names RUN and \$(RESOLVE_VARS) (exclusion present)" "$([[ -n "$ul" ]] && echo yes)"
+check "Makefile: that unexport comes before the first \$(shell ...) (exclusion not late)" \
+	"$([[ -n "$ul" && -n "$fs" && $ul -lt $fs ]] && echo yes)"
 
 echo "t10b-evidence tests: $pass passed, $failc failed"
 [[ $failc -eq 0 ]]
