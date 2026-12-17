@@ -21,7 +21,7 @@ this repository, and it predates the review fixes. It is kept unedited.
 | AC-002-9 | Builds for linux/arm64 and darwin/arm64 without cgo | `make build` (Mach-O arm64) and `make build-arm64` (ELF aarch64, statically linked), `file` output in evidence | PASS |
 | AC-002-10 | Unit tests pass with the race detector and contain no wall-clock assertions | `make test` | PASS |
 | AC-002-11 | Instrumentation overhead is negligible compared with requested work | `BenchmarkWorkHandler` control vs instrumented, `-count=5`: at ms=0, 1073–1175 ns vs 2032–2407 ns (≈ 1.2 µs difference); at ms=1 the difference is not resolvable (run-to-run spread ~ 0.4 ms). No threshold or comparison method agreed yet | TBC |
-| AC-002-12 | Service runs on the workload node and Prometheus scrapes it | Prometheus targets page | PENDING (T8) |
+| AC-002-12 | Service runs on the workload node and Prometheus scrapes it | Prometheus targets page | PENDING (SPEC-002 T8; scrape after SPEC-001 T7) |
 
 ## Observations (not acceptance criteria)
 

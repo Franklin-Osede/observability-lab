@@ -1,6 +1,6 @@
 # SPEC-002 T8. IMAGE_REF is replaced at deploy time with
 # localhost/incident-workload:<git short sha>; the image exists only in
-# node01's containerd (imagePullPolicy: Never, no registry).
+# obs-w1's containerd (imagePullPolicy: Never, no registry).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -12,7 +12,7 @@ spec:
   replicas: 1
   revisionHistoryLimit: 2
   strategy:
-    type: Recreate # one pod on one pinned node: never two pods sharing node01's CPU
+    type: Recreate # one pod on one pinned node: never two pods sharing obs-w1's CPU
   selector:
     matchLabels:
       app.kubernetes.io/name: incident-workload
