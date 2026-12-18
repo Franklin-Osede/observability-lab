@@ -1,0 +1,1423 @@
+# SPEC-001 T11a: phase prepare, local checks (fake tools only, no VM, no network)
+date: 2026-12-18T09:40:14Z
+rev: 1c5b58182aa0b8d0c09a4b1ff41082abccd7ebd8
+branch: spec-001-t11a
+tree before: clean
+os: macOS 27.2.1 arm64
+bash: GNU bash, version 5.3.15(1)-release (aarch64-apple-darwin25.4.0)
+make: GNU Make 3.81
+shellcheck: 0.11.0
+
+## make check
+cd workload/incident-workload && go vet ./... && go vet -tags integration ./...
+cd workload/incident-workload && go test -race -count=1 ./...
+ok  	github.com/Franklin-Osede/observability-lab/workload/incident-workload	1.424s
+shellcheck: ok
+PASS  accepts the lab cluster
+PASS  accepts loopback API server
+PASS  accepts 10.x API server
+PASS  accepts explicitly allowed hostname
+PASS  refuses without lab.env
+PASS  refuses without LAB_KUBE_CONTEXT
+PASS  refuses without LAB_EXPECTED_NODES
+PASS  refuses unknown context
+PASS  refuses public API server
+PASS  refuses non-allowed hostname
+PASS  refuses 172.32 (outside RFC1918)
+PASS  refuses cloud providerID
+PASS  refuses extra node
+PASS  refuses missing node
+PASS  refuses when node list fails
+PASS  LAB_ALLOWED_API_HOST from the environment is ignored
+PASS  config read fails (FAKE_FAIL_CONTEXTS), plausible output: refused
+PASS    FAKE_FAIL_CONTEXTS: zero API calls
+PASS  config read fails (FAKE_FAIL_CTX_VIEW), plausible output: refused
+PASS    FAKE_FAIL_CTX_VIEW: zero API calls
+PASS  config read fails (FAKE_FAIL_SRV_VIEW), plausible output: refused
+PASS    FAKE_FAIL_SRV_VIEW: zero API calls
+PASS  (a) complete old configuration with a working multipass-lab context
+PASS  (b) obs context with the old node list
+PASS  (c) old context with the obs node list
+PASS  obs nodes, one name missing
+PASS  obs nodes plus an old name
+PASS  workload role node01, rest obs
+PASS  platform role node02, rest obs
+PASS  workload and platform roles swapped
+PASS  workload role missing
+PASS  platform role missing
+PASS  workload role exported, missing in lab.env
+PASS  LAB_KUBECONFIG unset
+PASS  LAB_KUBECONFIG only exported, not in lab.env
+PASS  LAB_KUBECONFIG relative
+PASS  LAB_KUBECONFIG missing file
+PASS  LAB_KUBECONFIG is a directory
+PASS  LAB_KUBECONFIG broken symlink
+PASS  LAB_KUBECONFIG chain of 21 symlinks
+PASS  LAB_KUBECONFIG symlink loop
+PASS  LAB_KUBECONFIG valid symlink: accepted
+PASS  valid symlink: every call uses the resolved target, not the link
+PASS  exported KUBECONFIG pointing elsewhere: accepted
+PASS  exported KUBECONFIG: every call still pins --kubeconfig LAB_KUBECONFIG
+PASS  definition: comments and blank lines accepted
+PASS  definition: missing file
+PASS  definition: unknown key
+PASS  definition: duplicate key
+PASS  definition: missing key
+PASS  definition: quoted value
+PASS  definition: command substitution
+PASS  definition: backticks
+PASS  definition: space in value
+PASS  definition: uppercase value
+PASS  definition: indented line
+PASS  definition: other line
+PASS  definition: two roles same name
+PASS  definition: control plane same as workload
+PASS  definition: no value was evaluated (marker absent)
+PASS  the guard never calls multipass
+PASS  guard only issues read-only kubectl commands
+PASS  every call, config reads included, pins --kubeconfig LAB_KUBECONFIG and --context
+guard tests: 63 passed, 0 failed
+PASS  closed PATH: only fake kubectl and multipass are reachable
+PASS  all checks pass (exit 0)
+PASS    all good: no [FAIL], cgroup v2 reported
+PASS    all good: every kubectl call pins --kubeconfig and --context
+PASS    all good: cgroup is read on the workload node only
+PASS  all checks pass with --require-cluster (exit 0)
+PASS  no lab.env, default mode: skipped with a warning (exit 0)
+PASS    default mode: warning, no cluster call
+PASS  no lab.env, --require-cluster: failure (exit 1)
+PASS    --require-cluster: [FAIL], no cluster call
+PASS  unknown argument (exit 2)
+PASS  complete old configuration: guard refuses (exit 1)
+PASS    old configuration: zero kubectl and multipass calls
+PASS  workload role node01, rest obs: guard refuses (exit 1)
+PASS    node01 role: zero kubectl and multipass calls
+PASS  status query fails (exit 1)
+PASS    query failure is reported, no node reported Ready
+PASS  status query succeeds with an empty answer (exit 1)
+PASS    empty answer: every node reported missing
+PASS  a node is absent from the answer (exit 1)
+PASS    absent node named
+PASS  a node is NotReady (exit 1)
+PASS  a node has Ready=Unknown (exit 1)
+PASS  a node has no Ready condition (exit 1)
+PASS  a node is amd64 (exit 1)
+PASS    amd64 reported
+PASS  architecture missing (data incomplete) (exit 1)
+PASS  capacity: cpu 0 (exit 1)
+PASS  capacity: cpu not a number (exit 1)
+PASS  capacity: memory missing (exit 1)
+PASS  capacity: memory zero (exit 1)
+PASS  capacity: memory with a bad unit (exit 1)
+PASS  capacity: extra field (exit 1)
+PASS  cgroup v1 (tmpfs) (exit 1)
+PASS  multipass exec fails (exit 1)
+PASS  multipass exec returns nothing (exit 1)
+PASS  multipass not installed (exit 1)
+PASS    not installed: reported as a failure
+PASS  all good (read-only check) (exit 0)
+PASS  doctor only issues read-only kubectl commands
+doctor tests: 40 passed, 0 failed
+PASS  complete fixture pins: closure passes
+PASS  generated: OBS_IMAGE_URL removed
+PASS  generated: OBS_IMAGE_URL empty
+PASS  generated: OBS_IMAGE_URL=latest
+PASS  generated: OBS_IMAGE_URL wrong type
+PASS  generated: OBS_IMAGE_SHA256 removed
+PASS  generated: OBS_IMAGE_SHA256 empty
+PASS  generated: OBS_IMAGE_SHA256=latest
+PASS  generated: OBS_IMAGE_SHA256 wrong type
+PASS  generated: OBS_UBUNTU_SIGNING_KEY_FINGERPRINT removed
+PASS  generated: OBS_UBUNTU_SIGNING_KEY_FINGERPRINT empty
+PASS  generated: OBS_UBUNTU_SIGNING_KEY_FINGERPRINT=latest
+PASS  generated: OBS_UBUNTU_SIGNING_KEY_FINGERPRINT wrong type
+PASS  generated: OBS_KERNEL removed
+PASS  generated: OBS_KERNEL empty
+PASS  generated: OBS_KERNEL=latest
+PASS  generated: OBS_KERNEL wrong type
+PASS  generated: OBS_K8S_VERSION removed
+PASS  generated: OBS_K8S_VERSION empty
+PASS  generated: OBS_K8S_VERSION=latest
+PASS  generated: OBS_K8S_VERSION wrong type
+PASS  generated: OBS_K8S_APT_REPO removed
+PASS  generated: OBS_K8S_APT_REPO empty
+PASS  generated: OBS_K8S_APT_REPO=latest
+PASS  generated: OBS_K8S_APT_REPO wrong type
+PASS  generated: OBS_K8S_APT_KEY_URL removed
+PASS  generated: OBS_K8S_APT_KEY_URL empty
+PASS  generated: OBS_K8S_APT_KEY_URL=latest
+PASS  generated: OBS_K8S_APT_KEY_URL wrong type
+PASS  generated: OBS_K8S_APT_KEY_SHA256 removed
+PASS  generated: OBS_K8S_APT_KEY_SHA256 empty
+PASS  generated: OBS_K8S_APT_KEY_SHA256=latest
+PASS  generated: OBS_K8S_APT_KEY_SHA256 wrong type
+PASS  generated: OBS_PKG_KUBEADM removed
+PASS  generated: OBS_PKG_KUBEADM empty
+PASS  generated: OBS_PKG_KUBEADM=latest
+PASS  generated: OBS_PKG_KUBEADM wrong type
+PASS  generated: OBS_PKG_KUBELET removed
+PASS  generated: OBS_PKG_KUBELET empty
+PASS  generated: OBS_PKG_KUBELET=latest
+PASS  generated: OBS_PKG_KUBELET wrong type
+PASS  generated: OBS_PKG_KUBECTL removed
+PASS  generated: OBS_PKG_KUBECTL empty
+PASS  generated: OBS_PKG_KUBECTL=latest
+PASS  generated: OBS_PKG_KUBECTL wrong type
+PASS  generated: OBS_PKG_CRI_TOOLS removed
+PASS  generated: OBS_PKG_CRI_TOOLS empty
+PASS  generated: OBS_PKG_CRI_TOOLS=latest
+PASS  generated: OBS_PKG_CRI_TOOLS wrong type
+PASS  generated: OBS_PKG_KUBERNETES_CNI removed
+PASS  generated: OBS_PKG_KUBERNETES_CNI empty
+PASS  generated: OBS_PKG_KUBERNETES_CNI=latest
+PASS  generated: OBS_PKG_KUBERNETES_CNI wrong type
+PASS  generated: OBS_CONTAINERD_VERSION removed
+PASS  generated: OBS_CONTAINERD_VERSION empty
+PASS  generated: OBS_CONTAINERD_VERSION=latest
+PASS  generated: OBS_CONTAINERD_VERSION wrong type
+PASS  generated: OBS_CONTAINERD_URL removed
+PASS  generated: OBS_CONTAINERD_URL empty
+PASS  generated: OBS_CONTAINERD_URL=latest
+PASS  generated: OBS_CONTAINERD_URL wrong type
+PASS  generated: OBS_CONTAINERD_SHA256 removed
+PASS  generated: OBS_CONTAINERD_SHA256 empty
+PASS  generated: OBS_CONTAINERD_SHA256=latest
+PASS  generated: OBS_CONTAINERD_SHA256 wrong type
+PASS  generated: OBS_CONTAINERD_UNIT_URL removed
+PASS  generated: OBS_CONTAINERD_UNIT_URL empty
+PASS  generated: OBS_CONTAINERD_UNIT_URL=latest
+PASS  generated: OBS_CONTAINERD_UNIT_URL wrong type
+PASS  generated: OBS_CONTAINERD_UNIT_SHA256 removed
+PASS  generated: OBS_CONTAINERD_UNIT_SHA256 empty
+PASS  generated: OBS_CONTAINERD_UNIT_SHA256=latest
+PASS  generated: OBS_CONTAINERD_UNIT_SHA256 wrong type
+PASS  generated: OBS_RUNC_VERSION removed
+PASS  generated: OBS_RUNC_VERSION empty
+PASS  generated: OBS_RUNC_VERSION=latest
+PASS  generated: OBS_RUNC_VERSION wrong type
+PASS  generated: OBS_RUNC_URL removed
+PASS  generated: OBS_RUNC_URL empty
+PASS  generated: OBS_RUNC_URL=latest
+PASS  generated: OBS_RUNC_URL wrong type
+PASS  generated: OBS_RUNC_SHA256 removed
+PASS  generated: OBS_RUNC_SHA256 empty
+PASS  generated: OBS_RUNC_SHA256=latest
+PASS  generated: OBS_RUNC_SHA256 wrong type
+PASS  generated: OBS_FLANNEL_MANIFEST removed
+PASS  generated: OBS_FLANNEL_MANIFEST empty
+PASS  generated: OBS_FLANNEL_MANIFEST=latest
+PASS  generated: OBS_FLANNEL_MANIFEST wrong type
+PASS  generated: OBS_FLANNEL_MANIFEST_SHA256 removed
+PASS  generated: OBS_FLANNEL_MANIFEST_SHA256 empty
+PASS  generated: OBS_FLANNEL_MANIFEST_SHA256=latest
+PASS  generated: OBS_FLANNEL_MANIFEST_SHA256 wrong type
+PASS  generated: OBS_IMG_APISERVER removed
+PASS  generated: OBS_IMG_APISERVER empty
+PASS  generated: OBS_IMG_APISERVER=latest
+PASS  generated: OBS_IMG_APISERVER wrong type
+PASS  generated: OBS_IMG_APISERVER_ARM64 removed
+PASS  generated: OBS_IMG_APISERVER_ARM64 empty
+PASS  generated: OBS_IMG_APISERVER_ARM64=latest
+PASS  generated: OBS_IMG_APISERVER_ARM64 wrong type
+PASS  generated: OBS_IMG_CONTROLLER_MANAGER removed
+PASS  generated: OBS_IMG_CONTROLLER_MANAGER empty
+PASS  generated: OBS_IMG_CONTROLLER_MANAGER=latest
+PASS  generated: OBS_IMG_CONTROLLER_MANAGER wrong type
+PASS  generated: OBS_IMG_CONTROLLER_MANAGER_ARM64 removed
+PASS  generated: OBS_IMG_CONTROLLER_MANAGER_ARM64 empty
+PASS  generated: OBS_IMG_CONTROLLER_MANAGER_ARM64=latest
+PASS  generated: OBS_IMG_CONTROLLER_MANAGER_ARM64 wrong type
+PASS  generated: OBS_IMG_SCHEDULER removed
+PASS  generated: OBS_IMG_SCHEDULER empty
+PASS  generated: OBS_IMG_SCHEDULER=latest
+PASS  generated: OBS_IMG_SCHEDULER wrong type
+PASS  generated: OBS_IMG_SCHEDULER_ARM64 removed
+PASS  generated: OBS_IMG_SCHEDULER_ARM64 empty
+PASS  generated: OBS_IMG_SCHEDULER_ARM64=latest
+PASS  generated: OBS_IMG_SCHEDULER_ARM64 wrong type
+PASS  generated: OBS_IMG_PROXY removed
+PASS  generated: OBS_IMG_PROXY empty
+PASS  generated: OBS_IMG_PROXY=latest
+PASS  generated: OBS_IMG_PROXY wrong type
+PASS  generated: OBS_IMG_PROXY_ARM64 removed
+PASS  generated: OBS_IMG_PROXY_ARM64 empty
+PASS  generated: OBS_IMG_PROXY_ARM64=latest
+PASS  generated: OBS_IMG_PROXY_ARM64 wrong type
+PASS  generated: OBS_IMG_ETCD removed
+PASS  generated: OBS_IMG_ETCD empty
+PASS  generated: OBS_IMG_ETCD=latest
+PASS  generated: OBS_IMG_ETCD wrong type
+PASS  generated: OBS_IMG_ETCD_ARM64 removed
+PASS  generated: OBS_IMG_ETCD_ARM64 empty
+PASS  generated: OBS_IMG_ETCD_ARM64=latest
+PASS  generated: OBS_IMG_ETCD_ARM64 wrong type
+PASS  generated: OBS_IMG_COREDNS removed
+PASS  generated: OBS_IMG_COREDNS empty
+PASS  generated: OBS_IMG_COREDNS=latest
+PASS  generated: OBS_IMG_COREDNS wrong type
+PASS  generated: OBS_IMG_COREDNS_ARM64 removed
+PASS  generated: OBS_IMG_COREDNS_ARM64 empty
+PASS  generated: OBS_IMG_COREDNS_ARM64=latest
+PASS  generated: OBS_IMG_COREDNS_ARM64 wrong type
+PASS  generated: OBS_IMG_PAUSE removed
+PASS  generated: OBS_IMG_PAUSE empty
+PASS  generated: OBS_IMG_PAUSE=latest
+PASS  generated: OBS_IMG_PAUSE wrong type
+PASS  generated: OBS_IMG_PAUSE_ARM64 removed
+PASS  generated: OBS_IMG_PAUSE_ARM64 empty
+PASS  generated: OBS_IMG_PAUSE_ARM64=latest
+PASS  generated: OBS_IMG_PAUSE_ARM64 wrong type
+PASS  generated: OBS_IMG_FLANNEL removed
+PASS  generated: OBS_IMG_FLANNEL empty
+PASS  generated: OBS_IMG_FLANNEL=latest
+PASS  generated: OBS_IMG_FLANNEL wrong type
+PASS  generated: OBS_IMG_FLANNEL_ARM64 removed
+PASS  generated: OBS_IMG_FLANNEL_ARM64 empty
+PASS  generated: OBS_IMG_FLANNEL_ARM64=latest
+PASS  generated: OBS_IMG_FLANNEL_ARM64 wrong type
+PASS  generated: OBS_IMG_FLANNEL_CNI removed
+PASS  generated: OBS_IMG_FLANNEL_CNI empty
+PASS  generated: OBS_IMG_FLANNEL_CNI=latest
+PASS  generated: OBS_IMG_FLANNEL_CNI wrong type
+PASS  generated: OBS_IMG_FLANNEL_CNI_ARM64 removed
+PASS  generated: OBS_IMG_FLANNEL_CNI_ARM64 empty
+PASS  generated: OBS_IMG_FLANNEL_CNI_ARM64=latest
+PASS  generated: OBS_IMG_FLANNEL_CNI_ARM64 wrong type
+PASS  generated: OBS_IMG_NETTEST removed
+PASS  generated: OBS_IMG_NETTEST empty
+PASS  generated: OBS_IMG_NETTEST=latest
+PASS  generated: OBS_IMG_NETTEST wrong type
+PASS  generated: OBS_IMG_NETTEST_ARM64 removed
+PASS  generated: OBS_IMG_NETTEST_ARM64 empty
+PASS  generated: OBS_IMG_NETTEST_ARM64=latest
+PASS  generated: OBS_IMG_NETTEST_ARM64 wrong type
+PASS  generated: OBS_CP_CPUS removed
+PASS  generated: OBS_CP_CPUS empty
+PASS  generated: OBS_CP_CPUS=latest
+PASS  generated: OBS_CP_CPUS wrong type
+PASS  generated: OBS_CP_MEMORY removed
+PASS  generated: OBS_CP_MEMORY empty
+PASS  generated: OBS_CP_MEMORY=latest
+PASS  generated: OBS_CP_MEMORY wrong type
+PASS  generated: OBS_CP_DISK removed
+PASS  generated: OBS_CP_DISK empty
+PASS  generated: OBS_CP_DISK=latest
+PASS  generated: OBS_CP_DISK wrong type
+PASS  generated: OBS_W1_CPUS removed
+PASS  generated: OBS_W1_CPUS empty
+PASS  generated: OBS_W1_CPUS=latest
+PASS  generated: OBS_W1_CPUS wrong type
+PASS  generated: OBS_W1_MEMORY removed
+PASS  generated: OBS_W1_MEMORY empty
+PASS  generated: OBS_W1_MEMORY=latest
+PASS  generated: OBS_W1_MEMORY wrong type
+PASS  generated: OBS_W1_DISK removed
+PASS  generated: OBS_W1_DISK empty
+PASS  generated: OBS_W1_DISK=latest
+PASS  generated: OBS_W1_DISK wrong type
+PASS  generated: OBS_W2_CPUS removed
+PASS  generated: OBS_W2_CPUS empty
+PASS  generated: OBS_W2_CPUS=latest
+PASS  generated: OBS_W2_CPUS wrong type
+PASS  generated: OBS_W2_MEMORY removed
+PASS  generated: OBS_W2_MEMORY empty
+PASS  generated: OBS_W2_MEMORY=latest
+PASS  generated: OBS_W2_MEMORY wrong type
+PASS  generated: OBS_W2_DISK removed
+PASS  generated: OBS_W2_DISK empty
+PASS  generated: OBS_W2_DISK=latest
+PASS  generated: OBS_W2_DISK wrong type
+PASS  generated: OBS_POD_CIDR removed
+PASS  generated: OBS_POD_CIDR empty
+PASS  generated: OBS_POD_CIDR=latest
+PASS  generated: OBS_POD_CIDR wrong type
+      (212 generated cases for 43 pins and 10 size keys)
+PASS  file input OBS_IMAGE: cached file missing
+PASS  file input OBS_IMAGE: cached file corrupted
+PASS  file input OBS_IMAGE: cached file is a symlink
+PASS  file input OBS_K8S_APT_KEY: cached file missing
+PASS  file input OBS_K8S_APT_KEY: cached file corrupted
+PASS  file input OBS_K8S_APT_KEY: cached file is a symlink
+PASS  file input OBS_CONTAINERD: cached file missing
+PASS  file input OBS_CONTAINERD: cached file corrupted
+PASS  file input OBS_CONTAINERD: cached file is a symlink
+PASS  file input OBS_CONTAINERD_UNIT: cached file missing
+PASS  file input OBS_CONTAINERD_UNIT: cached file corrupted
+PASS  file input OBS_CONTAINERD_UNIT: cached file is a symlink
+PASS  file input OBS_RUNC: cached file missing
+PASS  file input OBS_RUNC: cached file corrupted
+PASS  file input OBS_RUNC: cached file is a symlink
+PASS  flannel manifest missing
+PASS  flannel manifest changed
+PASS  flannel manifest image by tag
+PASS  flannel manifest missing the CNI image
+PASS  flannel manifest with an extra image
+PASS  flannel manifest with the pinned images quoted: closure passes
+PASS  flannel manifest with a third image in double quotes
+PASS  flannel manifest with a third image in single quotes
+PASS  URL on another host
+PASS  URL over http
+PASS  image URL without a dated release directory
+PASS  image URL in current/
+PASS  image pinned by tag
+PASS  image digest too short
+PASS  package version with a wildcard
+PASS  unknown key
+PASS  duplicate pin
+PASS  repository cluster/obs-cluster.env: definition, sizes and the 43 pins parse
+PASS  repository flannel manifest: a regular file that hashes to its pin
+pins tests: 247 passed, 0 failed
+PASS  closed PATH: only the fake curl is reachable
+PASS  all inputs fetched directly: cached, closure passes
+PASS    every request: -q first, --globoff, https only, no automatic redirects, no --location
+PASS  everything already cached: zero requests
+PASS  GitHub release redirect to an allowed host: cached, hops reported
+PASS    both hops: curl -q first and --globoff
+PASS  APT key redirect to prod-cdn.packages.k8s.io: cached
+PASS  redirect to a foreign host: refused, never requested
+PASS  Ubuntu image redirect (no redirect host allowed): refused
+PASS  redirect downgraded to http: refused
+PASS  relative redirect: refused
+PASS  more than 3 redirects: refused before the 4th hop is requested
+PASS  checksum mismatch: file discarded, nothing left in the cache
+PASS  unknown input: refused by name, zero requests
+PASS  pins incomplete: refused, zero requests
+PASS  fetch never edits cluster/obs-cluster.env
+fetch-inputs tests: 16 passed, 0 failed
+PASS  closed PATH: only the fake curl is reachable
+PASS  initial host not allowed: refused, zero requests
+PASS  http URL: refused, zero requests
+PASS  allowed host: fetched, header temp file removed
+PASS  redirect to an unlisted host: refused, host recorded, not requested, temp file removed
+PASS  fourth redirect: refused before the fifth request
+PASS  relative Location: refused
+PASS  malformed Content-Type: refused, nothing written
+PASS  malformed Docker-Content-Digest: refused
+PASS  --auth-stdin with redirect hosts: refused, zero requests
+PASS  --auth-stdin without --memory: refused, zero requests
+PASS  --body-to-var without --memory: refused, zero requests
+PASS  malformed credential line: refused, zero requests
+PASS  memory mode and a 3xx: refused, no second request
+PASS  token request, 70 KB of headers: response above limit, at most L+1 bytes retained, no token
+PASS    same with curl exiting non-zero: still response above limit
+PASS  manifest request, 1.1 MB of headers: response above limit, at most L+1 retained, --out not created
+PASS  manifest request, 1.1 MB body: response above limit, at most L+1 retained, --out not created
+PASS  token request, HTTP 401 with a token-shaped body: refused, no token
+PASS  manifest request, HTTP 401 with a valid index body: refused, --out not created
+PASS  token request, HTTP 403 with a token-shaped body: refused, no token
+PASS  manifest request, HTTP 403 with a valid index body: refused, --out not created
+PASS  token request, HTTP 500 with a token-shaped body: refused, no token
+PASS  manifest request, HTTP 500 with a valid index body: refused, --out not created
+PASS  valid response without Content-Length: accepted, bytes equal the fake's
+PASS  Content-Length different from the body length: refused
+PASS  body with a NUL byte and trailing newlines: exact capture
+PASS  partial transfer (curl exit 18): transfer failed, --out not created
+PASS  a body that starts like a second status block: refused (no 2xx with the expected media)
+PASS  second status line in the header block: unexpected status lines
+PASS  non-ASCII bytes in the headers: refused
+PASS  credential reflected in a header: refused, --out not created, value not printed
+PASS  credential reflected in the body: refused, body never reaches --out
+PASS  oversized response: the size refusal comes first unless the retained bytes reflect the token
+PASS  credential under bash -x: request made, token absent from the trace, arguments, environment and disk during the call
+PASS    token present only on curl's standard input, only for ghcr.io
+PASS    tracing restored after the credential section
+PASS  memory mode: curl output always a pipe (no violation recorded)
+fetch library tests: 38 passed, 0 failed
+PASS  closed PATH: only the fake curl is reachable
+PASS  G3b when the G3a evidence names another run-id: refused
+PASS  G3b when the G3a evidence is a symlink: refused
+PASS  G3b when the G3a evidence does not end with resolver-exit: 0: refused
+PASS  G3b when the G3a evidence also holds a RESULT: FAIL line: refused
+PASS  G3b when the G3a evidence has two run-id lines: refused
+PASS  G3a with a quoted flannel image reference: verified, run.ok published
+PASS  G3b on that run: refused at S2 (manifest not rewritten), no proposed-pins.env
+PASS  G3b with --flannel-manifest-sha256: refused (artifacts takes flannel from the G3a run)
+PASS  R54 redirect to a foreign host: refused, not requested, cache unchanged
+PASS    the bin/cache that existed before the run is kept
+PASS  G3b with a hidden staged file not in the manifest: refused
+PASS  R56 image hash differs: refused, nothing for the image in the cache, no .part left
+PASS  G3b with K8S_KEY_SHA256 different from the G3a record: refused
+PASS  G3b with stage-manifest.sha256 altered: refused on the manifest hash, before hashing staged files
+PASS  G3b on a run with only a stale marker.pending: refused before any request
+PASS  G3b without bin/cache, first download fails: refused at R54 after the request, bin/cache removed again
+PASS    no run.ok, no proposed-pins.env, cluster/obs-cluster.env unchanged
+PASS  G3b without bin/cache, R56 fails: containerd and runc kept in the cache, no empty directory left
+PASS  G3b without bin/cache: cache created, the five file inputs published, run.ok and proposed-pins.env written
+PASS    cluster/obs-cluster.env unchanged
+PASS  R55 runc signature by a key outside the runc keyring: refused, runc removed from the cache
+PASS  G3b with run.ok naming another manifest hash: refused
+PASS  G3b with run.ok as a symlink: refused
+PASS  G3b with a staged file altered: refused before any request
+PASS  G3b: artefacts downloaded and published, run.ok published
+PASS    cache difference is exactly the five file inputs
+PASS    proposed-pins.env passes the pins parser (43 keys)
+PASS    flannel manifest rewritten with the two pinned digests; its hash is the pin
+PASS    runc signature checked with the staged keyring; cluster/obs-cluster.env unchanged
+PASS    second G3b: every entry already present, cache unchanged, new evidence file
+PASS  G3b with a staged file not in the manifest: refused
+PASS  R23 agnhost entry missing: refused
+PASS  R23 agnhost 2.66.1.1 (four parts): refused, VERSION not requested
+PASS  R23 agnhost 2.66.1-rc1 (suffix): refused, VERSION not requested
+PASS  R23 a two-part agnhost version (2.59) is still accepted; R24a passes for it
+PASS  R24a VERSION differs from the e2e manifest: refused
+PASS  resolver under bash -x: token canary absent from the trace
+PASS  containerd CNI directory differs from the package directory: refused at R30
+PASS  a call with an argument: refused
+PASS  the function builds its value in two statements: refused
+PASS  NetworkPluginBinDirs from defaultNetworkPluginBinDirs() (upstream form): accepted
+PASS  the function exists only inside a raw string: refused
+PASS  NetworkPluginBinDirs as a string literal: accepted
+PASS  the called function is not defined in the file: refused
+PASS  the field outside the CniConfig initializer: refused
+PASS  NetworkPluginBinDir and NetworkPluginBinDirs both set: refused
+PASS  the function returns two paths: refused
+PASS  R29b containerd CNI directory field not found: refused
+PASS  R11 containerd release is a draft: refused
+PASS  R11 .sha256sum asset missing: refused
+PASS  R11 API digest missing for the tarball: refused
+PASS  R11 containerd release is a prerelease: refused
+PASS  R9 kubernetes-cni above 100 MB: refused before the download
+PASS  R9 two kubernetes-cni versions satisfy the dependencies: refused
+PASS  R9 a declared cri-tools constraint that the 1.37 series cannot meet: refused
+PASS  R9 constraint allowing only 1.36.0-1.1: the lab rule does not fall back to it, refused
+PASS  R9 only cri-tools 1.36.0-1.1 in the index: no 1.37 version, refused (no fallback to another series)
+PASS  R9 two cri-tools versions in the 1.37 series: refused
+PASS  initial URL, transfer error: curl message shown as before
+PASS  R10 .deb differs from Packages: refused
+PASS  R10 two data members: refused
+PASS  R10 data.tar.zst listed through zstd: accepted
+PASS  R10 precondition: no zstd on the closed PATH
+PASS  R10 data.tar.zst without zstd: refused, cache unchanged
+PASS  R28 default delegate type assigned twice: ambiguous, refused
+PASS  R28 default delegate type not found: refused
+PASS  R9 alternative dependency: refused
+PASS  R9 architecture qualifier: refused
+PASS  R9 a version outside the comparable syntax: refused
+PASS  R9 dependency on a Depends continuation line: read, unexpected same-repo dependency refused
+PASS  R9 cri-tools constraint on a continuation line is applied: << 1.37.0 leaves no 1.37 version, refused
+PASS  R9 epoch in a dependency version: refused
+PASS  R9 digit runs compare as numbers: 1.37.10 satisfies >= 1.37.9 (1.37.0 does not), selected
+PASS  R9 obsolete > operator: refused
+PASS  R9 unrecognized relation operator: refused, not skipped
+PASS  R9 Debian revision compared: 1.7.1-1.1 satisfies >> 1.7.1-1.0
+PASS  R9 1.37.0~rc1 sorts before 1.37.0 (Debian order): does not satisfy >= 1.37.0, 1.37.0-1.1 selected
+PASS  R9 with >= 1.2.0 and << 1.7.1 only 1.7.1~rc1 satisfies (Debian order): selected
+PASS  working tree not clean: refused at R0, zero requests
+PASS  R9 duplicate-check pipeline fails without output: refused at R9, no R10 request
+PASS  R9 two kubernetes-cni 1.7.1-1.1 stanzas with different SHA256: refused at R9, no R10 request
+PASS  R9 two cri-tools 1.37.0-1.1 stanzas with different SHA256: refused at R9, no R10 request
+PASS  R22 etcd version matched twice: refused
+PASS  R22 etcd version not found: refused
+PASS  explicit delegate.ipam.type dhcp not in the package: refused at R30
+PASS  explicit delegate.type ipvlan not in the package: refused at R30
+PASS  explicit delegate.type ptp overrides the source default: accepted
+PASS  closing: evidence re-read missing a block: no marker.pending, no run.ok
+PASS  closing: write error: no marker.pending, no run.ok
+PASS  G3a with a malformed --flannel-manifest-sha256: refused before any request
+PASS  R26b manifest differs from its API digest: refused
+PASS  R26 API digest differs from the approved FLANNEL_MANIFEST_SHA256: refused with both values, manifest not requested
+PASS  R26b flannel image outside ghcr.io (D-REG): refused
+PASS  R26b Network differs from OBS_POD_CIDR: refused
+PASS  R26b cni-conf.json without a plugin chain: refused
+PASS  G3a without --flannel-manifest-sha256: refused before any request (amendment A3)
+PASS  G3a without --flannel-version: refused before any request (amendment A3)
+PASS  R26 flannel release is a prerelease: refused
+PASS  R26 requests the approved flannel tag, never releases/latest (amendment A3)
+PASS  R26b three image references: refused
+PASS  G3a without bin/cache: run.ok published, bin/cache still absent, S1 recorded
+PASS  R48 manifest answered 403 with a valid index body: refused, nothing written
+PASS  reflection with staging, cache and temp dirs non-writable for the GHCR phase: fails exactly as credential reflected
+PASS  R48 token reflected in the body: refused, body never reaches staging
+PASS  R48 token reflected in a response header: refused, nothing written, no trace of the token
+PASS  no reflection, staging non-writable: fails at the first publication to --out
+PASS  R47 token request answered 401 with a token-shaped body: refused, no manifest request
+PASS  R47 token response whose headers reflect the token: refused
+PASS  real Git: a modified tracked file stops R0 even with the own evidence excluded
+PASS  real Git: another untracked file next to the own evidence: refused at R0, zero requests
+PASS  real Git, clean tree: the run's own new evidence file does not stop R0; run.ok published
+PASS    closed PATH with real Git: curl is still the fake
+PASS  real Git: an earlier uncommitted evidence file is not excluded: refused at R0, zero requests
+PASS  real Git: files in an untracked directory are listed one by one and stop R0
+PASS  image not in the signed list: refused
+PASS  init container with an extra argument: refused
+PASS  command as a flow list: ambiguous, refused
+PASS  install-cni-plugin only in containers (the init container renamed): refused
+PASS  a container named install-cni-plugin besides the init container: refused
+PASS  init container with the name key first (hand-written order): accepted
+PASS  init container without -f: refused
+PASS  init container writes another path in /opt/cni/bin: refused
+PASS  args given twice as block lists: ambiguous, refused
+PASS  valid block command followed by a second inline command: ambiguous, refused
+PASS  init container copies from another source path: refused
+PASS  command [cp, -f] and args [/flannel, /opt/cni/bin/flannel]: the same execution, accepted
+PASS  command [-f, /flannel, /opt/cni/bin/flannel] and args [cp]: executes -f, refused
+PASS  R7 InRelease altered: BADSIG, refused
+PASS    no R7-Release and no temporary file left after the refusal
+PASS  R7 good signature but no signed text written: refused at R7, R7-Release absent, Packages not requested
+PASS  R7: gpgv called with --output - and --status-fd 3; the text reaches R7-Release, not a .part file
+PASS  R7 InRelease signed by a key outside the keyring: refused, no temporary file left
+PASS  R28 a commented-out ipam type assignment is not a candidate: accepted
+PASS  R28 IPAM default branch followed by an else: refused
+PASS  R28 IPAM default from an expression: refused
+PASS  R28 IPAM type assigned when the key is present (override, not default): refused
+PASS  R28 the whole default branch only inside a raw string: refused
+PASS  R28 a second ipam type assignment after the default: ambiguous, refused
+PASS  R28 IPAM default branch with a second statement: refused
+PASS  R28 IPAM type assigned outside its hasKey branch: refused
+PASS  R28 IPAM type not found: refused
+PASS  R6 K8S_KEY_SHA256 differs on a retry: refused (key changed after first use)
+PASS  R1 expired key: refused
+PASS  R1 key with another fingerprint: refused
+PASS  R1 revoked key: refused
+PASS  R1 key file with two primary keys: refused
+PASS  R9 two 1.37.2 revisions of kubeadm: refused
+PASS  R9 kubectl 1.37.2 missing: refused
+PASS  R53 a temporary file left in the cache: refused
+PASS  R53 find fails on a present directory: refused explicitly
+PASS  R53 a temporary file left in staging: refused
+PASS  UseInternalLoopback: true inside a block comment: ignored, loopback binary required
+PASS  braces inside string literals do not change the initializer depth: internal loopback
+PASS  config.go documents UseInternalLoopback in a comment: accepted, loopback binary required
+PASS  UseInternalLoopback set from an expression: ambiguous, refused at R29b
+PASS  UseInternalLoopback: false in the CniConfig initializer: loopback binary required
+PASS  R29a UseInternalLoopback field not found: refused
+PASS  config.go uses UseInternalLoopback in code besides the declaration: refused at R29a
+PASS  config.go holds UseInternalLoopback inside a string: ambiguous, refused at R29a
+PASS  internal loopback on by default: loopback binary not required
+PASS  UseInternalLoopback: true in a line comment: ignored, loopback binary required
+PASS  UseInternalLoopback set in a struct nested in CniConfig: refused at R29b
+PASS  UseInternalLoopback set outside the CniConfig initializer: refused at R29b
+PASS  a whole CniConfig initializer inside a raw string: ambiguous, refused at R29b before R30
+PASS  comment markers inside a raw and an interpreted string do not hide the real assignment: internal loopback
+PASS  UseInternalLoopback text inside a string: ambiguous, refused at R29b
+PASS  UseInternalLoopback: true in a trailing comment: ignored, loopback binary required
+PASS  UseInternalLoopback assigned twice: ambiguous, refused at R29b
+PASS  R5 .manifest differs from its signed line: refused
+PASS  resolver alone: marker.pending written, never run.ok, never an exit line in the evidence
+PASS  O2: approved redirect host followed: accepted
+PASS  O2 redirect without a query, transfer error: curl message shown as before
+PASS  O2: redirect from registry.k8s.io not approved: host recorded, not followed, refused
+PASS  O2 query reflected in the arm64 manifest Content-Type: refused with a fixed message
+PASS  O2 query reflected in the body mediaType: refused with a fixed message
+PASS  O2 query reflected in the Content-Type: refused with a fixed message
+PASS  O2 query: transfer error, curl message (quoting the URL) not shown, fixed diagnostic with host and exit code
+PASS  O2 query reflected in the linux/arm64 descriptor mediaType: refused with a fixed message
+PASS  O2 query: sent intact to the approved host, hops host:code only, query not in evidence or output
+PASS  another container writes into /opt/cni/bin: refused
+PASS  R8 only Packages.gz listed: hash checked, decompressed, accepted
+PASS  R8 Packages differs from its InRelease entry: refused
+PASS  R9 selected kubernetes-cni requires kubelet << 1.37.0: refused before the .deb request
+PASS  R9 kubeadm requires kubelet >= 1.37.3, pinned 1.37.2-1.1: refused before the .deb request
+PASS  R9 Pre-Depends read with Depends: unexpected same-repo dependency refused
+PASS  Q1: bridge missing from kubernetes-cni: refused at R30
+PASS  Q1: kubernetes-cni ships flannel: refused at R30
+PASS  Q1: loopback missing while containerd needs the binary: refused at R30
+PASS  Q1: portmap (chain plugin) missing: refused at R30
+PASS  R31 registry.k8s.io 401: refused (no token flow)
+PASS  R32 arm64 manifest differs from the index entry: refused
+PASS  R31 unexpected Content-Type: refused, value not recorded
+PASS  R31 tag names a direct manifest (D-SINGLE): refused
+PASS  R31 Docker-Content-Digest differs from the body: refused
+PASS  R31 body mediaType differs from Content-Type: refused
+PASS  R31 no Docker-Content-Digest: digest from the exact body, accepted
+PASS  R31 two linux/arm64 entries: refused
+PASS  R31 arm64 entry with variant v7 only: refused (0 entries)
+PASS  retry with UBUNTU_RELEASE, FLANNEL_VERSION and K8S_KEY_SHA256: listing and latest release not requested
+PASS  R20 runc.arm64.asc differs from its API digest: refused
+PASS  R18 runc keyring unreadable: refused
+PASS  R15 runc-version is not one line: refused
+PASS  staging directory already exists: refused, zero requests
+PASS  G3a: all checks pass, run.ok published by the wrapper, cache unchanged
+PASS    newest dated release chosen (20261201), kernel from the signed .manifest
+PASS    cri-tools: no package declares it, 1.36.0-1.1 and 1.37.0-1.1 present; lab rule picks the 1.37 series, recorded as a lab rule
+PASS    packages: kubeadm/kubelet/kubectl 1.37.2-1.1, cri-tools 1.37.0-1.1, kubernetes-cni 1.7.1-1.1
+PASS    runc version from containerd's runc-version at the pinned commit; unit URL names that commit
+PASS    CNI inventory recorded; Q1: delegate bridge and IPAM host-local from source defaults, loopback needed
+PASS    agnhost 2.66.1 (three parts, as in the real v1.37.2 manifest) read at R23 and matched by VERSION
+PASS    ten image pins and their arm64 digests are typed (parser rules)
+PASS    staging: metadata.env, provenance.tsv, stage-manifest.sha256 listing every other staged file
+PASS    every request: -q first, --globoff, https only, --max-redirs 0, never --location
+PASS    ghcr.io only in memory mode with curl output to a pipe (no violation)
+PASS    token canary: absent from arguments, environment, staging, evidence and output
+PASS    token canary: present only on curl's stdin, only for ghcr.io
+PASS    evidence: relative paths only (no work directory), before and after state, O1 source
+PASS    GitHub API requests: at most 11
+PASS  R13 tarball line differs from the tarball API digest: refused
+PASS  R13 .sha256sum differs from its API digest: refused
+PASS  R4 SHA256SUMS changed after signing: BADSIG, refused
+PASS  R4 gpgv exits 2 without a bad status: refused
+PASS  R4 EXPKEYSIG with gpgv exit 0: refused
+PASS  R4 signed by a key not in the keyring: NO_PUBKEY, refused
+PASS  R4 signed directly by the primary key (no subkey): accepted
+PASS  R4 two VALIDSIG lines: refused
+PASS  R12 annotated tag dereferenced to its commit (R12b): accepted
+PASS  R12 tag resolving to a tree: refused
+PASS  R5 two kernel packages in the .manifest: refused
+PASS  R9 same-repo dependency that is not a pinned key: refused
+resolve-pins tests: 230 passed, 0 failed (204 cases)
+PASS  all succeed: exit 0, run.ok published, marker.pending gone, evidence ends with resolver-exit: 0
+PASS    the run passes the entry check of the next phase
+PASS    evidence file name: <date>-spec-001-t10b-metadata.txt
+PASS  noclobber: an existing evidence file is never reused (-2), the old one unchanged
+PASS  noclobber: next free suffix (-3)
+PASS  resolver fails (rc 3): exit 3, no run.ok, no marker.pending, evidence ends with resolver-exit: 3
+PASS    next phase refuses (G3b before any request; entry check)
+PASS  append of resolver-exit fails: exit 70, no run.ok, no marker.pending, no resolver-exit line
+PASS    next phase refuses
+PASS  append succeeds, re-read differs: exit 71, no run.ok
+PASS    next phase refuses (evidence ends with resolver-exit: 0 but no run.ok)
+PASS  marker.pending missing: exit 72, no run.ok, 'marker: NOT published' appended
+PASS    next phase refuses
+PASS  M in marker.pending differs from stage-manifest.sha256: exit 72, no run.ok, marker removed
+PASS    next phase refuses
+PASS  stage-manifest.sha256 is a symlink (M matches its target): exit 72, no run.ok, marker removed
+PASS    next phase refuses
+PASS  publication mv fails: exit 73, no run.ok, no marker.pending
+PASS    next phase refuses
+PASS  stale marker.pending without run.ok: next phase refuses
+PASS  unknown phase: refused, no evidence file created
+PASS  make G3b, RUN=<G3a run>: exit 0, wrapper gets exactly: artifacts --run <id>
+PASS  make G3b, RUN unset: exit 2, message, wrapper not called
+PASS  make G3b, RUN empty: exit 2, message, wrapper not called
+PASS  make G3b, RUN='a b': one literal argument, no command run
+PASS  make G3b, RUN='x; touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/a': one literal argument, no command run
+PASS  make G3b, RUN='$(touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/b)': one literal argument, no command run
+PASS  make G3b, RUN='`touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/c`': one literal argument, no command run
+PASS  make G3b, RUN='$(shell touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/d)': one literal argument, no command run
+PASS  make G3b, RUN='${shell touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/e}': one literal argument, no command run
+PASS  make G3b, RUN='a'b': one literal argument, no command run
+PASS  make G3b, RUN='a"b': one literal argument, no command run
+PASS  make G3b, RUN from the environment: same argv
+PASS  make G3b, with K8S_KEY_SHA256: options still passed after the run
+PASS  make G3a, no option: wrapper gets exactly: metadata
+PASS  make G3a, all five options empty: omitted
+PASS  make G3a, UBUNTU_RELEASE alone: metadata --ubuntu-release <value>
+PASS  make G3a, FLANNEL_VERSION alone: metadata --flannel-version <value>
+PASS  make G3a, FLANNEL_MANIFEST_SHA256 alone: metadata --flannel-manifest-sha256 <value>
+PASS  make G3a, K8S_KEY_SHA256 alone: metadata --k8s-key-sha256 <value>
+PASS  make G3a, REGISTRY_REDIRECT_HOST alone: metadata --registry-redirect-host <value>
+PASS  make G3a, all five options: 11 arguments in the fixed order
+PASS  make G3a, UBUNTU_RELEASE='a b': one literal argument, no command run
+PASS  make G3a, UBUNTU_RELEASE='x; touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/0-a': one literal argument, no command run
+PASS  make G3a, UBUNTU_RELEASE='$(shell touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/0-b)': one literal argument, no command run
+PASS  make G3a, UBUNTU_RELEASE='`touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/0-c`': one literal argument, no command run
+PASS  make G3a, UBUNTU_RELEASE='a"b': one literal argument, no command run
+PASS  make G3a, FLANNEL_VERSION='a b': one literal argument, no command run
+PASS  make G3a, FLANNEL_VERSION='x; touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/1-a': one literal argument, no command run
+PASS  make G3a, FLANNEL_VERSION='$(shell touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/1-b)': one literal argument, no command run
+PASS  make G3a, FLANNEL_VERSION='`touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/1-c`': one literal argument, no command run
+PASS  make G3a, FLANNEL_VERSION='a"b': one literal argument, no command run
+PASS  make G3a, FLANNEL_MANIFEST_SHA256='a b': one literal argument, no command run
+PASS  make G3a, FLANNEL_MANIFEST_SHA256='x; touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/2-a': one literal argument, no command run
+PASS  make G3a, FLANNEL_MANIFEST_SHA256='$(shell touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/2-b)': one literal argument, no command run
+PASS  make G3a, FLANNEL_MANIFEST_SHA256='`touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/2-c`': one literal argument, no command run
+PASS  make G3a, FLANNEL_MANIFEST_SHA256='a"b': one literal argument, no command run
+PASS  make G3a, K8S_KEY_SHA256='a b': one literal argument, no command run
+PASS  make G3a, K8S_KEY_SHA256='x; touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/3-a': one literal argument, no command run
+PASS  make G3a, K8S_KEY_SHA256='$(shell touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/3-b)': one literal argument, no command run
+PASS  make G3a, K8S_KEY_SHA256='`touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/3-c`': one literal argument, no command run
+PASS  make G3a, K8S_KEY_SHA256='a"b': one literal argument, no command run
+PASS  make G3a, REGISTRY_REDIRECT_HOST='a b': one literal argument, no command run
+PASS  make G3a, REGISTRY_REDIRECT_HOST='x; touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/4-a': one literal argument, no command run
+PASS  make G3a, REGISTRY_REDIRECT_HOST='$(shell touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/4-b)': one literal argument, no command run
+PASS  make G3a, REGISTRY_REDIRECT_HOST='`touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/4-c`': one literal argument, no command run
+PASS  make G3a, REGISTRY_REDIRECT_HOST='a"b': one literal argument, no command run
+PASS  make G3a, option from the environment: same argv
+PASS  make G3a, only spaces on the command line: omitted
+PASS  make G3a, only spaces from the environment: passed as one literal argument
+PASS  make G3b, K8S_KEY_SHA256 empty: omitted
+PASS  make G3b, two options: both pairs in the fixed order
+PASS  make G3b, K8S_KEY_SHA256='a b': one literal argument, no command run
+PASS  make G3b, K8S_KEY_SHA256='x; touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/g-a': one literal argument, no command run
+PASS  make G3b, K8S_KEY_SHA256='$(shell touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/g-b)': one literal argument, no command run
+PASS  make G3b, K8S_KEY_SHA256='`touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.A3oBm9cpe4/marks/g-c`': one literal argument, no command run
+PASS  make G3b, K8S_KEY_SHA256='a"b': one literal argument, no command run
+PASS  make G3b, RUN unset with options set: exit 2, wrapper not called
+PASS  Makefile: one unexport line names RUN and $(RESOLVE_VARS) (exclusion present)
+PASS  Makefile: that unexport comes before the first $(shell ...) (exclusion not late)
+t10b-evidence tests: 80 passed, 0 failed
+PASS  success: exit 0
+PASS  success: definition and size lines unchanged byte for byte
+PASS  success: pending block replaced by the G4 comment block
+PASS  success: comment block names both runs and their evidence
+PASS  success: the 43 pins, in list order, at the end
+PASS  success: every pin equals proposed-pins.env
+PASS  success: manifest at its path with its pinned hash
+PASS  success: published files have mode 0644 (mktemp creates 0600)
+PASS  success: host closure passes on the written definition
+PASS  success: evidence ends with write-pins-exit: 0 after RESULT: PINS WRITTEN
+PASS  success: no temp file, lock removed, no network
+PASS  applied twice: second run refused (pins already written)
+PASS  applied twice: definition and manifest unchanged
+PASS  applied twice: new evidence file, first one kept
+PASS  run id '../x': refused with 'not a G3b run id'
+PASS  run id '../x': definition unchanged
+PASS  run id '../x': no manifest, no cluster/flannel
+PASS  run id '../x': no temp file, lock removed, no network
+PASS  run id '../x': refused before the lock and the evidence file
+PASS  run id 'x-artifacts-y': refused with 'not a G3b run id'
+PASS  run id 'x-artifacts-y': definition unchanged
+PASS  run id 'x-artifacts-y': no manifest, no cluster/flannel
+PASS  run id 'x-artifacts-y': no temp file, lock removed, no network
+PASS  run id 'x-artifacts-y': refused before the lock and the evidence file
+PASS  run id '20261210T214618Z-metadata-b5b74d': refused with 'not a G3b run id'
+PASS  run id '20261210T214618Z-metadata-b5b74d': definition unchanged
+PASS  run id '20261210T214618Z-metadata-b5b74d': no manifest, no cluster/flannel
+PASS  run id '20261210T214618Z-metadata-b5b74d': no temp file, lock removed, no network
+PASS  run id '20261210T214618Z-metadata-b5b74d': refused before the lock and the evidence file
+PASS  run id '20261212T165110Z-artifacts-a4b51': refused with 'not a G3b run id'
+PASS  run id '20261212T165110Z-artifacts-a4b51': definition unchanged
+PASS  run id '20261212T165110Z-artifacts-a4b51': no manifest, no cluster/flannel
+PASS  run id '20261212T165110Z-artifacts-a4b51': no temp file, lock removed, no network
+PASS  run id '20261212T165110Z-artifacts-a4b51': refused before the lock and the evidence file
+PASS  run id '20261212T165110Z-artifacts-a4b515/..': refused with 'not a G3b run id'
+PASS  run id '20261212T165110Z-artifacts-a4b515/..': definition unchanged
+PASS  run id '20261212T165110Z-artifacts-a4b515/..': no manifest, no cluster/flannel
+PASS  run id '20261212T165110Z-artifacts-a4b515/..': no temp file, lock removed, no network
+PASS  run id '20261212T165110Z-artifacts-a4b515/..': refused before the lock and the evidence file
+PASS  G3b run.ok missing: refused with 'run.ok missing'
+PASS  G3b run.ok missing: definition unchanged
+PASS  G3b run.ok missing: no manifest, no cluster/flannel
+PASS  G3b run.ok missing: no temp file, lock removed, no network
+PASS  G3b manifest hash mismatch: refused with 'differs from run.ok'
+PASS  G3b manifest hash mismatch: definition unchanged
+PASS  G3b manifest hash mismatch: no manifest, no cluster/flannel
+PASS  G3b manifest hash mismatch: no temp file, lock removed, no network
+PASS  G3b staged file tampered: refused with 'differs from stage-manifest'
+PASS  G3b staged file tampered: definition unchanged
+PASS  G3b staged file tampered: no manifest, no cluster/flannel
+PASS  G3b staged file tampered: no temp file, lock removed, no network
+PASS  G3b extra staged file: refused with 'is not in stage-manifest'
+PASS  G3b extra staged file: definition unchanged
+PASS  G3b extra staged file: no manifest, no cluster/flannel
+PASS  G3b extra staged file: no temp file, lock removed, no network
+PASS  G3a run fails its entry check: refused with 'run.ok missing'
+PASS  G3a run fails its entry check: definition unchanged
+PASS  G3a run fails its entry check: no manifest, no cluster/flannel
+PASS  G3a run fails its entry check: no temp file, lock removed, no network
+PASS  G3b run without proposed-pins.env: refused with 'lists no proposed-pins.env'
+PASS  G3b run without proposed-pins.env: definition unchanged
+PASS  G3b run without proposed-pins.env: no manifest, no cluster/flannel
+PASS  G3b run without proposed-pins.env: no temp file, lock removed, no network
+PASS  G3b run listing metadata.env: refused with 'lists metadata.env'
+PASS  G3b run listing metadata.env: definition unchanged
+PASS  G3b run listing metadata.env: no manifest, no cluster/flannel
+PASS  G3b run listing metadata.env: no temp file, lock removed, no network
+PASS  proposed pins: 42 keys: refused with 'missing key OBS_K8S_VERSION'
+PASS  proposed pins: 42 keys: definition unchanged
+PASS  proposed pins: 42 keys: no manifest, no cluster/flannel
+PASS  proposed pins: 42 keys: no temp file, lock removed, no network
+PASS  proposed pins: unknown key: refused with 'unknown key OBS_FOO'
+PASS  proposed pins: unknown key: definition unchanged
+PASS  proposed pins: unknown key: no manifest, no cluster/flannel
+PASS  proposed pins: unknown key: no temp file, lock removed, no network
+PASS  proposed pins: a definition key inside: refused with 'OBS_CONTEXT, which is not a pin'
+PASS  proposed pins: a definition key inside: definition unchanged
+PASS  proposed pins: a definition key inside: no manifest, no cluster/flannel
+PASS  proposed pins: a definition key inside: no temp file, lock removed, no network
+PASS  proposed pins: duplicate key: refused with 'duplicate key OBS_K8S_VERSION'
+PASS  proposed pins: duplicate key: definition unchanged
+PASS  proposed pins: duplicate key: no manifest, no cluster/flannel
+PASS  proposed pins: duplicate key: no temp file, lock removed, no network
+PASS  proposed pins: bad value: refused with 'OBS_K8S_VERSION:'
+PASS  proposed pins: bad value: definition unchanged
+PASS  proposed pins: bad value: no manifest, no cluster/flannel
+PASS  proposed pins: bad value: no temp file, lock removed, no network
+PASS  proposed pins header: names another G3b run: refused with 'names another G3b run'
+PASS  proposed pins header: names another G3b run: definition unchanged
+PASS  proposed pins header: names another G3b run: no manifest, no cluster/flannel
+PASS  proposed pins header: names another G3b run: no temp file, lock removed, no network
+PASS  proposed pins header: no valid G3a run id: refused with 'no valid G3a run id'
+PASS  proposed pins header: no valid G3a run id: definition unchanged
+PASS  proposed pins header: no valid G3a run id: no manifest, no cluster/flannel
+PASS  proposed pins header: no valid G3a run id: no temp file, lock removed, no network
+PASS  proposed pins header: no valid G3a run id: refused with 'no valid G3a run id'
+PASS  proposed pins header: no valid G3a run id: definition unchanged
+PASS  proposed pins header: no valid G3a run id: no manifest, no cluster/flannel
+PASS  proposed pins header: no valid G3a run id: no temp file, lock removed, no network
+PASS  proposed pins header: no header: refused with 'no header'
+PASS  proposed pins header: no header: definition unchanged
+PASS  proposed pins header: no header: no manifest, no cluster/flannel
+PASS  proposed pins header: no header: no temp file, lock removed, no network
+PASS  definition: a pin already present: refused with 'pins already written'
+PASS  definition: a pin already present: definition unchanged
+PASS  definition: a pin already present: no manifest, no cluster/flannel
+PASS  definition: a pin already present: no temp file, lock removed, no network
+PASS  definition: pending block changed: refused with 'pending pins block'
+PASS  definition: pending block changed: definition unchanged
+PASS  definition: pending block changed: no manifest, no cluster/flannel
+PASS  definition: pending block changed: no temp file, lock removed, no network
+PASS  definition: invalid size value: refused with 'refused by the parser'
+PASS  definition: invalid size value: definition unchanged
+PASS  definition: invalid size value: no manifest, no cluster/flannel
+PASS  definition: invalid size value: no temp file, lock removed, no network
+PASS  manifest: staged hash differs from the pin: refused with 'does not hash to OBS_FLANNEL_MANIFEST_SHA256'
+PASS  manifest: staged hash differs from the pin: definition unchanged
+PASS  manifest: staged hash differs from the pin: no manifest, no cluster/flannel
+PASS  manifest: staged hash differs from the pin: no temp file, lock removed, no network
+PASS  manifest: path outside cluster/flannel: refused with 'is not cluster/flannel/<file>.yml'
+PASS  manifest: path outside cluster/flannel: definition unchanged
+PASS  manifest: path outside cluster/flannel: no manifest, no cluster/flannel
+PASS  manifest: path outside cluster/flannel: no temp file, lock removed, no network
+PASS  manifest: staged images not the two pins: refused with 'not exactly the two pinned flannel images'
+PASS  manifest: staged images not the two pins: definition unchanged
+PASS  manifest: staged images not the two pins: no manifest, no cluster/flannel
+PASS  manifest: staged images not the two pins: no temp file, lock removed, no network
+PASS  manifest: destination present: refused
+PASS  manifest: destination present: kept as it was, definition unchanged
+PASS  candidate fails host closure (cached runc missing): refused with 'fails host closure'
+PASS  candidate fails host closure (cached runc missing): definition unchanged
+PASS  candidate fails host closure (cached runc missing): no manifest, no cluster/flannel
+PASS  candidate fails host closure (cached runc missing): no temp file, lock removed, no network
+PASS  closure failure: evidence ends with write-pins-exit: 1 after a state A result
+PASS  closure failure with an existing cluster/flannel: directory kept, manifest removed
+PASS  fault at the rename: refused with 'cannot replace cluster/obs-cluster.env'
+PASS  fault at the rename: definition unchanged
+PASS  fault at the rename: no manifest, no cluster/flannel
+PASS  fault at the rename: no temp file, lock removed, no network
+PASS  candidate with a changed size: refused with 'candidate changes OBS_W1_DISK'
+PASS  candidate with a changed size: definition unchanged
+PASS  candidate with a changed size: no manifest, no cluster/flannel
+PASS  candidate with a changed size: no temp file, lock removed, no network
+PASS  candidate with a changed pin: refused with 'candidate pin OBS_K8S_VERSION differs'
+PASS  candidate with a changed pin: definition unchanged
+PASS  candidate with a changed pin: no manifest, no cluster/flannel
+PASS  candidate with a changed pin: no temp file, lock removed, no network
+PASS  signal before the mv: exit 143
+PASS  signal before the mv: state A (definition unchanged, no manifest, no temp, no lock)
+PASS  definition unreadable at cleanup: manifest kept
+PASS  definition unreadable at cleanup: definition not replaced, no temp, lock removed
+PASS  after-publish: non-zero exit
+PASS  after-publish: state B (definition holds the pins, manifest kept)
+PASS  after-publish: no temp file, lock removed
+PASS  after-publish: a rerun is refused and changes nothing
+PASS  signal-after-publish: non-zero exit
+PASS  signal-after-publish: state B (definition holds the pins, manifest kept)
+PASS  signal-after-publish: no temp file, lock removed
+PASS  signal-after-publish: a rerun is refused and changes nothing
+PASS  evidence-after-publish: non-zero exit
+PASS  evidence-after-publish: state B (definition holds the pins, manifest kept)
+PASS  evidence-after-publish: no temp file, lock removed
+PASS  evidence-after-publish: a rerun is refused and changes nothing
+PASS  evidence write fails after the mv: exit non-zero and no write-pins-exit line
+PASS  only the last evidence line fails: exit 74, RESULT kept, no write-pins-exit line
+PASS  re-hash fails after the mv: evidence records state B
+PASS  manifest temp names all taken: refused, not blocked
+PASS  manifest temp names all taken: every entry kept, same kind and target
+PASS  manifest temp names all taken: nothing followed or written
+PASS  candidate temp names all taken: refused, not blocked
+PASS  candidate temp names all taken: every entry kept, same kind and target
+PASS  candidate temp names all taken: state A (manifest and cluster/flannel removed)
+PASS  unrelated temp-like entries: the run succeeds and keeps them
+PASS  make RUN='x; touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.CLaRdkaSwC/marks/a': refused
+PASS  make RUN='x; touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.CLaRdkaSwC/marks/a': no command run, nothing written
+PASS  make RUN='$(touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.CLaRdkaSwC/marks/b)': refused
+PASS  make RUN='$(touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.CLaRdkaSwC/marks/b)': no command run, nothing written
+PASS  make RUN='`touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.CLaRdkaSwC/marks/c`': refused
+PASS  make RUN='`touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.CLaRdkaSwC/marks/c`': no command run, nothing written
+PASS  make RUN='$(shell touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.CLaRdkaSwC/marks/d)': refused
+PASS  make RUN='$(shell touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.CLaRdkaSwC/marks/d)': no command run, nothing written
+PASS  make RUN='${shell touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.CLaRdkaSwC/marks/e}': refused
+PASS  make RUN='${shell touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.CLaRdkaSwC/marks/e}': no command run, nothing written
+PASS  make RUN='20261212T165110Z-artifacts-a4b515; touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.CLaRdkaSwC/marks/f': refused
+PASS  make RUN='20261212T165110Z-artifacts-a4b515; touch /var/folders/1w/r_x4sf1517576t7_8h6472tc0000gn/T/tmp.CLaRdkaSwC/marks/f': no command run, nothing written
+PASS  make RUN='a'b': refused
+PASS  make RUN='a'b': no command run, nothing written
+PASS  make RUN='a"b': refused
+PASS  make RUN='a"b': no command run, nothing written
+PASS  make RUN='': refused
+PASS  make RUN='': no command run, nothing written
+PASS  make RUN=<G3b run>: pins written
+PASS  lock held: refused
+PASS  lock held: the other lock kept, no evidence, definition unchanged
+PASS  cluster/ is a link: refused, target unchanged
+PASS  obs-cluster.env is a link: refused, target unchanged
+PASS  cluster/flannel is a link: refused, nothing written through it
+PASS  destination is a broken link: refused, link kept, nothing written
+write-pins tests: 198 passed, 0 failed
+PASS  closed PATH: only the fake multipass is reachable
+PASS  fresh create: three launches in order, verified
+PASS    launch uses the pinned image file and the pinned sizes
+PASS    install token created once, mode 0600
+PASS    intent entries written before each launch
+PASS    cloud-init: name-bound marker, 0600, timers disabled, kernel held, no upgrades
+PASS    cloud-init: the metapackage loop names exactly the six kernel metapackages (generic and virtual)
+PASS    cloud-init hold command run: running kernel and the four installed metapackages held, exit 0
+PASS    cloud-init hold command run: config-files linux-image-generic and unknown linux-generic not held
+PASS    rendered cloud-init files removed, lock released
+PASS  repeated create on a healthy state: zero mutating calls
+PASS  status on a healthy state: exit 0, three owned and healthy
+PASS  create works before the kubeconfig exists (target identity only)
+PASS  break-fix lab.env, create: zero multipass calls, no state directory created
+PASS  break-fix lab.env, status: zero multipass calls, no state directory created
+PASS  break-fix lab.env, delete-own w1: zero multipass calls, no state directory created
+PASS  create with a pin missing: zero multipass calls, no install token created
+PASS  create with the cached image missing: zero multipass calls
+PASS  leftover lock: refused, zero calls, lock kept, run ID shown
+PASS  leftover lock blocks delete-own too
+PASS  inventory fails: failure, not 'absent'; zero mutating calls
+PASS  inventory {"list":null}: failure, zero mutating calls
+PASS  inventory {"list":{}}: failure, zero mutating calls
+PASS  inventory {"list":[{"state":"Running"}]}: failure, zero mutating calls
+PASS  inventory {"list":[{"name":"cp","state":"Running"},{"name":"cp","state":"Stopped"}]}: failure, zero mutating calls
+PASS  inventory not json: failure, zero mutating calls
+PASS  inventory {"list":[{"name":"w1","state":""}]}: failure, zero mutating calls
+PASS  inventory {"list":[{"name":"","state":"Running"}]}: failure, zero mutating calls
+PASS  foreign VM named w1: refused before any launch, named
+PASS  w1 carrying cp's marker (copied disk): foreign
+PASS  marker read fails: unverifiable, not unmarked; zero mutating calls
+PASS  stopped VM: refused, ownership not verified, no start command printed
+PASS  unmarked VM without an intent entry: refused, says no intent exists
+PASS  owned VM with a wrong size on a retry: not healthy, nothing launched
+PASS  owned VM with cloud-init not done on a retry: not healthy, nothing launched
+PASS  owned VM, cloud-init says done but exec exits 1 on a retry: not healthy, nothing launched
+PASS  owned healthy cp: only w1 and w2 launched
+PASS  launch: cloud-init says done but exec exits 1: fails naming w1, w2 not launched
+PASS  launch succeeded, marker missing: fails naming w1, w2 not launched
+PASS    retry: refuses adoption, zero mutating calls, intent entry reported, manual resolution printed
+PASS    retry: delete-own of the unmarked VM refused, zero mutating calls
+PASS  launch fails before creating the VM: stops, nothing more launched
+PASS  wrong effective size after launch: fails naming cp, no further launch
+PASS  public IPv4 after launch: fails naming w2
+PASS  launch exits non-zero but the VM is healthy: still a failure, nothing more launched
+PASS  launched VM healthy but with another installation's marker: fails naming w1, w2 not launched
+PASS  target becomes owned and healthy before its launch: not launched over it
+PASS  target changes between classification and launch: stop before the launch
+PASS  owned cp with memory 2000000000 bytes (pinned 4G/20G): not healthy, nothing launched
+PASS  owned cp with memory 4400000000 bytes (pinned 4G/20G): not healthy, nothing launched
+PASS  owned cp with disk 15000000000 bytes (pinned 4G/20G): not healthy, nothing launched
+PASS  owned cp with disk 21500000000 bytes (pinned 4G/20G): not healthy, nothing launched
+PASS  install token with mode 0644: refused, zero mutating calls
+PASS  barrier create alone, break-fix lab.env: refused, zero calls
+PASS  barrier delete alone, break-fix lab.env: refused, zero calls
+PASS  barrier create alone, pin missing: refused, zero calls
+PASS  barrier delete alone, non-obs name: refused, zero calls
+PASS  classify alone: a row for w1 with an empty state is unverifiable, not absent
+PASS  classify alone: no row for w1 is absent
+PASS  barrier: create on an empty lab passes; unknown phase refused
+PASS  delete-own: exactly 'delete --purge w1 w2', others unchanged
+PASS  delete-own: confirmation in another order: nothing deleted
+PASS  delete-own: no confirmation: nothing deleted
+PASS  delete-own: non-obs name: refused before any call
+PASS  delete-own: name given twice: refused before any call
+PASS  delete-own: no names: refused before any call
+PASS  delete-own: foreign target refused
+PASS  delete-own: stopped target refused
+PASS  delete-own: public IPv4 refused
+PASS  delete-own: target changes after the confirmation: nothing deleted
+PASS  delete-own: no install token: ownership unprovable, refused
+PASS  delete-own: another VM disappears during the delete: reported as failure
+PASS  delete-own: multipass delete fails: reported as failure
+PASS  delete-own works without pins or cached files (partial installation)
+PASS  delete-own on a complete cluster uses the delete barrier, no kubeconfig needed
+PASS  status: read-only, reports absent and foreign, exit 1
+PASS  status never creates the install token
+PASS  unknown subcommand: refused
+PASS  no multipass call ever names a non-obs VM
+PASS  never --all, purge, stop, start, restart, recover, suspend, snapshot or restore
+PASS  only list, info, exec, launch and delete --purge are used
+PASS  no install token (all 53 used in this run) appears in output or in the call log
+vms tests: 82 passed, 0 failed
+PASS  closed node PATH: the fakes shadow apt-get and systemctl
+PASS  node-check on an empty root: both missing
+PASS  node-install: copies into /var/lib/obs-lab, mode 0700, root copies verified
+PASS    the user transfer stage is removed after the install
+PASS  node-check after the install: both ok
+PASS  node-install: a root copy with the right hash is kept, not copied again
+PASS  node-install: a root copy with another hash stops (exit 4), not overwritten
+PASS    the copy made earlier in this attempt is removed; existing directories kept
+PASS  node-check: another hash is a mismatch
+PASS  node-install: a root copy that does not hash to its pin fails (exit 3)
+PASS    everything this attempt created is removed (files and the new directories)
+PASS  node-install: a link in place of a directory is refused (exit 4)
+PASS  node-run: script not installed: exit 3
+PASS  node-run: root copy with another hash: exit 3, not run
+PASS  node-run: a link in place of the root copy is refused (exit 3), even to a matching file
+PASS  node-run: runs the verified root copy, never the user stage
+PASS    node-run copies or installs nothing
+PASS  node-run: a script name with a path is refused (exit 3), even when it points to a matching file
+PASS  state-runtime on a fresh VM: absent
+PASS  runtime: containerd and runc at the pins, unit, service active
+PASS    config.toml: lab header and SystemdCgroup = true, no false left
+PASS  state-runtime after it: healthy
+PASS  state-runtime with runc missing: partial
+PASS  runtime resumes: installs runc only
+PASS  state-runtime with containerd at another version: foreign
+PASS  runtime refuses another version (exit 4) and changes nothing
+PASS  state-runtime: a config.toml this lab did not write is foreign
+PASS  state-kernel on a fresh VM: absent
+PASS  kernel: modules loaded and the three sysctls set to 1
+PASS  state-kernel after it: healthy
+PASS  state-kernel with swap active: foreign
+PASS  kernel refuses with swap active (exit 4), writes nothing
+PASS  kernel: a sysctl file with other content is refused (exit 4), not rewritten
+PASS  state-apt-repo on a fresh VM: absent
+PASS  apt-repo with a failing update: fails; files written, index missing
+PASS    state after it: partial, only the index missing
+PASS  apt-repo rerun: updates again, healthy
+PASS    the source names the pinned key with signed-by, flat repository
+PASS    preferences: one stanza per pinned package, version pin, priority 1001
+PASS  apt-repo: a keyring that is not the pinned key is refused (exit 4), no update
+PASS  candidates: the preferences make the pins the candidates (a newer kubeadm is in the index)
+PASS    an unpinned Ubuntu dependency in the plan is accepted
+PASS    candidates is read-only: only a simulation (-s) is run
+PASS  candidates: a candidate different from the pin is refused (exit 4)
+PASS  candidates: a cri-tools candidate different from the pin is refused
+PASS  candidates: a kubernetes-cni candidate different from the pin is refused
+PASS  candidates: a pinned version not listed from the pinned repository is refused
+PASS  candidates: a simulated install at another version is refused
+PASS  candidates: an unpinned package from pkgs.k8s.io in the plan is refused
+PASS  candidates before the repository is set up: refused (no candidate)
+PASS  state-packages on a fresh VM: absent
+PASS  install: the five at their pins and held
+PASS    apt-get install: five exact versions, --no-install-recommends, apt lock timeout
+PASS  state-packages after it: healthy
+PASS  install interrupted after two packages: fails
+PASS    state after it: partial (two installed, not yet held; three missing)
+PASS  install rerun: completes, all five held
+PASS  install: the index moved and apt fetched another kubelet version: FAIL (exit 5)
+PASS  install: an unpinned package fetched from pkgs.k8s.io: FAIL (exit 5)
+PASS  install: a hold that did not take: FAIL (exit 5) in the check after the install
+PASS  state-packages: kubelet installed at another version is foreign
+PASS  install refuses another installed version (exit 4) without calling apt-get
+PASS  state-packages: one installed at its pin and not held is partial
+PASS  state-packages: unfinished dpkg work is foreign
+PASS  cni: required plugins present, no flannel from the package, containerd uses /opt/cni/bin
+PASS    cni is read-only
+PASS  cni: a missing required plugin is refused
+PASS  cni: a flannel binary from the package is refused
+PASS  cni: containerd with another CNI directory is refused
+PASS  report: kernel, versions, holds, cgroup v2, package list (read-only)
+PASS  unknown subcommand: refused
+PASS  a package argument that is not PKG=VERSION is refused
+node-prepare tests: 72 passed, 0 failed
+PASS  closed PATH: only the fake multipass is reachable
+PASS  prepare on three fresh VMs: OK, in order cp, w1, w2
+PASS    each VM: runtime, kernel settings, the five packages held
+PASS    every bash -c text is one of the three fixed commands, first argument obs-lab
+PASS    nothing is run from the user transfer stage (no exec names /home/ubuntu)
+PASS    the transfer stage is gone after P1 on each VM
+PASS    every mutating step is preceded by the prepare barrier for its VM
+PASS    P5 candidates runs right before each install, for each VM
+PASS    no Kubernetes API is contacted (no kubectl anywhere)
+PASS  repeat on prepared VMs: OK and zero mutating calls
+PASS    every step reports healthy, no change
+PASS  prepare of named VMs keeps the canonical order and skips the others
+PASS  barrier: cp marker of another installation: refused, zero mutating calls on cp
+PASS    cp marker of another installation: w1 and w2 untouched
+PASS  barrier: cp not running: refused, zero mutating calls on cp
+PASS    cp not running: w1 and w2 untouched
+PASS  barrier: cp with a public IPv4: refused, zero mutating calls on cp
+PASS    cp with a public IPv4: w1 and w2 untouched
+PASS  barrier: cp kernel other than OBS_KERNEL: refused, zero mutating calls on cp
+PASS    cp kernel other than OBS_KERNEL: w1 and w2 untouched
+PASS  barrier: cp cloud-init not done: refused, zero mutating calls on cp
+PASS    cp cloud-init not done: w1 and w2 untouched
+PASS  barrier: cp with other sizes: refused, zero mutating calls on cp
+PASS    cp with other sizes: w1 and w2 untouched
+PASS  barrier: cp without marker: refused, zero mutating calls on cp
+PASS    cp without marker: w1 and w2 untouched
+PASS  barrier fails on w1 only: cp prepared, w1 zero mutating calls, w2 not contacted
+PASS  host closure fails (a pin removed): refused before any multipass call
+PASS  host closure fails (a cached file corrupted): refused before any multipass call
+PASS  the old break-fix lab.env: refused, zero multipass calls
+PASS  a held lock: refused, zero multipass calls, lock kept
+PASS  a name that is not an obs name: refused, zero multipass calls
+PASS  P1: a root copy with unexpected content stops before any transfer, not overwritten
+PASS    the owned VM passes the delete barrier: delete-own named as a possible cleanup
+PASS  P1: a corrupted root copy fails; what the attempt created is removed
+PASS    rerun: P1 installs again and the run completes
+PASS  P5: a kubeadm candidate other than the pin: refused, apt-get install never called
+PASS  P5: a cri-tools candidate other than the pin: refused before any install
+PASS  P5: a kubernetes-cni candidate other than the pin: refused before any install
+PASS  P6: kubernetes-cni installed at another version on w1: refused, not repaired
+PASS  P6: apt installed another kubelet (index moved after P5): FAIL, run stops
+PASS  run 1: cp prepared, w1 fails in P6 after two packages, w2 not contacted
+PASS  run 2: zero mutating calls on cp
+PASS    w1 resumes at P6 only (no transfer, runtime, kernel or repo change)
+PASS    w2 is prepared; all three healthy
+PASS  P4 update failed, rerun: only apt-repo runs again on cp, then the rest
+PASS  w1 with containerd at another version: refused (exit 4), w1 not repaired
+PASS    owned w1 passes the delete barrier: delete-own named as a possible cleanup
+PASS  foreign state and ownership no longer proven: refused, no cleanup suggested
+PASS  barrier alone on a healthy owned VM: OK
+PASS  barrier alone, a cached file corrupted: refused, zero multipass calls
+PASS  barrier alone with the old break-fix lab.env: refused, zero multipass calls
+PASS  barrier alone: prepare takes exactly one VM
+PASS  barrier alone: a non-obs name is refused, zero calls
+PASS  unknown command: refused
+bootstrap-prepare tests: 55 passed, 0 failed
+PASS  adds both labels on an unlabelled lab
+PASS  both dry runs happen before the first write
+PASS  writes never use --overwrite
+PASS  every write and dry run is conditional on the resourceVersion read
+PASS  second run is a no-op (idempotent)
+PASS  keeps a correct existing label, adds only the missing one
+PASS  wrong value on one node: stops before writing to either
+PASS  wrong value on the first node: stops, second untouched
+PASS  empty-valued label counts as existing: stops before writing
+PASS  empty-valued label on the first node: stops, second untouched
+PASS  cannot read a node: nothing changed
+PASS  second dry run fails: no write to either node
+PASS  second write fails: reports the partial change
+PASS  partial failure: undo covers only what this run added, via the guarded script
+PASS  pre-existing correct label is never offered for undo
+PASS  first write fails: second is not attempted
+PASS  concurrent same-value label: write rejected, not claimed as ours
+PASS  concurrent label on the first node: nothing claimed, nothing to undo
+PASS  guard refusal: no node is read or labelled
+PASS  same workload and platform node: refused
+PASS  missing platform node in lab.env: refused
+PASS  complete old configuration (multipass-lab, node01/node02): zero kubectl calls
+PASS  (b) obs context with the old node list: refused with zero kubectl calls
+PASS  (c) old context with the obs node list: refused with zero kubectl calls
+PASS  (d) LAB_KUBECONFIG unset: refused with zero kubectl calls
+PASS  (d) LAB_KUBECONFIG missing file: refused with zero kubectl calls
+PASS  (d) LAB_KUBECONFIG is a directory: refused with zero kubectl calls
+PASS  (d) LAB_KUBECONFIG broken symlink: refused with zero kubectl calls
+PASS  workload role node01 with the rest of the obs configuration: zero kubectl calls
+PASS  printed undo command restores the pre-run state
+PASS  undo is conditional on the resourceVersion it read
+PASS  undo runs the guard: refusal means no node call
+PASS  undo refuses a node that is not a role node
+PASS  undo validates all nodes before removing any
+PASS  undo with no label present: nothing removed
+PASS  every node call pins --context
+PASS  every kubectl call pins --kubeconfig and --context
+PASS  add mode never removes or annotates labels
+label-nodes tests: 38 passed, 0 failed
+PASS  tar_image_digests returns manifest and config digests
+PASS  tar_image_digests accepts an untampered repack (control for the next case)
+PASS  tar_image_digests rejects a config blob that does not hash to its name
+PASS  pick_manifest selects linux/arm64 from a multi-platform index
+PASS  pick_manifest refuses an ambiguous index
+PASS  tar_check_single_ref accepts a docker-save archive naming only the ref
+PASS  happy path: imports and verifies M and C, cleans up
+PASS  each check names the identifier it compares
+PASS  second run: already present with same M and C, not re-imported
+PASS  containerd target is an index: resolves its linux/arm64 manifest
+PASS  extra tag (as docker save writes it): refused at check 1b, no transfer, ctr images import never called
+PASS  extra tag only in manifest.json RepoTags: refused at check 1b, no transfer, ctr images import never called
+PASS  single image named another ref: refused at check 1b, no transfer, ctr images import never called
+PASS  ref.name for a different tag: refused at check 1b, no transfer, ctr images import never called
+PASS  nested index entry: refused at check 1b, no transfer, ctr images import never called
+PASS  manifest.json points at another config: refused at check 1b, no transfer, ctr images import never called
+PASS  second image only in manifest.json: refused at check 1b, no transfer, ctr images import never called
+PASS  extra file in the archive (legacy repositories): refused at check 1b, no transfer, ctr images import never called
+PASS  second index.json appended to the archive: refused at check 1b, no transfer
+PASS  second manifest.json appended to the archive: refused at check 1b, no transfer
+PASS  duplicate manifest blob: refused at check 1b, no transfer
+PASS  meta manifest digest differs from the archive's only entry: refused at check 1b
+PASS  local tar sha256 mismatch: nothing changes on the node
+PASS  meta config digest differs from the tar: refused at check 1b, nothing changes on the node
+PASS  OCI archive without manifest.json, meta config differs: refused at check 1c
+PASS  tar corrupted in transfer: not imported, cleaned up
+PASS  imported image resolves to a different manifest: fails, reports the import
+PASS  imported manifest names a different config: fails on C
+PASS  import fails: non-zero, nothing imported, cleaned up
+PASS  cleanup fails: non-zero even though the import verified
+PASS  ref already present with a different image: refuses before copying
+PASS  rm reports success but the directory remains: non-zero
+PASS  unexpected mktemp output: refused before copying
+PASS  node not labelled workload: refused, nothing changed
+PASS  machine ID mismatch: refused without printing raw IDs
+PASS  guard refusal: no node or VM call at all
+PASS  workload role node01, rest obs: refused with zero kubectl and multipass calls
+PASS  complete old configuration: refused with zero kubectl and multipass calls
+PASS  every kubectl call pins --kubeconfig and --context
+PASS  every kubectl node call pins --context
+load-image tests: 40 passed, 0 failed
+PASS  fresh install: namespace created by this run, then dry run, apply, rollout, verify, smoke
+PASS  namespace exists before the workload dry run (phase order)
+PASS  rendered deployment carries the exact image ref
+PASS  verify output states node, QoS, Ready and which identifier matched
+PASS  smoke: /work succeeded, cpu_ms is labelled an observation
+PASS  smoke: /metrics checked after the /work request, with its trace_id
+PASS  port-forward is stopped at the end
+PASS  pre-existing namespace: not created, reported as pre-existing
+PASS  pod imageID in repo-digest form is compared with the manifest digest M
+PASS  namespace dry run fails: nothing applied
+PASS  workload dry run fails after namespace creation: reports the namespace as created by this run
+PASS  deployment apply fails: reports namespace and service as applied
+PASS  rollout fails: reports what was applied
+PASS  pod on the wrong node: fails
+PASS  QoS not Guaranteed: fails
+PASS  pod not Ready: fails
+PASS  more than one live pod: fails
+PASS  pod runs a different image (config digest): fails
+PASS  pod runs a different image (manifest digest): fails
+PASS  unrecognised imageID form: fails
+PASS  pod image ref differs: fails
+PASS  /work not 200: fails, port-forward stopped
+PASS  /work body with no work done: fails
+PASS  /metrics not OpenMetrics: fails
+PASS  /metrics without the /work histogram: fails
+PASS  /metrics does not count the request: fails
+PASS  /metrics exemplar is not the smoke request's: fails
+PASS  /metrics without # EOF: fails
+PASS  uses the port kubectl reports, not a fixed one, even with another server on 18090
+PASS  forwards to the verified pod, bound to 127.0.0.1, with a kubectl-chosen local port
+PASS  every curl call has a connect timeout and a total time limit
+PASS  every curl call bypasses proxies for the loopback address
+PASS  port-forward fails while another server answers correctly: fails, no request sent anywhere
+PASS  port-forward exits right after reporting its port: fails, no request answered
+PASS  port-forward reports port 0: refused, no request sent
+PASS  port-forward never reports a port: gives up, no request sent
+PASS  node not labelled workload: refused before any change
+PASS  guard refusal: no namespace, apply or pod call
+PASS  image ref outside localhost/incident-workload: refused
+PASS  template rendering to more than one image line: refused before any change
+PASS  every cluster call pins --context
+PASS  every kubectl call pins --kubeconfig and --context
+PASS  never deletes anything
+PASS  exported KUBECONFIG: install still succeeds
+PASS  exported KUBECONFIG: rollout status pins --kubeconfig and --context, keeps --timeout=180s
+PASS  exported KUBECONFIG: port-forward pins --kubeconfig and --context
+PASS  rollout status and port-forward carry no --request-timeout
+deploy-workload tests: 47 passed, 0 failed
+make-check-exit: 0
+
+## make test-mutation-t11a
+| ID | Mutation | Result | Failing tests |
+|---|---|---|---|
+| K1 | node-install: SHA-256 of the root copy not checked | KILLED | node_prepare_test.sh bootstrap_prepare_test.sh |
+| K2 | node-install: checks the user stage copy instead of the root copy | KILLED | node_prepare_test.sh bootstrap_prepare_test.sh |
+| K3 | node-install: an existing root copy with another hash is overwritten | KILLED | node_prepare_test.sh |
+| K4 | node-install: a failed copy is not removed | KILLED | node_prepare_test.sh bootstrap_prepare_test.sh |
+| K5 | node-run: SHA-256 of the node script not checked | KILLED | node_prepare_test.sh |
+| K6 | node-run: runs from the user transfer stage | KILLED | node_prepare_test.sh bootstrap_prepare_test.sh |
+| K7 | node-run: script name not restricted (path traversal) | KILLED | node_prepare_test.sh |
+| K8 | node-check: another hash reported as ok | KILLED | node_prepare_test.sh bootstrap_prepare_test.sh |
+| K9 | node-run: missing-script check weakened (still requires the hash) | KILLED | node_prepare_test.sh |
+| G1 | barrier prepare: running kernel not compared with OBS_KERNEL | KILLED | bootstrap_prepare_test.sh |
+| G2 | barrier prepare: health (state, cloud-init, sizes, IP) not checked | KILLED | bootstrap_prepare_test.sh |
+| G3 | barrier prepare: ownership not required | KILLED | bootstrap_prepare_test.sh |
+| G4 | barrier prepare: host closure skipped | KILLED | bootstrap_prepare_test.sh |
+| G5 | barrier prepare: target identity skipped | KILLED | bootstrap_prepare_test.sh |
+| G6 | barrier prepare: more than one VM accepted | KILLED | bootstrap_prepare_test.sh |
+| S1 | bootstrap: no barrier before P2, P3, P4 | KILLED | bootstrap_prepare_test.sh |
+| S2 | bootstrap: no barrier before P6 | KILLED | bootstrap_prepare_test.sh |
+| S3 | bootstrap: no barrier before P1 | KILLED | bootstrap_prepare_test.sh |
+| S4 | bootstrap: P5 candidates not run before the install | KILLED | bootstrap_prepare_test.sh |
+| S5 | bootstrap: a failed P5 does not stop the install | KILLED | bootstrap_prepare_test.sh |
+| S6 | bootstrap: cleanup named without the delete barrier | KILLED | bootstrap_prepare_test.sh |
+| S7 | bootstrap: unexpected root content in P1 treated as missing | KILLED | bootstrap_prepare_test.sh |
+| S8 | bootstrap: foreign state in P2-P4 not stopped by the host | KILLED | bootstrap_prepare_test.sh |
+| S9 | bootstrap: a healthy step is applied again | KILLED | bootstrap_prepare_test.sh |
+| S10 | bootstrap: named VMs not put in the canonical order | KILLED | bootstrap_prepare_test.sh |
+| S11 | bootstrap: healthy packages installed again | KILLED | bootstrap_prepare_test.sh |
+| P1 | node: apt candidate not compared with the pin | KILLED | node_prepare_test.sh bootstrap_prepare_test.sh |
+| P2 | node: pinned version not required from the pinned repository | KILLED | node_prepare_test.sh |
+| P3 | node: simulated install version not compared | KILLED | node_prepare_test.sh |
+| P4 | node: unpinned package from the repository accepted in the plan | KILLED | node_prepare_test.sh |
+| P5 | node: preferences priority lowered | KILLED | node_prepare_test.sh |
+| P6 | node: one package missing from the preferences | KILLED | node_prepare_test.sh bootstrap_prepare_test.sh |
+| P7 | node: install without --no-install-recommends | KILLED | node_prepare_test.sh |
+| P8 | node: packages not held | KILLED | node_prepare_test.sh bootstrap_prepare_test.sh |
+| P9 | node: version of a fetched package not compared | KILLED | node_prepare_test.sh |
+| P10 | node: unpinned package fetched from the repository accepted | KILLED | node_prepare_test.sh |
+| P11 | node: package at another version treated as missing | KILLED | node_prepare_test.sh bootstrap_prepare_test.sh |
+| P12 | node: unfinished dpkg work ignored | KILLED | node_prepare_test.sh |
+| P13 | node: containerd version not compared | KILLED | node_prepare_test.sh bootstrap_prepare_test.sh |
+| P14 | node: runtime does not refuse foreign state | KILLED | node_prepare_test.sh |
+| P15 | node: active swap accepted | KILLED | node_prepare_test.sh |
+| P16 | node: SystemdCgroup not set | KILLED | node_prepare_test.sh |
+| P17 | node: apt keyring not compared with the pinned key | KILLED | node_prepare_test.sh |
+| P18 | node: repository source without signed-by | KILLED | node_prepare_test.sh |
+| P19 | node: portmap dropped from the required CNI plugins | KILLED | node_prepare_test.sh |
+| P20 | node: flannel binary from the package accepted | KILLED | node_prepare_test.sh |
+| P21 | node: containerd CNI directory not checked | KILLED | node_prepare_test.sh |
+| P22 | node: apt update errors not fatal | KILLED | node_prepare_test.sh |
+| P23 | node: no apt lock timeout | KILLED | node_prepare_test.sh |
+| P24 | node: install does not refuse foreign package state | KILLED | node_prepare_test.sh |
+| P25 | node: kernel does not refuse foreign state | KILLED | node_prepare_test.sh |
+| P26 | node: versions and holds not verified after the install | KILLED | node_prepare_test.sh |
+
+mutations: 52, killed: 52, survived or not applied: 0
+t11a-mutation-exit: 0
+
+## make test-mutation-t10a (guard.sh and obsvm.sh changed)
+| ID | Mutation | Result | Failing tests |
+|---|---|---|---|
+| T1 | parser: any characters accepted in values | KILLED | pins_test.sh guard_test.sh |
+| T2 | parser: floating aliases (latest, current) accepted | KILLED | pins_test.sh |
+| T-name | parser: type name not validated | KILLED | guard_test.sh |
+| T-cpus | parser: type cpus not validated | KILLED | pins_test.sh |
+| T-size | parser: type size not validated | KILLED | pins_test.sh |
+| T-cidr | parser: type cidr not validated | KILLED | pins_test.sh |
+| T-sha256 | parser: type sha256 not validated | KILLED | pins_test.sh |
+| T-fpr | parser: type fpr not validated | KILLED | pins_test.sh |
+| T-kernel | parser: type kernel not validated | KILLED | pins_test.sh |
+| T-semver | parser: type semver not validated | KILLED | pins_test.sh |
+| T-debver | parser: type debver not validated | KILLED | pins_test.sh |
+| T-path | parser: type path not validated | KILLED | pins_test.sh |
+| T-digest | parser: type digest not validated | KILLED | pins_test.sh |
+| T-image | parser: type image not validated | KILLED | pins_test.sh |
+| T3 | parser: URL host not checked | KILLED | pins_test.sh |
+| T4 | parser: image URL not required in a dated release directory | KILLED | pins_test.sh |
+| T5 | parser: unknown keys accepted | KILLED | pins_test.sh guard_test.sh |
+| T6 | parser: duplicate keys accepted | KILLED | pins_test.sh guard_test.sh |
+| T7 | parser: missing keys of a requested group accepted | KILLED | pins_test.sh guard_test.sh |
+| C1 | closure: pins group not required | KILLED | pins_test.sh vms_test.sh |
+| C2 | closure: cached file SHA-256 not compared | KILLED | pins_test.sh |
+| C3 | closure: cached file may be a symlink | KILLED | pins_test.sh |
+| C4 | closure: flannel manifest SHA-256 not compared | KILLED | pins_test.sh |
+| C5 | closure: flannel manifest images not compared with the pins | KILLED | pins_test.sh |
+| F1 | fetch: redirect host allowlist not applied | KILLED | fetch_inputs_test.sh |
+| F2 | fetch: non-https or relative redirects accepted | KILLED | fetch_inputs_test.sh |
+| F3 | fetch: redirect count not limited | KILLED | fetch_inputs_test.sh |
+| F4 | fetch: downloaded SHA-256 not compared | KILLED | fetch_inputs_test.sh |
+| F5 | fetch: curl not restricted to https | KILLED | fetch_inputs_test.sh |
+| F6 | fetch: curl follows redirects itself | KILLED | fetch_inputs_test.sh |
+| F7 | fetch: already-cached inputs downloaded again | KILLED | fetch_inputs_test.sh |
+| F8 | fetch: unknown input names accepted | KILLED | fetch_inputs_test.sh |
+| B1 | barrier create: target identity skipped | KILLED | vms_test.sh |
+| B2 | barrier create: host closure skipped | KILLED | vms_test.sh |
+| B3 | barrier create: owned but unhealthy VM accepted | KILLED | vms_test.sh |
+| B4 | barrier create: target not re-checked as absent | KILLED | vms_test.sh |
+| B5 | barrier delete: target identity skipped | KILLED | vms_test.sh |
+| B6 | barrier delete: names not checked | KILLED | vms_test.sh |
+| B7 | barrier delete: ownership not required | KILLED | vms_test.sh |
+| B8 | barrier delete: private IPv4 not required | KILLED | vms_test.sh |
+| B9 | names: a VM named twice accepted | KILLED | vms_test.sh |
+| O1 | inventory: multipass list failure ignored | KILLED | vms_test.sh |
+| O2 | inventory: structure not validated | KILLED | vms_test.sh |
+| O3 | inventory: duplicate names accepted | KILLED | vms_test.sh |
+| O4 | classify: read failure reported as unmarked | KILLED | vms_test.sh |
+| O5 | classify: stopped VMs not distinguished | KILLED | vms_test.sh |
+| O6 | classify: marker digest not compared (any marker owned) | KILLED | vms_test.sh |
+| O7 | marker: not bound to the VM name | KILLED | vms_test.sh |
+| O8 | health: cloud-init status not checked | KILLED | vms_test.sh |
+| O9 | health: CPU count not checked | KILLED | vms_test.sh |
+| O10 | health: memory not checked | KILLED | vms_test.sh |
+| O11 | health: disk not checked | KILLED | vms_test.sh |
+| O12 | health: size above the pinned value accepted | KILLED | vms_test.sh |
+| O13 | health: private IPv4 not checked | KILLED | vms_test.sh |
+| O14 | lock: an existing lock is not respected | KILLED | vms_test.sh |
+| O15 | token: permissions not checked | KILLED | vms_test.sh |
+| O16 | intents: launch entries never found | KILLED | vms_test.sh |
+| O17 | intents: entries not written | KILLED | vms_test.sh |
+| O18 | inventory: empty name or state accepted | KILLED | vms_test.sh |
+| O19 | classify: a row with an empty state treated as absent | KILLED | vms_test.sh |
+| O20 | health: cloud-init exit code ignored | KILLED | vms_test.sh |
+| O21 | inventory: a row with an empty state reported as no row | KILLED | vms_test.sh |
+| F9 | fetch: user curlrc not disabled (-q missing) | KILLED | fetch_inputs_test.sh |
+| F10 | fetch: URL globbing not disabled | KILLED | fetch_inputs_test.sh |
+| V1 | delete: typed confirmation not compared | KILLED | vms_test.sh |
+| V2 | delete: targets not re-checked after the confirmation | KILLED | vms_test.sh |
+| V3 | delete: other VMs not verified unchanged | KILLED | vms_test.sh |
+| V4 | create: non-zero launch exit ignored when the VM looks healthy | KILLED | vms_test.sh |
+| V5 | create: barrier not evaluated again before each launch | KILLED | vms_test.sh |
+| V6 | create: closure not run before the token and multipass | KILLED | vms_test.sh |
+| V7 | create: launched VM not required to be owned | KILLED | vms_test.sh |
+| V8 | create: identity not checked before the lock and state directory | KILLED | vms_test.sh |
+| V9 | cloud-init: virtual kernel metapackages not held | KILLED | vms_test.sh |
+| V10 | cloud-init: linux-headers-virtual not held | KILLED | vms_test.sh |
+| V11 | cloud-init: metapackage installed check back to dpkg -s (true for config-files) | KILLED | vms_test.sh |
+| V12 | cloud-init: metapackages held without the installed check | KILLED | vms_test.sh |
+| V13 | cloud-init: any dpkg state counted as installed | KILLED | vms_test.sh |
+
+mutations: 77, killed: 77, survived or not applied: 0
+t10a-mutation-exit: 0
+
+tree after: clean
