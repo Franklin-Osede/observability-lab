@@ -58,6 +58,14 @@ mut K6 $OV 's/b="\$\{OBS_NODE_ROOT:-\}\/var\/lib\/obs-lab\/bin" s=\$1/b="\${OBS_
 mut K7 $OV 's/\[\[ \$n =~ \^\[a-z\]\[a-z0-9-\]\*\[\.\]sh\$ \]\] \|\|/true ||/' "$N" "node-run: script name not restricted (path traversal)"
 mut K8 $OV 's/else echo "mismatch \$1\/\$2"; fi/else echo "ok \$1\/\$2"; fi/' "$N $B" "node-check: another hash reported as ok"
 mut K9 $OV 's/\[\[ -f \$f && ! -L \$f \]\] \|\| \{ echo "node-run: \$n is not installed"/[[ -e \$f ]] || { echo "node-run: \$n is not installed"/' "$N" "node-run: missing-script check weakened (still requires the hash)"
+mut K10 $OV 's/\t\tif \[\[ -e \$p \|\| -L \$p \]\] && ! safe "\$p"; then c=unsafe; fi/\t\ttrue/' "$N $B" "node-check: an unsafe directory above the file ignored"
+mut K11 $OV 's/\telif ! safe "\$f"; then echo "unsafe \$1\/\$2"\n//' "$N" "node-check: a right-hash file writable by others reported ok"
+mut K12 $OV 's/\tsafe "\$d" \|\| \{ echo "node-install: \$d is not owned by root or is writable by others: nothing copied" >&2; exit 4; \}/\ttrue/' "$N" "node-install: /, /var, /var/lib not checked"
+mut K13 $OV 's/\tsafe "\$d" \|\| \{ echo "node-install: \$d is not owned by root or is writable by others: nothing copied" >&2; undo; exit 4; \}/\ttrue/' "$N" "node-install: existing obs-lab directories not checked"
+mut K14 $OV 's/\t\t\tsafe "\$f" && continue\n\t\t\techo "node-install: \$d\/\$n is not owned by root or is writable by others: not reused" >&2; undo; exit 4\n/\t\t\tcontinue\n/' "$N" "node-install: a reused root copy not checked"
+mut K15 $OV 's/\tsafe "\$p" \|\| \{ echo "node-run: \$p/\ttrue || { echo "node-run: \$p/' "$N $B" "node-run: the path to the script not checked before it runs"
+mut K16 $OV 's/-user "\$o" //g' "$N" "safe paths: owner not checked"
+mut K17 $OV 's/! -perm -g\+w //g' "$N" "safe paths: group-writable accepted"
 # ---- prepare barrier (guard.sh)
 mut G1 $GD 's/\[\[ "\$kernel" == "\$OBS_KERNEL" \]\] \|\|/true ||/' "$B" "barrier prepare: running kernel not compared with OBS_KERNEL"
 mut G2 $GD 's/\t\t\tobs_health "\$vm" \|\| \{ lab_bootstrap_die "\$vm is owned, not healthy: \$OBS_DETAIL"; return 1; \}\n\t\t\tlocal kernel/\t\t\tlocal kernel/' "$B" "barrier prepare: health (state, cloud-init, sizes, IP) not checked"
@@ -77,6 +85,7 @@ mut S8 $BS 's/\t\tforeign\) stop_foreign "\$vm" "\$step: \$ST_DETAIL" ;;\n/\t\tf
 mut S9 $BS 's/\t\thealthy\) say "\$vm: \$step: healthy, no change"; return 0 ;;\n/\t\thealthy) ;;\n/' "$B" "bootstrap: a healthy step is applied again"
 mut S10 $BS 's/for vm in \$\(obs_names\); do \[\[ " \$\* " == \*" \$vm "\* \]\] && targets\+=\("\$vm"\); done/targets=("\$@")/' "$B" "bootstrap: named VMs not put in the canonical order"
 mut S11 $BS 's/\t\thealthy\) say "\$vm: P6 packages: healthy, no change"; return 0 ;;\n/\t\thealthy) ;;\n/' "$B" "bootstrap: healthy packages installed again"
+mut S12 $BS 's/\t\t\tunsafe\) stop_foreign/\t\t\tunsafe) ;;\n\t\t\tnever) stop_foreign/' "$B" "bootstrap: an unsafe root copy in P1 treated as ok"
 # ---- node script (prepare.sh)
 mut P1 $NS 's/\[\[ "\$cand" == "\$ver" \]\] \|\| refuse/true || refuse/' "$N $B" "node: apt candidate not compared with the pin"
 mut P2 $NS 's/listed_from "\$name" "\$ver" "\$repo" \|\| refuse/true || refuse/' "$N" "node: pinned version not required from the pinned repository"

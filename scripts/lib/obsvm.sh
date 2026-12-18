@@ -222,17 +222,24 @@ obs_size_ok() { # BYTES NG
 # ARGS`, are the only way in; ARGS are paths, names and SHA-256s, never a
 # secret. OBS_NODE_ROOT prefixes the paths: unset in a VM (sudo resets the
 # environment), a fake root in tests.
-#   OBS_NODE_CHECK   read-only: for each "DIR NAME SHA" prints ok, missing or
-#                    mismatch for /var/lib/obs-lab/DIR/NAME.
+#   OBS_NODE_CHECK   read-only: for each "DIR NAME SHA" prints ok, missing,
+#                    mismatch or unsafe for /var/lib/obs-lab/DIR/NAME (unsafe:
+#                    the file, or an existing directory above it, is not safe).
 #   OBS_NODE_INSTALL step P1, after the prepare barrier: copies each missing
 #                    file from the transfer stage into /var/lib/obs-lab/DIR
 #                    (root, 0700) and checks the SHA-256 of the root copy. A
 #                    root copy that exists with another hash stops the step
 #                    (exit 4) before anything is overwritten; a failed copy
 #                    removes only what this attempt created (exit 3).
+#                    Existing directories and reused copies must be safe.
 #   OBS_NODE_RUN     every node subcommand: checks the root copy of the node
 #                    script against its expected SHA-256, then runs it. It
 #                    never copies or installs anything.
+# Safe: every path from / down to the file is not a link, is owned by root
+# and is not writable by group or others (unsafe: exit 4 for install, 3 for
+# run). With a safe chain only root can replace a file between its hash check
+# and its use. Tests set OBS_NODE_ROOT and OBS_NODE_UID (their own uid); in a
+# VM sudo resets the environment, so the owner is root.
 OBS_NODE_CODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../cluster/node" && pwd)"
 # shellcheck disable=SC2034 # used by scripts/cluster/bootstrap.sh (transfer target)
 OBS_NODE_STAGE=/home/ubuntu/obs-lab-stage
@@ -240,11 +247,20 @@ OBS_NODE_STAGE=/home/ubuntu/obs-lab-stage
 # shellcheck disable=SC2016 # expands inside the VM
 OBS_NODE_CHECK='# obs-lab node-check
 set -u
-r="${OBS_NODE_ROOT:-}/var/lib/obs-lab"
+# A path is safe when it is not a link, is owned by root and is not
+# writable by group or others: then only root can change what it holds.
+o=0; [[ -n ${OBS_NODE_ROOT:-} ]] && o="${OBS_NODE_UID:-0}"
+safe() { [[ ! -L $1 && -n "$(find "$1" -maxdepth 0 -user "$o" ! -perm -g+w ! -perm -o+w -print 2>/dev/null)" ]]; }
+v="${OBS_NODE_ROOT:-}/var" r="${OBS_NODE_ROOT:-}/var/lib/obs-lab"
 while (($# >= 3)); do
-	f="$r/$1/$2"
-	if [[ ! -e $f && ! -L $f ]]; then echo "missing $1/$2"
+	f="$r/$1/$2" c=""
+	for p in "${OBS_NODE_ROOT:-}/" "$v" "$v/lib" "$r" "$r/$1"; do
+		if [[ -e $p || -L $p ]] && ! safe "$p"; then c=unsafe; fi
+	done
+	if [[ -n $c ]]; then echo "unsafe $1/$2"
+	elif [[ ! -e $f && ! -L $f ]]; then echo "missing $1/$2"
 	elif [[ -L $f || ! -f $f ]]; then echo "mismatch $1/$2"
+	elif ! safe "$f"; then echo "unsafe $1/$2"
 	elif [[ "$(sha256sum <"$f" | cut -d" " -f1)" == "$3" ]]; then echo "ok $1/$2"
 	else echo "mismatch $1/$2"; fi
 	shift 3
@@ -253,9 +269,16 @@ done'
 # shellcheck disable=SC2016 # expands inside the VM
 OBS_NODE_INSTALL='# obs-lab node-install
 set -u
-r="${OBS_NODE_ROOT:-}/var/lib/obs-lab" u="${OBS_NODE_ROOT:-}/home/ubuntu/obs-lab-stage"
+# A path is safe when it is not a link, is owned by root and is not
+# writable by group or others: then only root can change what it holds.
+o=0; [[ -n ${OBS_NODE_ROOT:-} ]] && o="${OBS_NODE_UID:-0}"
+safe() { [[ ! -L $1 && -n "$(find "$1" -maxdepth 0 -user "$o" ! -perm -g+w ! -perm -o+w -print 2>/dev/null)" ]]; }
+v="${OBS_NODE_ROOT:-}/var" r="${OBS_NODE_ROOT:-}/var/lib/obs-lab" u="${OBS_NODE_ROOT:-}/home/ubuntu/obs-lab-stage"
 created=()
 undo() { local i; for ((i = ${#created[@]} - 1; i >= 0; i--)); do rm -f "${created[i]}" 2>/dev/null || rmdir "${created[i]}" 2>/dev/null || true; done; }
+for d in "${OBS_NODE_ROOT:-}/" "$v" "$v/lib"; do
+	safe "$d" || { echo "node-install: $d is not owned by root or is writable by others: nothing copied" >&2; exit 4; }
+done
 for d in "$r" "$r/bin" "$r/stage"; do
 	if [[ ! -e $d && ! -L $d ]]; then
 		install -d -m 0700 -o root -g root "$d" || { undo; exit 3; }
@@ -263,12 +286,16 @@ for d in "$r" "$r/bin" "$r/stage"; do
 	elif [[ -L $d || ! -d $d ]]; then
 		echo "node-install: $d is not a directory: nothing copied" >&2; undo; exit 4
 	fi
+	safe "$d" || { echo "node-install: $d is not owned by root or is writable by others: nothing copied" >&2; undo; exit 4; }
 done
 while (($# >= 3)); do
 	d=$1 n=$2 s=$3; shift 3
 	f="$r/$d/$n"
 	if [[ -e $f || -L $f ]]; then
-		[[ ! -L $f && -f $f && "$(sha256sum <"$f" | cut -d" " -f1)" == "$s" ]] && continue
+		if [[ ! -L $f && -f $f && "$(sha256sum <"$f" | cut -d" " -f1)" == "$s" ]]; then
+			safe "$f" && continue
+			echo "node-install: $d/$n is not owned by root or is writable by others: not reused" >&2; undo; exit 4
+		fi
 		echo "node-install: $d/$n exists with unexpected content: not overwritten" >&2; undo; exit 4
 	fi
 	if ! install -m 0700 -o root -g root "$u/$n" "$f"; then
@@ -276,6 +303,7 @@ while (($# >= 3)); do
 		echo "node-install: copy of $d/$n failed" >&2; undo; exit 3
 	fi
 	created+=("$f")
+	safe "$f" || { echo "node-install: $d/$n: the root copy is not owned by root or is writable by others" >&2; undo; exit 3; }
 	if [[ "$(sha256sum <"$f" | cut -d" " -f1)" != "$s" ]]; then
 		echo "node-install: $d/$n: SHA-256 of the root copy does not match" >&2; undo; exit 3
 	fi
@@ -285,11 +313,18 @@ rm -rf "$u"'
 # shellcheck disable=SC2016 # expands inside the VM
 OBS_NODE_RUN='# obs-lab node-run
 set -u
-b="${OBS_NODE_ROOT:-}/var/lib/obs-lab/bin" s=$1 n=$2
+# A path is safe when it is not a link, is owned by root and is not
+# writable by group or others: then only root can change what it holds.
+o=0; [[ -n ${OBS_NODE_ROOT:-} ]] && o="${OBS_NODE_UID:-0}"
+safe() { [[ ! -L $1 && -n "$(find "$1" -maxdepth 0 -user "$o" ! -perm -g+w ! -perm -o+w -print 2>/dev/null)" ]]; }
+v="${OBS_NODE_ROOT:-}/var" b="${OBS_NODE_ROOT:-}/var/lib/obs-lab/bin" s=$1 n=$2
 shift 2
 [[ $n =~ ^[a-z][a-z0-9-]*[.]sh$ ]] || { echo "node-run: bad script name" >&2; exit 3; }
 f="$b/$n"
 [[ -f $f && ! -L $f ]] || { echo "node-run: $n is not installed" >&2; exit 3; }
+for p in "${OBS_NODE_ROOT:-}/" "$v" "$v/lib" "${b%/bin}" "$b" "$f"; do
+	safe "$p" || { echo "node-run: $p is not owned by root or is writable by others: not run" >&2; exit 3; }
+done
 [[ "$(sha256sum <"$f" | cut -d" " -f1)" == "$s" ]] || { echo "node-run: $n: SHA-256 does not match" >&2; exit 3; }
 exec bash "$f" "$@"'
 

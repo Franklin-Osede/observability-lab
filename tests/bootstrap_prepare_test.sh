@@ -9,6 +9,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+umask 022 # the safe-path checks refuse group- or other-writable fixtures
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/bin" "$WORK/tmp"
@@ -92,7 +93,7 @@ exec)
 			set -a
 			[[ -f $d/env ]] && source "$d/env"
 			set +a
-			OBS_NODE_ROOT="$d/root" PATH="$NODEBIN:/usr/bin:/bin" bash -c "$cmd" "$@"
+			OBS_NODE_ROOT="$d/root" OBS_NODE_UID="${OBS_NODE_UID:-$(id -u)}" PATH="$NODEBIN:/usr/bin:/bin" bash -c "$cmd" "$@"
 		) || rc=$?
 		if [[ -n $sub && -f $d/flip && "$(cat "$d/flip")" == "$sub" ]]; then echo "obs-lab $n someone-else" >"$d/marker"; fi
 		exit "$rc"
@@ -234,6 +235,14 @@ check "P1: a corrupted root copy fails; what the attempt created is removed" \
 	"$([[ $rc -ne 0 && ! -e $FAKE_MP/cp/root/var/lib/obs-lab && $out == *"P1: install of the files failed"* ]] && echo yes)"
 rm "$FAKE_MP/cp/env"; : >"$FAKE_LOG"; boot prepare
 check "  rerun: P1 installs again and the run completes" "$([[ $rc -eq 0 && $(mutating cp | grep -c transfer) -eq 5 ]] && echo yes)"
+# Ownership and mode (review 2026-12-18), also on the path where P1 is skipped
+# because every hash matches.
+reset; boot prepare; chmod 0757 "$FAKE_MP/cp/root/var/lib/obs-lab/bin"; : >"$FAKE_LOG"; boot prepare
+check "P1 skipped (hashes match) but bin writable by others: refused (exit 4), the script never run" \
+	"$([[ $rc -eq 4 && $out == *"not owned by root or is writable by others"* && $(nmut cp) -eq 0 && $(grep -c "exec cp bash-c node-run" "$FAKE_LOG") -eq 0 && $(vm_calls w1) -eq 0 ]] && echo yes)"
+reset; chmod 0777 "$FAKE_MP/cp/root/var/lib"; boot prepare
+check "P1 on a fresh VM with /var/lib writable by others: refused before any transfer or copy" \
+	"$([[ $rc -eq 4 && $(nmut cp) -eq 0 && ! -e $FAKE_MP/cp/root/var/lib/obs-lab && ! -e $FAKE_MP/cp/root/home/ubuntu/obs-lab-stage ]] && echo yes)"
 
 # ------------------------------------------- P5 and P6 (AC-001-12 apt)
 reset; echo FAKE_CANDIDATE=kubeadm=1.37.3-1.1 >"$FAKE_MP/cp/env"; boot prepare

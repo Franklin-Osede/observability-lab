@@ -234,7 +234,7 @@ FAKE
 # REPO lines: the five pinned versions of the fixture plus a newer kubeadm.
 node_root_init() {
 	local r=$1 k
-	mkdir -p "$r/fake/dpkg" "$r/fake/systemd" "$r/fake/sysctl" "$r/sys/fs/cgroup" "$r/home/ubuntu"
+	mkdir -p "$r/fake/dpkg" "$r/fake/systemd" "$r/fake/sysctl" "$r/sys/fs/cgroup" "$r/home/ubuntu" "$r/var/lib"
 	: >"$r/sys/fs/cgroup/cgroup.controllers"
 	for k in net.bridge.bridge-nf-call-iptables net.bridge.bridge-nf-call-ip6tables net.ipv4.ip_forward; do echo 0 >"$r/fake/sysctl/$k"; done
 	printf '%s\n' "kubeadm 1.37.2-1.1" "kubeadm 1.37.3-1.1" "kubelet 1.37.2-1.1" "kubectl 1.37.2-1.1" \

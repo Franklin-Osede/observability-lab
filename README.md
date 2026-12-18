@@ -193,7 +193,9 @@ safe:
   and cached files intact;
 - code reaches a VM only through three fixed commands sent by the host;
   files are copied into a root-owned directory and their SHA-256 is checked
-  there before anything runs;
+  there before anything runs; every path from `/` down to a file must be
+  owned by root and not writable by group or others, or nothing is copied
+  or run;
 - before any install, the apt candidates and a simulated install must show
   the pinned versions; the install names the five exact versions, and the
   versions and holds are checked afterwards;

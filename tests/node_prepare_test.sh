@@ -7,6 +7,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+umask 022 # the safe-path checks refuse group- or other-writable fixtures
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 # shellcheck source=tests/lib/node_fakes.sh
@@ -38,7 +39,7 @@ nrun() {
 	while (($#)) && [[ $1 != -- ]]; do envs+=("$1"); shift; done
 	shift
 	rc=0
-	out="$(env PATH="$NB:/usr/bin:/bin" OBS_NODE_ROOT="$R" ${envs[@]+"${envs[@]}"} "$@" 2>&1)" || rc=$?
+	out="$(env PATH="$NB:/usr/bin:/bin" OBS_NODE_ROOT="$R" OBS_NODE_UID="$(id -u)" ${envs[@]+"${envs[@]}"} "$@" 2>&1)" || rc=$?
 }
 # node [FAKE_X=value...] SUBCOMMAND ARGS: runs prepare.sh in the node environment.
 node() { local e=(); while (($#)) && [[ $1 =~ ^FAKE_[A-Z0-9_]+= ]]; do e+=("$1"); shift; done; nrun ${e[@]+"${e[@]}"} -- bash "$NODE" "$@"; }
@@ -95,6 +96,53 @@ mkdir -p "$R/var/lib/obs-lab"; ln -s /tmp "$R/var/lib/obs-lab/bin"
 stage "$NODE" prepare.sh
 nrun -- bash -c "$OBS_NODE_INSTALL" obs-lab bin prepare.sh "$NSHA"
 check "node-install: a link in place of a directory is refused (exit 4)" "$([[ $rc -eq 4 && ! -e /tmp/prepare.sh ]] && echo yes)"
+
+# Ownership and mode (review 2026-12-18): a path ubuntu could write lets a
+# file change between its hash check and its use, so every path from / down
+# to the file must be owned by root and not writable by group or others.
+fresh
+stage "$NODE" prepare.sh; stage "$WORK/Release.key" Release.key
+mkdir -p "$R/var/lib/obs-lab"; chmod 0777 "$R/var/lib/obs-lab"
+nrun -- bash -c "$OBS_NODE_CHECK" obs-lab bin prepare.sh "$NSHA" stage Release.key "$KSHA"
+check "node-check: /var/lib/obs-lab writable by others: unsafe, before any copy" "$([[ $rc -eq 0 && $out == $'unsafe bin/prepare.sh\nunsafe stage/Release.key' ]] && echo yes)"
+: >"$FAKE_NODE_LOG"
+nrun -- bash -c "$OBS_NODE_INSTALL" obs-lab bin prepare.sh "$NSHA" stage Release.key "$KSHA"
+check "node-install: /var/lib/obs-lab writable by others: refused (exit 4), nothing copied" \
+	"$([[ $rc -eq 4 && $out == *"writable by others: nothing copied"* && ! -e $R/var/lib/obs-lab/bin && -z "$(nlog)" && -e $R/home/ubuntu/obs-lab-stage/prepare.sh ]] && echo yes)"
+fresh
+stage "$NODE" prepare.sh
+chmod 0775 "$R/var/lib"
+nrun -- bash -c "$OBS_NODE_INSTALL" obs-lab bin prepare.sh "$NSHA"
+check "node-install: /var/lib writable by group: refused (exit 4), /var/lib/obs-lab not created" "$([[ $rc -eq 4 && ! -e $R/var/lib/obs-lab ]] && echo yes)"
+fresh
+stage "$NODE" prepare.sh
+nrun OBS_NODE_UID=99999 -- bash -c "$OBS_NODE_INSTALL" obs-lab bin prepare.sh "$NSHA"
+check "node-install: directories not owned by the expected owner (root in a VM): refused (exit 4)" "$([[ $rc -eq 4 && ! -e $R/var/lib/obs-lab ]] && echo yes)"
+fresh
+stage "$NODE" prepare.sh; stage "$WORK/Release.key" Release.key
+nrun -- bash -c "$OBS_NODE_INSTALL" obs-lab bin prepare.sh "$NSHA" stage Release.key "$KSHA"
+chmod 0666 "$R/var/lib/obs-lab/stage/Release.key"
+nrun -- bash -c "$OBS_NODE_CHECK" obs-lab stage Release.key "$KSHA"
+check "node-check: a root copy with the right hash but writable by others: unsafe, not ok" "$([[ $out == "unsafe stage/Release.key" ]] && echo yes)"
+stage "$WORK/Release.key" Release.key; : >"$FAKE_NODE_LOG"
+nrun -- bash -c "$OBS_NODE_INSTALL" obs-lab stage Release.key "$KSHA"
+check "node-install: reuse of a right-hash copy writable by others: refused (exit 4), not reused" "$([[ $rc -eq 4 && $out == *"not reused"* && -z "$(nlog)" ]] && echo yes)"
+chmod 0700 "$R/var/lib/obs-lab/stage/Release.key"; chmod 0757 "$R/var/lib/obs-lab/bin"
+nrun -- bash -c "$OBS_NODE_RUN" obs-lab "$NSHA" prepare.sh state-kernel
+check "node-run: bin directory writable by others: refused (exit 3), not run (no state line)" "$([[ $rc -eq 3 && $out == *"writable by others: not run"* && $out != *"state:"* ]] && echo yes)"
+chmod 0700 "$R/var/lib/obs-lab/bin"; chmod 0646 "$R/var/lib/obs-lab/bin/prepare.sh"
+nrun -- bash -c "$OBS_NODE_RUN" obs-lab "$NSHA" prepare.sh state-kernel
+check "node-run: the script writable by others, right hash: refused (exit 3), not run" "$([[ $rc -eq 3 && $out == *"not run"* && $out != *"state:"* ]] && echo yes)"
+chmod 0700 "$R/var/lib/obs-lab/bin/prepare.sh"; chmod 0777 "$R/var"
+nrun -- bash -c "$OBS_NODE_RUN" obs-lab "$NSHA" prepare.sh state-kernel
+check "node-run: /var writable by others: refused (exit 3), not run" "$([[ $rc -eq 3 && $out == *"not run"* ]] && echo yes)"
+chmod 0755 "$R/var"
+nrun OBS_NODE_UID=99999 -- bash -c "$OBS_NODE_RUN" obs-lab "$NSHA" prepare.sh state-kernel
+check "node-run: not owned by the expected owner: refused (exit 3), not run" "$([[ $rc -eq 3 && $out == *"not run"* ]] && echo yes)"
+nrun -- bash -c "$OBS_NODE_RUN" obs-lab "$NSHA" prepare.sh state-kernel
+: >"$FAKE_NODE_LOG"
+nrun -- bash -c "$OBS_NODE_RUN" obs-lab "$NSHA" prepare.sh state-kernel
+check "  control: the same root copy with a safe chain runs (prints its state line)" "$([[ $rc -ne 3 && $out == *"state:"* ]] && echo yes)"
 
 fresh
 nrun -- bash -c "$OBS_NODE_RUN" obs-lab "$NSHA" prepare.sh state-kernel

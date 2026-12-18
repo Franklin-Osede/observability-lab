@@ -90,11 +90,12 @@ step_files() {
 	for i in "${!NF_NAME[@]}"; do args+=("${NF_DIR[i]}" "${NF_NAME[i]}" "${NF_SHA[i]}"); done
 	out="$(obs_node_check "$vm" "${args[@]}")" || die "$vm: P1: cannot read the installed files"
 	for i in "${!NF_NAME[@]}"; do
-		line="$(grep -E "^(ok|missing|mismatch) ${NF_DIR[i]}/${NF_NAME[i]}$" <<<"$out" || true)"
+		line="$(grep -E "^(ok|missing|mismatch|unsafe) ${NF_DIR[i]}/${NF_NAME[i]}$" <<<"$out" || true)"
 		case "${line%% *}" in
 			ok) ;;
 			missing) missing+=("$i") ;;
 			mismatch) stop_foreign "$vm" "P1 files: /var/lib/obs-lab/${NF_DIR[i]}/${NF_NAME[i]} has unexpected content" ;;
+			unsafe) stop_foreign "$vm" "P1 files: /var/lib/obs-lab/${NF_DIR[i]}/${NF_NAME[i]} or a directory above it is not owned by root or is writable by others" ;;
 			*) die "$vm: P1: no answer for ${NF_DIR[i]}/${NF_NAME[i]}" ;;
 		esac
 	done
