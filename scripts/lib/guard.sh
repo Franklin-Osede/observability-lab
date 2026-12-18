@@ -203,6 +203,12 @@ lab_guard() {
 #   delete VM...  target identity; names are literal obs names, once each;
 #                 install token present; inventory; each named VM is owned and
 #                 has a private IPv4. Pins and cached files are not required.
+# Phase in T11a:
+#   prepare VM    target identity; host closure (the pins this phase uses);
+#                 install token; inventory; VM is one literal obs name, owned,
+#                 Running, cloud-init done, sizes as pinned, private IPv4 read
+#                 now; its running kernel (uname -r) equals OBS_KERNEL. Run
+#                 before every mutating step of prepare, not once per run.
 # Callers hold the lock (obs_lock_acquire) around the barrier and the mutation.
 
 lab_bootstrap_die() {
@@ -263,7 +269,28 @@ lab_guard_bootstrap() {
 				obs_check_ip "$vm" "$info" || { lab_bootstrap_die "$vm: IPv4 '${OBS_IP:-none}' is not private"; return 1; }
 			done
 			;;
-		*) lab_bootstrap_die "unknown phase '$phase' (T10a: create, delete)"; return 1 ;;
+		prepare)
+			(($# == 1)) || { lab_bootstrap_die "prepare takes one VM"; return 1; }
+			vm=$1
+			lab_check_target_identity || return 1
+			lab_check_obs_names "$vm" || return 1
+			lab_check_host_closure || return 1
+			obs_token_load || { lab_bootstrap_die "no valid install token in $(obs_state_display)"; return 1; }
+			obs_inventory || return 1
+			obs_classify "$vm"
+			if [[ "$OBS_CLASS" != owned ]]; then
+				[[ "$OBS_CLASS" == absent ]] && { lab_bootstrap_die "$vm does not exist"; return 1; }
+				lab_bootstrap_die "$(obs_explain "$vm")"
+				return 1
+			fi
+			obs_health "$vm" || { lab_bootstrap_die "$vm is owned, not healthy: $OBS_DETAIL"; return 1; }
+			local kernel rc=0
+			kernel="$(multipass exec "$vm" -- uname -r 2>/dev/null)" || rc=$?
+			((rc == 0)) || { lab_bootstrap_die "$vm: cannot read the running kernel (exit $rc)"; return 1; }
+			[[ "$kernel" == "$OBS_KERNEL" ]] ||
+				{ lab_bootstrap_die "$vm runs kernel '$kernel', pinned $OBS_KERNEL"; return 1; }
+			;;
+		*) lab_bootstrap_die "unknown phase '$phase' (create, prepare, delete)"; return 1 ;;
 	esac
 	echo "lab-guard-bootstrap: OK ($phase)" >&2
 }

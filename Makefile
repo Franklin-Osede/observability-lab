@@ -23,7 +23,7 @@ help: ## Show this help
 	@awk 'BEGIN{FS=":.*##"} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-zA-Z0-9_-]+:.*##/{printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 .PHONY: check
-check: fmt-check vet test lint test-guard test-doctor test-pins test-fetch-inputs test-fetch-lib test-resolve-pins test-t10b-evidence test-write-pins test-vms test-label-nodes test-load-image test-deploy-workload ## Run every local check (no cluster needed)
+check: fmt-check vet test lint test-guard test-doctor test-pins test-fetch-inputs test-fetch-lib test-resolve-pins test-t10b-evidence test-write-pins test-vms test-node-prepare test-bootstrap-prepare test-label-nodes test-load-image test-deploy-workload ## Run every local check (no cluster needed)
 
 ##@ Lab foundation (SPEC-001) — read-only, never modifies the cluster
 .PHONY: doctor
@@ -87,6 +87,19 @@ test-vms: ## Tests for vms.sh and the create/delete barrier (stateful fake multi
 .PHONY: test-mutation-t10a
 test-mutation-t10a: ## Mutation tests for SPEC-001 T10a on a temp copy (slow; not in check)
 	@tests/mutation/spec001_t10a.sh
+
+##@ obs-lab bootstrap (SPEC-001 T11a): phase prepare, tested with fake tools only
+.PHONY: test-node-prepare
+test-node-prepare: ## Tests for the node side of prepare and the fixed in-VM commands (fake root, fake apt and dpkg)
+	@tests/node_prepare_test.sh
+
+.PHONY: test-bootstrap-prepare
+test-bootstrap-prepare: ## Tests for bootstrap.sh prepare and its barrier (fake multipass with per-VM state)
+	@tests/bootstrap_prepare_test.sh
+
+.PHONY: test-mutation-t11a
+test-mutation-t11a: ## Mutation tests for SPEC-001 T11a on a temp copy (slow; not in check)
+	@tests/mutation/spec001_t11a.sh
 
 ##@ obs-lab pins (SPEC-001 T10b): resolve, verify, propose; never writes cluster/obs-cluster.env
 # The optional resolver options reach the wrapper as data, like RUN below:

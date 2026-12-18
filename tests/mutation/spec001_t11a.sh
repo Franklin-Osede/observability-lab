@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016 # perl substitutions are single-quoted on purpose: "$" must reach perl literally
+# Mutation tests for SPEC-001 T11a (phase prepare: fixed in-VM commands,
+# prepare barrier, bootstrap.sh, node script). Not part of `make check`.
+#
+# Each mutation disables or weakens one check in a copy of the tree (never in
+# the working tree), then runs the listed tests from that copy. A mutation is
+# KILLED when at least one of them fails, SURVIVED otherwise. A mutation whose
+# pattern does not match is reported as NOT APPLIED and counts as a failure.
+# Prints a table: id | mutation | result | failing tests. Exit 0 only if every
+# mutation is applied and killed. MUT_DRY=1 only checks that each one applies.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+total=0 killed=0 bad=0
+
+# mut ID FILE PERL-SUBSTITUTION "TESTS" DESCRIPTION
+mut() {
+	local id="$1" file="$2" expr="$3" tests="$4" desc="$5" copy="$WORK/$1" t failed=""
+	total=$((total + 1))
+	mkdir -p "$copy"
+	cp -R "$ROOT/scripts" "$ROOT/tests" "$ROOT/cluster" "$ROOT/deploy" "$copy/"
+	perl -0pi -e "$expr" "$copy/$file"
+	if cmp -s "$ROOT/$file" "$copy/$file"; then
+		printf '| %s | %s | NOT APPLIED | - |\n' "$id" "$desc"
+		bad=$((bad + 1)); rm -rf "$copy"; return
+	fi
+	if [[ -n "${MUT_DRY:-}" ]]; then printf '| %s | %s | applied (dry run) | - |\n' "$id" "$desc"; rm -rf "$copy"; return; fi
+	for t in $tests; do
+		bash "$copy/tests/$t" >"$copy/$t.out" 2>&1 || failed+="$t "
+	done
+	if [[ -n "$failed" ]]; then
+		printf '| %s | %s | KILLED | %s|\n' "$id" "$desc" "$failed"
+		killed=$((killed + 1))
+	else
+		printf '| %s | %s | SURVIVED | - |\n' "$id" "$desc"
+		bad=$((bad + 1))
+	fi
+	rm -rf "$copy"
+}
+
+N=node_prepare_test.sh B=bootstrap_prepare_test.sh
+OV=scripts/lib/obsvm.sh GD=scripts/lib/guard.sh BS=scripts/cluster/bootstrap.sh NS=scripts/cluster/node/prepare.sh
+
+echo "| ID | Mutation | Result | Failing tests |"
+echo "|---|---|---|---|"
+
+# ---- fixed in-VM commands (obsvm.sh)
+mut K1 $OV 's/if \[\[ "\$\(sha256sum <"\$f" \| cut -d" " -f1\)" != "\$s" \]\]; then/if false; then/' "$N $B" "node-install: SHA-256 of the root copy not checked"
+mut K2 $OV 's/if \[\[ "\$\(sha256sum <"\$f" \| cut -d" " -f1\)" != "\$s" \]\]; then/if [[ "\$(sha256sum <"\$u\/\$n" | cut -d" " -f1)" != "\$s" ]]; then/' "$N $B" "node-install: checks the user stage copy instead of the root copy"
+mut K3 $OV 's/\tif \[\[ -e \$f \|\| -L \$f \]\]; then\n/\tif false; then\n/' "$N $B" "node-install: an existing root copy with another hash is overwritten"
+mut K4 $OV 's/does not match" >&2; undo; exit 3/does not match" >\&2; exit 3/' "$N $B" "node-install: a failed copy is not removed"
+mut K5 $OV 's/\[\[ "\$\(sha256sum <"\$f" \| cut -d" " -f1\)" == "\$s" \]\] \|\| \{ echo "node-run/true || { echo "node-run/' "$N" "node-run: SHA-256 of the node script not checked"
+mut K6 $OV 's/b="\$\{OBS_NODE_ROOT:-\}\/var\/lib\/obs-lab\/bin" s=\$1/b="\${OBS_NODE_ROOT:-}\/home\/ubuntu\/obs-lab-stage" s=\$1/' "$N $B" "node-run: runs from the user transfer stage"
+mut K7 $OV 's/\[\[ \$n =~ \^\[a-z\]\[a-z0-9-\]\*\[\.\]sh\$ \]\] \|\|/true ||/' "$N" "node-run: script name not restricted (path traversal)"
+mut K8 $OV 's/else echo "mismatch \$1\/\$2"; fi/else echo "ok \$1\/\$2"; fi/' "$N $B" "node-check: another hash reported as ok"
+mut K9 $OV 's/\[\[ -f \$f && ! -L \$f \]\] \|\| \{ echo "node-run: \$n is not installed"/[[ -e \$f ]] || { echo "node-run: \$n is not installed"/' "$N" "node-run: missing-script check weakened (still requires the hash)"
+# ---- prepare barrier (guard.sh)
+mut G1 $GD 's/\[\[ "\$kernel" == "\$OBS_KERNEL" \]\] \|\|/true ||/' "$B" "barrier prepare: running kernel not compared with OBS_KERNEL"
+mut G2 $GD 's/\t\t\tobs_health "\$vm" \|\| \{ lab_bootstrap_die "\$vm is owned, not healthy: \$OBS_DETAIL"; return 1; \}\n\t\t\tlocal kernel/\t\t\tlocal kernel/' "$B" "barrier prepare: health (state, cloud-init, sizes, IP) not checked"
+mut G3 $GD 's/\t\t\tif \[\[ "\$OBS_CLASS" != owned \]\]; then\n\t\t\t\t\[\[/\t\t\tif false; then\n\t\t\t\t[[/' "$B" "barrier prepare: ownership not required"
+mut G4 $GD 's/\t\t\tlab_check_obs_names "\$vm" \|\| return 1\n\t\t\tlab_check_host_closure \|\| return 1\n/\t\t\tlab_check_obs_names "\$vm" || return 1\n/' "$B" "barrier prepare: host closure skipped"
+mut G5 $GD 's/\t\t\tvm=\$1\n\t\t\tlab_check_target_identity \|\| return 1\n/\t\t\tvm=\$1\n/' "$B" "barrier prepare: target identity skipped"
+mut G6 $GD 's/\t\t\t\(\(\$# == 1\)\) \|\| \{ lab_bootstrap_die "prepare takes one VM"; return 1; \}\n//' "$B" "barrier prepare: more than one VM accepted"
+# ---- bootstrap.sh
+mut S1 $BS 's/\tbarrier "\$vm" "\$step"\n\tnode_state/\tnode_state/' "$B" "bootstrap: no barrier before P2, P3, P4"
+mut S2 $BS 's/\tbarrier "\$vm" "P6 packages"\n/\t:\n/' "$B" "bootstrap: no barrier before P6"
+mut S3 $BS 's/\tbarrier "\$vm" "P1 files"\n/\t:\n/' "$B" "bootstrap: no barrier before P1"
+mut S4 $BS 's/\tobs_exec "\$vm" prepare\.sh candidates "\$OBS_K8S_APT_REPO" "\$\{PKGS\[@\]\}" \|\| rc=\$\?\n/\trc=0\n/' "$B" "bootstrap: P5 candidates not run before the install"
+mut S5 $BS 's/\t\(\(rc == 0\)\) \|\| \{\n\t\t\(\(rc == 4\)\) && die "\$vm: P5/\ttrue || {\n\t\t((rc == 4)) \&\& die "\$vm: P5/' "$B" "bootstrap: a failed P5 does not stop the install"
+mut S6 $BS 's/if lab_guard_bootstrap delete "\$vm" 2>\/dev\/null; then/if true; then/' "$B" "bootstrap: cleanup named without the delete barrier"
+mut S7 $BS 's/\t\t\tmismatch\) stop_foreign/\t\t\tmismatch) missing+=("\$i") ;;\n\t\t\tnever) stop_foreign/' "$B" "bootstrap: unexpected root content in P1 treated as missing"
+mut S8 $BS 's/\t\tforeign\) stop_foreign "\$vm" "\$step: \$ST_DETAIL" ;;\n/\t\tforeign) ;;\n/' "$B" "bootstrap: foreign state in P2-P4 not stopped by the host"
+mut S9 $BS 's/\t\thealthy\) say "\$vm: \$step: healthy, no change"; return 0 ;;\n/\t\thealthy) ;;\n/' "$B" "bootstrap: a healthy step is applied again"
+mut S10 $BS 's/for vm in \$\(obs_names\); do \[\[ " \$\* " == \*" \$vm "\* \]\] && targets\+=\("\$vm"\); done/targets=("\$@")/' "$B" "bootstrap: named VMs not put in the canonical order"
+mut S11 $BS 's/\t\thealthy\) say "\$vm: P6 packages: healthy, no change"; return 0 ;;\n/\t\thealthy) ;;\n/' "$B" "bootstrap: healthy packages installed again"
+# ---- node script (prepare.sh)
+mut P1 $NS 's/\[\[ "\$cand" == "\$ver" \]\] \|\| refuse/true || refuse/' "$N $B" "node: apt candidate not compared with the pin"
+mut P2 $NS 's/listed_from "\$name" "\$ver" "\$repo" \|\| refuse/true || refuse/' "$N" "node: pinned version not required from the pinned repository"
+mut P3 $NS 's/\[\[ "\$ver" == "\$pinned" \]\] \|\| refuse "simulated/true || refuse "simulated/' "$N" "node: simulated install version not compared"
+mut P4 $NS 's/\t\telif \[\[ \$line == \*"\$host"\* \]\]; then/\t\telif false; then/' "$N" "node: unpinned package from the repository accepted in the plan"
+mut P5 $NS 's/Pin-Priority: 1001/Pin-Priority: 500/' "$N" "node: preferences priority lowered"
+mut P6 $NS 's/\tfor p in "\$@"; do\n\t\t\[\[ \$first == yes \]\]/\tfor p in "\${@:2}"; do\n\t\t[[ \$first == yes ]]/' "$N $B" "node: one package missing from the preferences"
+mut P7 $NS 's/install -y --no-install-recommends "\$@" >"\$log"/install -y "\$@" >"\$log"/' "$N" "node: install without --no-install-recommends"
+mut P8 $NS 's/\tapt-mark hold "\$\{@%%=\*\}" >\/dev\/null\n/\t:\n/' "$N $B" "node: packages not held"
+mut P9 $NS 's/\[\[ " \$line " == \*" \$\{p#\*=\} "\* \]\] \|\| fail/true || fail/' "$N" "node: version of a fetched package not compared"
+mut P10 $NS 's/\[\[ -n \$found \]\] \|\| fail "fetched a package/true || fail "fetched a package/' "$N" "node: unpinned package fetched from the repository accepted"
+mut P11 $NS 's/BAD\+=\("\$name installed at \$\{st#installed \}, pinned \$ver"\)/TODO+=("\$name")/' "$N $B" "node: package at another version treated as missing"
+mut P12 $NS 's/\[\[ -z "\$\(dpkg --audit 2>\/dev\/null\)" \]\] \|\|/true ||/' "$N" "node: unfinished dpkg work ignored"
+mut P13 $NS 's/\[\[ "\$v" == "v\$1" \]\] \|\| BAD/true || BAD/' "$N $B" "node: containerd version not compared"
+mut P14 $NS 's/\[\[ \$CLASS == foreign \]\] && refuse "runtime: \$DETAIL"/:/' "$N" "node: runtime does not refuse foreign state"
+mut P15 $NS 's/\[\[ -z "\$\(swapon --show --noheadings 2>\/dev\/null\)" \]\] \|\|/true ||/' "$N" "node: active swap accepted"
+mut P16 $NS 's/\$\{def\/SystemdCgroup = false\/SystemdCgroup = true\}/\${def}/' "$N" "node: SystemdCgroup not set"
+mut P17 $NS 's/"\$\(sha "\$KEYRING"\)" == "\$ksha" \]\] \|\| BAD/"\$(sha "\$KEYRING")" == "\$(sha "\$KEYRING")" ]] || BAD/' "$N" "node: apt keyring not compared with the pinned key"
+mut P18 $NS 's/echo "deb \[signed-by=\$KEYRING_VM\] \$1 \/"/echo "deb \$1 \/"/' "$N" "node: repository source without signed-by"
+mut P19 $NS 's/CNI_REQUIRED="bridge host-local loopback portmap"/CNI_REQUIRED="bridge host-local loopback"/' "$N" "node: portmap dropped from the required CNI plugins"
+mut P20 $NS 's/! grep -qx \/opt\/cni\/bin\/flannel <<<"\$files" \|\| refuse/true || refuse/' "$N" "node: flannel binary from the package accepted"
+mut P21 $NS 's/<<<"\$dump" \|\|\n\t\trefuse "containerd.s effective CNI/<<<"\$dump" || true ||\n\t\trefuse "containerd effective CNI/' "$N" "node: containerd CNI directory not checked"
+mut P22 $NS 's/apt-get update --error-on=any/apt-get update/' "$N" "node: apt update errors not fatal"
+mut P23 $NS 's/apt-get -o DPkg::Lock::Timeout=300 install/apt-get install/' "$N" "node: no apt lock timeout"
+mut P24 $NS 's/\[\[ \$CLASS == foreign \]\] && refuse "packages: \$DETAIL"/:/' "$N" "node: install does not refuse foreign package state"
+mut P25 $NS 's/\[\[ \$CLASS == foreign \]\] && refuse "kernel: \$DETAIL"/:/' "$N" "node: kernel does not refuse foreign state"
+mut P26 $NS 's/\[\[ \$CLASS == healthy \]\] \|\| fail "packages after the install/true || fail "packages after the install/' "$N" "node: versions and holds not verified after the install"
+
+echo
+echo "mutations: $total, killed: $killed, survived or not applied: $bad"
+[[ $bad -eq 0 ]]

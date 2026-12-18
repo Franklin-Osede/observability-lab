@@ -215,3 +215,93 @@ obs_size_ok() { # BYTES NG
 	[[ "$1" =~ ^[0-9]+$ && "$2" =~ ^([0-9]+)G$ ]] || return 1
 	awk -v b="$1" -v g="${BASH_REMATCH[1]}" 'BEGIN { w = g * 1073741824; exit !(b >= 0.85 * w && b <= w) }'
 }
+
+# ---- code inside a VM (SPEC-001 T11a, FR-010)
+# Nothing in the user-writable transfer stage is ever run. Three fixed
+# commands, sent by the host as `multipass exec VM -- sudo bash -c CMD obs-lab
+# ARGS`, are the only way in; ARGS are paths, names and SHA-256s, never a
+# secret. OBS_NODE_ROOT prefixes the paths: unset in a VM (sudo resets the
+# environment), a fake root in tests.
+#   OBS_NODE_CHECK   read-only: for each "DIR NAME SHA" prints ok, missing or
+#                    mismatch for /var/lib/obs-lab/DIR/NAME.
+#   OBS_NODE_INSTALL step P1, after the prepare barrier: copies each missing
+#                    file from the transfer stage into /var/lib/obs-lab/DIR
+#                    (root, 0700) and checks the SHA-256 of the root copy. A
+#                    root copy that exists with another hash stops the step
+#                    (exit 4) before anything is overwritten; a failed copy
+#                    removes only what this attempt created (exit 3).
+#   OBS_NODE_RUN     every node subcommand: checks the root copy of the node
+#                    script against its expected SHA-256, then runs it. It
+#                    never copies or installs anything.
+OBS_NODE_CODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../cluster/node" && pwd)"
+# shellcheck disable=SC2034 # used by scripts/cluster/bootstrap.sh (transfer target)
+OBS_NODE_STAGE=/home/ubuntu/obs-lab-stage
+
+# shellcheck disable=SC2016 # expands inside the VM
+OBS_NODE_CHECK='# obs-lab node-check
+set -u
+r="${OBS_NODE_ROOT:-}/var/lib/obs-lab"
+while (($# >= 3)); do
+	f="$r/$1/$2"
+	if [[ ! -e $f && ! -L $f ]]; then echo "missing $1/$2"
+	elif [[ -L $f || ! -f $f ]]; then echo "mismatch $1/$2"
+	elif [[ "$(sha256sum <"$f" | cut -d" " -f1)" == "$3" ]]; then echo "ok $1/$2"
+	else echo "mismatch $1/$2"; fi
+	shift 3
+done'
+
+# shellcheck disable=SC2016 # expands inside the VM
+OBS_NODE_INSTALL='# obs-lab node-install
+set -u
+r="${OBS_NODE_ROOT:-}/var/lib/obs-lab" u="${OBS_NODE_ROOT:-}/home/ubuntu/obs-lab-stage"
+created=()
+undo() { local i; for ((i = ${#created[@]} - 1; i >= 0; i--)); do rm -f "${created[i]}" 2>/dev/null || rmdir "${created[i]}" 2>/dev/null || true; done; }
+for d in "$r" "$r/bin" "$r/stage"; do
+	if [[ ! -e $d && ! -L $d ]]; then
+		install -d -m 0700 -o root -g root "$d" || { undo; exit 3; }
+		created+=("$d")
+	elif [[ -L $d || ! -d $d ]]; then
+		echo "node-install: $d is not a directory: nothing copied" >&2; undo; exit 4
+	fi
+done
+while (($# >= 3)); do
+	d=$1 n=$2 s=$3; shift 3
+	f="$r/$d/$n"
+	if [[ -e $f || -L $f ]]; then
+		[[ ! -L $f && -f $f && "$(sha256sum <"$f" | cut -d" " -f1)" == "$s" ]] && continue
+		echo "node-install: $d/$n exists with unexpected content: not overwritten" >&2; undo; exit 4
+	fi
+	if ! install -m 0700 -o root -g root "$u/$n" "$f"; then
+		[[ -e $f ]] && created+=("$f")
+		echo "node-install: copy of $d/$n failed" >&2; undo; exit 3
+	fi
+	created+=("$f")
+	if [[ "$(sha256sum <"$f" | cut -d" " -f1)" != "$s" ]]; then
+		echo "node-install: $d/$n: SHA-256 of the root copy does not match" >&2; undo; exit 3
+	fi
+done
+rm -rf "$u"'
+
+# shellcheck disable=SC2016 # expands inside the VM
+OBS_NODE_RUN='# obs-lab node-run
+set -u
+b="${OBS_NODE_ROOT:-}/var/lib/obs-lab/bin" s=$1 n=$2
+shift 2
+[[ $n =~ ^[a-z][a-z0-9-]*[.]sh$ ]] || { echo "node-run: bad script name" >&2; exit 3; }
+f="$b/$n"
+[[ -f $f && ! -L $f ]] || { echo "node-run: $n is not installed" >&2; exit 3; }
+[[ "$(sha256sum <"$f" | cut -d" " -f1)" == "$s" ]] || { echo "node-run: $n: SHA-256 does not match" >&2; exit 3; }
+exec bash "$f" "$@"'
+
+obs_node_check() { local vm=$1; shift; multipass exec "$vm" -- sudo bash -c "$OBS_NODE_CHECK" obs-lab "$@"; }
+obs_node_install() { local vm=$1; shift; multipass exec "$vm" -- sudo bash -c "$OBS_NODE_INSTALL" obs-lab "$@"; }
+
+# obs_exec VM SCRIPT SUBCOMMAND ARGS...: run a versioned node script
+# (scripts/cluster/node/SCRIPT) through OBS_NODE_RUN. The expected SHA-256 is
+# that of the file at this revision.
+obs_exec() {
+	local vm=$1 script=$2 sha
+	shift 2
+	sha="$(shasum -a 256 "$OBS_NODE_CODE_DIR/$script" | awk '{print $1}')" || return 3
+	multipass exec "$vm" -- sudo bash -c "$OBS_NODE_RUN" obs-lab "$sha" "$script" "$@"
+}

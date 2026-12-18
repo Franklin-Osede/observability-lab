@@ -32,7 +32,7 @@ Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 
 | Spec | Scope | Status |
 |---|---|---|
-| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Makefile, guard, doctor and their tests done; on the old cluster, doctor and guard passed and node roles were applied (T6). Amended 2026-12-06 for a dedicated cluster `obs-lab` built from pinned inputs: guard hardening (T9) and VM lifecycle code (T10a) tested with fake tools; the 43 pins resolved from the network, written and checked offline (T10b, T10c). Bootstrap (T11), provisioning (T13) and monitoring (T7, on `obs-w2`) not done. Details and evidence: [tasks](specs/001-lab-foundation/tasks.md) |
+| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Makefile, guard, doctor and their tests done; on the old cluster, doctor and guard passed and node roles were applied (T6). Amended 2026-12-06 for a dedicated cluster `obs-lab` built from pinned inputs: guard hardening (T9) and VM lifecycle code (T10a) tested with fake tools; the 43 pins resolved from the network, written and checked offline (T10b, T10c). Bootstrap split into prepare (T11a: code and fake-tool tests), init (T11b) and post-init (T11c); provisioning (T13) and monitoring (T7, on `obs-w2`) not done. Details and evidence: [tasks](specs/001-lab-foundation/tasks.md) |
 | [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done; Linux timing check passes in a VM; on-node timing check fails on node01 of the old cluster (cause unconfirmed), to be re-run on `obs-w1`; image and deploy scripts tested with fake tools, not yet run on the lab; on-node calibration pending. Details: [acceptance](specs/002-incident-workload/acceptance.md) |
 | 003 CPU throttling | EP01 scenario | Not started (needs approval) |
 | 004 Experimental evidence | Repetitions, mitigation comparison | Planned (V2) |
@@ -72,7 +72,7 @@ at c1ba8aa. The mutation suites run locally.
 
 ```bash
 make help              # list targets
-make check             # gofmt, vet, unit tests (race), shellcheck, guard, doctor, pins, input download, pin resolver, VM lifecycle, labelling, image-load and deploy tests
+make check             # gofmt, vet, unit tests (race), shellcheck, guard, doctor, pins, input download, pin resolver, VM lifecycle, bootstrap prepare, labelling, image-load and deploy tests
 make test-integration  # N ms requested == N ms of CPU (Linux; also runs on macOS but can fail there, see SPEC-002 acceptance)
 make bench
 make run               # service on :8080
@@ -170,8 +170,38 @@ definition with one rename. T10c checked the written pins offline against
 the cache: exit 0, no network call
 ([evidence](evidence/dev/2026-12-13-spec-001-t10c-host-closure.txt)). Every
 run, stop and fix is recorded with its evidence in
-[tasks.md](specs/001-lab-foundation/tasks.md) (T10b, T10c). T11 (bootstrap)
-is next.
+[tasks.md](specs/001-lab-foundation/tasks.md) (T10b, T10c).
+
+## obs-lab bootstrap, phase prepare (SPEC-001 T11a, not run yet)
+
+```bash
+make test-node-prepare        # node side and the fixed in-VM commands, fake root; part of make check
+make test-bootstrap-prepare   # bootstrap.sh prepare and its barrier, fake multipass; part of make check
+make test-mutation-t11a       # mutation tests (slow, not in make check)
+```
+
+`scripts/cluster/bootstrap.sh prepare` installs, on obs-cp, obs-w1 and
+obs-w2 in that order, containerd, runc and the containerd unit, the kernel
+modules and sysctls Kubernetes needs, the pkgs.k8s.io repository with the
+pinned key, and the five pinned packages (kubeadm, kubelet, kubectl,
+cri-tools, kubernetes-cni), held. It has been run only against fake tools;
+the first run on real VMs is part of T13 and needs approval. How it is kept
+safe:
+
+- the prepare barrier runs before every step that changes a VM: owned,
+  Running, pinned sizes, private IPv4, running kernel equal to the pin, pins
+  and cached files intact;
+- code reaches a VM only through three fixed commands sent by the host;
+  files are copied into a root-owned directory and their SHA-256 is checked
+  there before anything runs;
+- before any install, the apt candidates and a simulated install must show
+  the pinned versions; the install names the five exact versions, and the
+  versions and holds are checked afterwards;
+- each step reads the VM's state first: a healthy step makes no change, a
+  partial one resumes, and state this lab did not produce stops the run
+  without repair.
+
+Init (T11b) and post-init (T11c) are next.
 
 ## Lab setup (modifies the cluster, guarded)
 
