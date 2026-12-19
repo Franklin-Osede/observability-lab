@@ -113,6 +113,7 @@ mut P23 $NS 's/apt-get -o DPkg::Lock::Timeout=300 install/apt-get install/' "$N"
 mut P24 $NS 's/\[\[ \$CLASS == foreign \]\] && refuse "packages: \$DETAIL"/:/' "$N" "node: install does not refuse foreign package state"
 mut P25 $NS 's/\[\[ \$CLASS == foreign \]\] && refuse "kernel: \$DETAIL"/:/' "$N" "node: kernel does not refuse foreign state"
 mut P26 $NS 's/\[\[ \$CLASS == healthy \]\] \|\| fail "packages after the install/true || fail "packages after the install/' "$N" "node: versions and holds not verified after the install"
+mut P27 $NS 's/awk \x27\/\^  Candidate:\/ && !n\+\+ \{print \$2\}\x27/awk \x27\/^  Candidate:\/ {print \$2; exit}\x27/' "$N" "node: candidate read stops at the first match (SIGPIPE under pipefail)"
 
 echo
 echo "mutations: $total, killed: $killed, survived or not applied: $bad"

@@ -227,7 +227,7 @@ candidates() { # REPO PKG=VER...
 	host="$(repo_host "$repo")"
 	for p in "$@"; do
 		name=${p%%=*} ver=${p#*=}
-		cand="$(apt-cache policy "$name" | awk '/^  Candidate:/ {print $2; exit}')"
+		cand="$(apt-cache policy "$name" | awk '/^  Candidate:/ && !n++ {print $2}')"
 		[[ "$cand" == "$ver" ]] || refuse "candidate of $name is '${cand:-none}', pinned $ver"
 		listed_from "$name" "$ver" "$repo" || refuse "$name $ver is not listed from $repo"
 	done

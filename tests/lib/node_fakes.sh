@@ -11,6 +11,7 @@
 #   FAKE_SWAP=1                 swapon reports an active swap
 #   FAKE_APT_UPDATE_FAIL=1      apt-get update exits 100, index not written
 #   FAKE_CANDIDATE=name=ver     apt-cache policy shows this candidate
+#   FAKE_POLICY_PAD_MIB=N       apt-cache policy writes N MiB after the Candidate line
 #   FAKE_NOT_LISTED=name        the version table lists name from another URL
 #   FAKE_SIM_VERSION=name=ver   the simulation installs name at ver
 #   FAKE_SIM_K8S_EXTRA=name     the simulation also brings name from pkgs.k8s.io
@@ -170,6 +171,12 @@ inst="(none)"
 echo "$n:"
 echo "  Installed: $inst"
 echo "  Candidate: ${cand:-(none)}"
+# Padding far beyond a pipe buffer on Linux and macOS: a reader that stops at
+# the Candidate line makes this write fail (SIGPIPE) every time.
+if [[ -n ${FAKE_POLICY_PAD_MIB:-} ]]; then
+	yes '     pad 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0' | head -c $((FAKE_POLICY_PAD_MIB * 1048576))
+	echo
+fi
 echo "  Version table:"
 for v in $vers; do
 	echo "     $v 500"
@@ -227,7 +234,9 @@ install)
 *) exit 2 ;;
 esac
 FAKE
-	chmod +x "$d"/*
+	# Skip links: "$d/bash" points at the system bash, and GNU chmod would
+	# follow it to a root-owned file and fail.
+	for f in "$d"/*; do [[ -L $f ]] || chmod +x "$f"; done
 }
 
 # node_root_init ROOT: an empty fake VM root with the pinned repository content.
