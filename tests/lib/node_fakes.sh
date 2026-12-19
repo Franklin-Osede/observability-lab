@@ -172,10 +172,13 @@ echo "$n:"
 echo "  Installed: $inst"
 echo "  Candidate: ${cand:-(none)}"
 # Padding far beyond a pipe buffer on Linux and macOS: a reader that stops at
-# the Candidate line makes this write fail (SIGPIPE) every time.
+# the Candidate line makes a write fail every time. Written with the printf
+# builtin, no inner pipe: with SIGPIPE at its default the write kills this
+# script (141); with SIGPIPE ignored it fails and the script exits 141.
 if [[ -n ${FAKE_POLICY_PAD_MIB:-} ]]; then
-	yes '     pad 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0' | head -c $((FAKE_POLICY_PAD_MIB * 1048576))
-	echo
+	printf -v pad '%-63s\n' '     pad' # one 64-byte line
+	for _ in 1 2 3 4 5 6 7 8 9 10; do pad+=$pad; done # 1024 lines, 64 KiB
+	for ((i = 0; i < FAKE_POLICY_PAD_MIB * 16; i++)); do printf '%s' "$pad" || exit 141; done
 fi
 echo "  Version table:"
 for v in $vers; do
