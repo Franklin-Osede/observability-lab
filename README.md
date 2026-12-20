@@ -112,7 +112,9 @@ make cluster-inputs         # network: download the pinned inputs into bin/cache
 The scripts behind these targets are tested with fake `multipass` and `curl`;
 none has been run against real VMs yet. `make cluster-check-inputs` passed
 offline on the written pins (T10c); the cached inputs came from the T10b
-resolver runs, and `make cluster-inputs` has not been run.
+resolver runs, and `make cluster-inputs` has not been run. `make clean`
+removes only the compiled binaries and keeps everything else in `bin/`: the
+pinned inputs, the resolver runs and the images.
 `scripts/cluster/vms.sh` creates, checks and deletes only `obs-cp`, `obs-w1`
 and `obs-w2`, proves each VM belongs to this installation through a
 name-bound marker before touching it, and deletes only with a typed

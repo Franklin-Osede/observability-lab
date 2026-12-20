@@ -26,6 +26,13 @@ project owner before each run.
 | T13 | Provision obs-lab through an evidence wrapper, then repeat `cluster-up` on the healthy cluster (zero changes) — creates VMs | — | Pending; two separate approvals (provision, repeat) |
 | T14 | Label obs-w1 `workload` and obs-w2 `platform` with `make label-nodes` — modifies cluster | — | Pending; own approval, after T13 |
 
+`make clean` (hygiene, no change to acceptance): it removed all of `bin/`,
+including the pinned inputs and the resolver runs, which upstream may not
+serve again. Since 895e2b1 it removes only the two compiled binaries, with
+three tests and two mutations (K1, K2). From a clean tree at 895e2b1
+(2026-12-20): `make check` exit 0, t10a mutations 79/79 killed
+([evidence](../../evidence/dev/2026-12-20-spec-001-clean-keeps-inputs-local-checks.txt)).
+
 Portability of the local checks (hygiene, no change to acceptance): the tests
 assumed BSD `sed -i ''`, BSD tar entry names, a user-owned bash and no system
 `zstd`; fixed in 7c8123f, with `.github/workflows/check.yml` (make check on
