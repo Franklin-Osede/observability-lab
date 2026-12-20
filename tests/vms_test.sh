@@ -255,6 +255,9 @@ cp "$WORK/def.good" "$PIN_DEF"
 reset; f="$(ls "$LAB_ROOT"/bin/cache/*/ubuntu-24.04-server-cloudimg-arm64.img)"; mv "$f" "$f.away"; vms create
 check "create with the cached image missing: zero multipass calls" "$([[ $rc -ne 0 && $(calls) -eq 0 && $out == *"OBS_IMAGE: cached file missing"* ]] && echo yes)"
 mv "$f.away" "$f"
+reset; f="$(ls "$LAB_ROOT"/bin/cache/*/kubelet_1.37.2-1.1_arm64.deb)"; mv "$f" "$f.away"; vms create
+check "create with a cached Kubernetes package missing (A4): zero multipass calls" "$([[ $rc -ne 0 && $(calls) -eq 0 && $out == *"OBS_PKG_KUBELET: cached file missing"* ]] && echo yes)"
+mv "$f.away" "$f"
 reset; mkdir -p "$OBS_LAB_STATE_DIR/lock"; echo other-run >"$OBS_LAB_STATE_DIR/lock/run-id"; vms create
 check "leftover lock: refused, zero calls, lock kept, run ID shown" \
 	"$([[ $rc -ne 0 && $(calls) -eq 0 && -d "$OBS_LAB_STATE_DIR/lock" && $out == *"run other-run"* ]] && echo yes)"

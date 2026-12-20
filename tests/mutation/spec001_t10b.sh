@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016 # mutation texts are single-quoted on purpose: "$" must stay literal
 # Mutation tests for SPEC-001 T10b (fetch library memory mode and credential
-# handling, resolver checks R1-R56, run entry check, evidence wrapper, G4
+# handling, resolver checks R1-R60, run entry check, evidence wrapper, G4
 # pin writer). Not
 # part of `make check`.
 #
@@ -114,6 +114,9 @@ mut A19 $RG '((vr == 0)) || rp_die "pinned $name $v breaks the dependency $dep"'
 mut A20 $RG 'apt_rels "$(awk' ': "$(awk' "$R:c_pin_cni_stanza_dep" "relations of the selected cri-tools and kubernetes-cni stanzas not read"
 mut A21 $RG '" $RP_PKG_KEYS " == *" ${BASH_REMATCH[1]} "*' '" cri-tools kubernetes-cni " == *" ${BASH_REMATCH[1]} "*' "$R:c_pin_kubelet_dep" "final check limited to cri-tools and kubernetes-cni"
 mut A7 $RG '((psize <= RP_CNI_MAX_SIZE)) ||' "$T" "$R:c_cni_big" "kubernetes-cni size limit not applied"
+mut A22 $RG '[[ "$RP_APT/$fname" == "$(lab_input_url "$key")" ]] ||' "$T" "$R:c_pkg_filename" "package Filename not compared with the derived name"
+mut A23 $RG '[[ "$psha" =~ ^[0-9a-f]{64}$ && "$psize" =~ ^[0-9]+$ ]] ||' "$T" "$R:c_pkg_sha_malformed" "package stanza SHA256 and Size not checked"
+mut A24 $RG 'for k in kubeadm kubelet kubectl cri-tools kubernetes-cni; do' 'for k in kubeadm kubelet kubectl kubernetes-cni; do' "$R:c_success" "one package hash left out of the metadata"
 mut A8 $RG '[[ "$(rp_sha "$RP_FILE")" == "$psha" ]] ||' "$T" "$R:c_deb_hash" ".deb not compared with Packages"
 mut A9 $RG '[[ "$n" == 1 ]] || rp_die "kubernetes-cni .deb has $n data members' "$T rp_die \"x" "$R:c_deb_two_members" "several data members accepted"
 mut A10 $RG 'command -v zstd >/dev/null 2>&1 ||' "$T" "$R:c_deb_zst_missing" "zstd presence not checked"
@@ -253,6 +256,10 @@ mut E4 $RC '[[ "$(tail -n 1 "$LAB_ROOT/$ev")" == "resolver-exit: 0" ]] ||' "$T" 
 mut E5 $RC '[[ "$listed" == *" $name "* ]] ||' "$T" "$R:b_unlisted_file" "unlisted staged files accepted"
 mut E6 $RS $'\trp_verify_run "$g3a_dir"\n' $'\n' "$R:b_no_runok $E" "G3b entry check skipped"
 mut E7 $RS '[[ "$OBS_K8S_APT_KEY_SHA256" == "$K8S_KEY_SHA256" ]] ||' "$T" "$R:b_key_mismatch" "G3b accepts another apt key"
+mut E22 $RS 'lab_cache_path "$p" >/dev/null ||' "$T" "$R:b_run_before_a4" "G3a run without package hashes refused only after downloads"
+mut E23 $RS $'\tcache_get R59 OBS_PKG_KUBECTL "$RP_APT_REDIRECT"\n' '' "$R:b_success" "a package not cached by G3b"
+mut E24 $RS 'cache_get R57 OBS_PKG_KUBEADM "$RP_APT_REDIRECT"' 'cache_get R57 OBS_PKG_KUBEADM "$RP_APT_REDIRECT $RP_GH_ASSET_HOSTS"' "$R:b_pkg_redirect" "another redirect host accepted for a package"
+mut E25 $RS 'publish_staged OBS_PKG_KUBERNETES_CNI "$g3a_dir/R10-kubernetes-cni.deb"' 'cache_get R61 OBS_PKG_KUBERNETES_CNI "$RP_APT_REDIRECT"' "$R:b_success" "kubernetes-cni downloaded again instead of taken from the verified run"
 mut E8 $RS $'\trp_gpgv "$g3a_dir/R18-runc-keyring.gpg"' $'\ttrue "$g3a_dir/R18-runc-keyring.gpg"' "$R:b_runc_sig" "runc signature not verified in G3b"
 mut E9 $RS 'RP_REMOVE_ON_FAIL=("$(lab_cache_path OBS_RUNC)")' 'RP_REMOVE_ON_FAIL=()' "$R:b_runc_sig" "runc with a bad signature left in the cache"
 mut E10 $RS $'if [[ -f "$dest" && ! -L "$dest" && "$(rp_sha "$dest")" == "${!sha_var}" ]]; then\n\t\trp_log "$id' $'if false; then\n\t\trp_log "$id' "$R:b_success" "already present cache entries not recognised"

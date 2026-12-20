@@ -125,16 +125,23 @@ availability, no additional components.
   1. **Host closure, before any VM is created:** `cluster/obs-cluster.env`
      has a value for every pin below and no empty value, alias or `latest`;
      version strings and digests match their expected formats; every file
-     input fetched on the host (cloud image, Kubernetes apt key, containerd
-     tarball, containerd systemd unit, runc binary, the flannel manifest) is
-     present and its SHA-256 matches. One check covers the whole list, so a
-     pin cannot be skipped by omission.
+     input fetched on the host (cloud image, the five Kubernetes package
+     files, containerd tarball, containerd systemd unit, runc binary, the
+     flannel manifest) is present and its SHA-256 matches (amendment A4;
+     until T11d the Kubernetes apt key is also one of these files).
+     One check covers the whole list, so a pin cannot be skipped by omission.
      Container image pins can only be checked for format here; their content
      is checked when pulled by digest (point 2) and at runtime (point 3).
-  2. **Phase closure, inside a VM, before that phase's mutation:** the exact
-     package versions, including the pinned dependencies, are the apt
-     candidates before anything is installed; after the install, the
-     installed versions equal the pins. Every container image is pulled by
+  2. **Phase closure, inside a VM, before that phase's mutation:** before
+     anything is installed, each of the five package files has its pinned
+     SHA-256 and its control fields (package, version, architecture) equal
+     the pins, and a simulated install of those files shows only the
+     packages of the five that are not installed yet, at their pinned
+     versions, no other change and no download; the install itself runs with
+     downloads disabled; after the install, the installed versions equal the
+     pins and the five packages are held (amendment A4; until T11d, the exact
+     package versions are the apt candidates before the install). Every
+     container image is pulled by
      digest and its digest compared before use: kubeadm images before
      `kubeadm init`, flannel images before the manifest is applied, the
      network-test image before the test pod is created.
@@ -153,8 +160,9 @@ availability, no additional components.
   - Ubuntu 24.04 arm64 cloud image: a specific release file, verified by
     SHA-256, launched from that file (not the `24.04` alias);
   - Kubernetes v1.37.2: kubeadm, kubelet, kubectl at exact package versions
-    from pkgs.k8s.io, held; their dependencies that come from the same
-    repository and can vary between installs (for example kubernetes-cni)
+    from pkgs.k8s.io, each also pinned by the SHA-256 of its arm64 `.deb`
+    file and installed from that file (amendment A4), held; their
+    dependencies that come from the same repository and can vary between installs (for example kubernetes-cni)
     are pinned and held too, and installs use `--no-install-recommends`.
     The list is fixed when the pins are written (T10b) from the packages'
     declared dependencies, plus cri-tools, which the lab pins explicitly
@@ -201,6 +209,83 @@ availability, no additional components.
     (amendment A3, 2026-12-08). If the pinned image does not behave as the
     test expects, the failure appears during the cluster validation, not
     before the pins are written.
+
+  **Amendment A4: package files pinned by SHA-256** (approved by the
+  owner on 2026-12-20 with two changes, both included here: compatibility
+  between T10d and T11d, and no downloads during the install).
+
+  *Why.* The VMs check the pkgs.k8s.io repository with the pinned key, and
+  that key expires on 2026-12-29 01:33:44 UTC. Upstream served the same key
+  on 2026-12-20. A rebuild after that date depends on a renewed key, whose
+  hash differs from the pin, and on the repository still serving the pinned
+  versions. The cluster version is fixed on purpose, so a rebuild needs five
+  known files, not a repository.
+
+  *Provenance.* The five hashes come from the `Packages` index of G3a run
+  `20261210T214618Z-metadata-b5b74d`: the signature of `InRelease` was
+  verified with the pinned key on 2026-12-10, while the key was valid, and
+  the index hash equals the one in that signed file. The chain is checked
+  again offline, and recorded in `evidence/dev/`, before the hashes enter
+  `cluster/obs-cluster.env`. The signing key keeps its pin as part of this
+  provenance. From T11d on it is no longer a file input and is not copied to
+  the VMs. It is then needed only to resolve new versions, where the resolver
+  already refuses an expired key.
+
+  *Pins.* Five new keys, `OBS_PKG_<NAME>_SHA256` (43 to 48 pins). No URL is
+  pinned: the index names each file
+  `arm64/<name>_<version>_arm64.deb` under `OBS_K8S_APT_REPO`, so the URL
+  follows from existing pins. The five keys are added by one reviewed edit
+  with its evidence; the resolver and the pin writer carry them from then
+  on, so a later resolution cannot omit them.
+
+  *Compatibility between T10d and T11d.* T10d adds the five files to the file
+  inputs and removes nothing: `prepare` still copies the signing key and uses
+  the repository, so `OBS_K8S_APT_KEY` stays a file input until T11d removes
+  it together with the step that uses it. Every commit in between leaves
+  `make check` passing. From T10d on, the host closure refuses the real cache
+  until the package files have been downloaded (a separate, approved run), so
+  no VM can be created or prepared with an incomplete cache.
+
+  *Installation (T11d).*
+  - The files are cached and copied like the other file inputs: SHA-256
+    checked on the host, and again on the root-owned copy in the VM.
+  - `apt-get install` receives the five files in one command, with
+    `--no-install-recommends`. On a fresh VM the simulated install
+    must list exactly those five packages; on a retry, exactly the ones not
+    installed yet. An extra install, an upgrade, a removal or a package that
+    would be downloaded stops the step before any change.
+  - The real install also runs with downloads disabled (`--no-download`), so
+    a difference between the simulation and the install fails instead of
+    fetching a package. The simulation alone is not accepted as proof. Tests
+    and mutations cover both controls separately: each one must fail when
+    only its own control is removed.
+  - The VMs do not get the pkgs.k8s.io repository, its key or its
+    preferences. Installed versions and holds are checked as before.
+  - Signature verification stays enabled for every repository a VM uses:
+    `--allow-unauthenticated`, `[trusted=yes]` and equivalent settings are
+    not used. The package files are trusted through their pinned SHA-256.
+
+  *Dependencies.* In the index only kubelet declares any: `kubernetes-cni`,
+  which is pinned, and `mount`, `util-linux` and `libc6`, which the pinned
+  Ubuntu image's manifest lists. The package step therefore should need no
+  download inside the VM, and it is not allowed one: a missing dependency
+  stops the step and is never fetched.
+
+  *What a rebuild needs.*
+
+  | Situation | Host downloads | Inside the VMs | Result |
+  |---|---|---|---|
+  | Cache complete | none | container images, pulled by digest | independent of the signing key and of the package repository |
+  | Cache missing or incomplete | the missing files, with `make cluster-inputs` (needs approval) | same | works while upstream serves the same files; the SHA-256 is checked, the signing key is not needed |
+  | Cache missing, a file gone upstream | not possible | nothing | refused. Restore the cache from a copy, or resolve new versions under a new amendment |
+  | No network at all | none | container images cannot be pulled | not supported |
+
+  A missing, linked or corrupted cached file is refused before any VM is
+  created, as for every file input; a bad file is not replaced silently.
+  The cache is outside git. Keeping a copy of it elsewhere is the owner's
+  decision; `LAB_CACHE_DIR` already lets the scripts read one. No private
+  package repository is built.
+
 - **FR-010 Bootstrap guard.** Until the three nodes exist, normal mode cannot
   pass (it requires the final node list). Every mutating step of provisioning
   is preceded by `lab_guard_bootstrap <phase>`. If the barrier fails, that

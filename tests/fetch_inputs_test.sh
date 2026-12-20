@@ -58,11 +58,11 @@ check() { if [[ "$2" == yes ]]; then ok "$1"; else no "$1 (rc=$rc): $out"; fi; }
 
 if [[ "$(PATH="$SAFE_PATH" command -v curl)" == "$WORK/bin/curl" ]]; then ok "closed PATH: only the fake curl is reachable"; else no "closed PATH"; exit 1; fi
 
-url_of() { sed -n "s/^${1}_URL=//p" "$PIN_DEF"; }
+url_of() { local v="PIN_URL_$1"; echo "${!v}"; }
 cached() { local sha; sha="$(sed -n "s/^${1}_SHA256=//p" "$PIN_DEF")"; echo "$CACHE/$sha/$(basename "$(url_of "$1")")"; }
 content_file() { local v="PIN_CONTENT_$1"; printf '%s' "${!v}" >"$WORK/content/$1"; echo "$WORK/content/$1"; }
 # direct_routes: every input served directly with its correct content.
-direct_routes() { : >"$FAKE_ROUTES"; for p in OBS_IMAGE OBS_K8S_APT_KEY OBS_CONTAINERD OBS_CONTAINERD_UNIT OBS_RUNC; do echo "$(url_of $p) 200 $(content_file $p)" >>"$FAKE_ROUTES"; done; }
+direct_routes() { local p; : >"$FAKE_ROUTES"; for p in "${PIN_INPUTS[@]}"; do echo "$(url_of "$p") 200 $(content_file "$p")" >>"$FAKE_ROUTES"; done; }
 empty_cache() { rm -rf "$CACHE"; mkdir -p "$CACHE"; }
 run() { : >"$FAKE_LOG"; rc=0; out="$(env PATH="$SAFE_PATH" bash "$ROOT/scripts/cluster/fetch-inputs.sh" "$@" 2>&1)" || rc=$?; }
 leftovers() { find "$CACHE" -name '.part.*' | wc -l | tr -d ' '; }
@@ -73,6 +73,10 @@ check "all inputs fetched directly: cached, closure passes" \
 	"$([[ $rc -eq 0 ]] && bash -c "source '$ROOT/scripts/lib/guard.sh' && lab_check_host_closure" 2>/dev/null && echo yes)"
 check "  every request: -q first, --globoff, https only, no automatic redirects, no --location" \
 	"$([[ -s $FAKE_LOG ]] && ! grep -v '^curl -q ' "$FAKE_LOG" | grep -q . && ! grep -v -- ' --globoff ' "$FAKE_LOG" | grep -q . && ! grep -v -- '--proto =https' "$FAKE_LOG" | grep -q . && ! grep -v -- '--max-redirs 0' "$FAKE_LOG" | grep -q . && ! grep -Eq -- ' (-L|--location)( |$)' "$FAKE_LOG" && echo yes)"
+check "  one request per input, the five Kubernetes packages at their exact URLs" \
+	"$([[ $(wc -l <"$FAKE_LOG" | tr -d ' ') -eq 10 ]] && for f in kubeadm_1.37.2-1.1 kubelet_1.37.2-1.1 kubectl_1.37.2-1.1 cri-tools_1.37.0-1.1 kubernetes-cni_1.7.1-1.1; do
+		grep -qE " https://pkgs\.k8s\.io/core:/stable:/v1\.37/deb/arm64/${f}_arm64\.deb$" "$FAKE_LOG" || exit 1
+	done && echo yes)"
 run
 check "everything already cached: zero requests" "$([[ $rc -eq 0 && ! -s $FAKE_LOG ]] && echo yes)"
 
@@ -93,6 +97,20 @@ echo "$K 200 $(content_file OBS_K8S_APT_KEY)" >>"$FAKE_ROUTES"
 run OBS_K8S_APT_KEY
 check "APT key redirect to prod-cdn.packages.k8s.io: cached" "$([[ $rc -eq 0 && -f "$(cached OBS_K8S_APT_KEY)" ]] && echo yes)"
 
+# Amendment A4: a package goes through the same policy as the key.
+pkg_redirect() { # PREFIX: its URL redirects to the upstream CDN
+	empty_cache; direct_routes
+	K="https://prod-cdn.packages.k8s.io/repositories/isv:/kubernetes:/core:/stable:/v1.37/deb/arm64/$(basename "$(url_of "$1")")"
+	sedi "s#^$(url_of "$1") .*#$(url_of "$1") 302 $K#" "$FAKE_ROUTES"
+	echo "$K 200 $(content_file "$1")" >>"$FAKE_ROUTES"
+	run "$1"
+}
+for p in OBS_PKG_KUBEADM OBS_PKG_KUBELET OBS_PKG_KUBECTL OBS_PKG_CRI_TOOLS OBS_PKG_KUBERNETES_CNI; do
+	pkg_redirect "$p"
+	check "$p redirect to prod-cdn.packages.k8s.io: cached, nothing else requested" \
+		"$([[ $rc -eq 0 && -f "$(cached "$p")" && $(wc -l <"$FAKE_LOG" | tr -d ' ') -eq 2 ]] && echo yes)"
+done
+
 # ---- refusals
 redirect_case() { # NAME PREFIX LOCATION EXPECTED-TEXT
 	empty_cache; direct_routes
@@ -105,6 +123,8 @@ redirect_case "redirect to a foreign host: refused, never requested" OBS_CONTAIN
 	https://evil.example.com/containerd.tar.gz "redirect to host evil.example.com is not allowed"
 redirect_case "Ubuntu image redirect (no redirect host allowed): refused" OBS_IMAGE \
 	https://release-assets.githubusercontent.com/x.img "redirect to host release-assets.githubusercontent.com is not allowed"
+redirect_case "Kubernetes package redirect to another host (one allowed only for GitHub): refused" OBS_PKG_KUBELET \
+	https://objects.githubusercontent.com/kubelet.deb "redirect to host objects.githubusercontent.com is not allowed"
 redirect_case "redirect downgraded to http: refused" OBS_RUNC \
 	http://objects.githubusercontent.com/runc "non-https or relative"
 redirect_case "relative redirect: refused" OBS_RUNC /download/runc "non-https or relative"
@@ -123,6 +143,12 @@ sedi "s#^$(url_of OBS_CONTAINERD_UNIT) .*#$(url_of OBS_CONTAINERD_UNIT) 200 $WOR
 run OBS_CONTAINERD_UNIT
 check "checksum mismatch: file discarded, nothing left in the cache" \
 	"$([[ $rc -ne 0 && $out == *"does not match the pin"* && ! -e "$(cached OBS_CONTAINERD_UNIT)" && $(leftovers) -eq 0 ]] && echo yes)"
+
+empty_cache; direct_routes
+sedi "s#^$(url_of OBS_PKG_KUBEADM) .*#$(url_of OBS_PKG_KUBEADM) 200 $WORK/content/tampered#" "$FAKE_ROUTES"
+run OBS_PKG_KUBEADM
+check "Kubernetes package with another SHA-256: file discarded, nothing left in the cache" \
+	"$([[ $rc -ne 0 && $out == *"OBS_PKG_KUBEADM: "*"does not match the pin"* && ! -e "$(cached OBS_PKG_KUBEADM)" && $(leftovers) -eq 0 ]] && echo yes)"
 
 empty_cache; direct_routes; run OBS_BOGUS
 check "unknown input: refused by name, zero requests" "$([[ $rc -ne 0 && $out == *"unknown input 'OBS_BOGUS'"* && ! -s $FAKE_LOG ]] && echo yes)"

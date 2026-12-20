@@ -170,6 +170,12 @@ c_success() {
 		"$(grep -qx OBS_PKG_CRI_TOOLS=1.37.0-1.1 "$RD/metadata.env" && grep -q '^OBS_PKG_CRI_TOOLS	1.37.0-1.1	R8 Packages	only arm64 version in the Kubernetes minor series 1.37 (lab rule, amendment A2)' "$RD/provenance.tsv" && ! grep -q 'cri-tools (' "$RD/R8-Packages" && echo yes)"
 	check "  packages: kubeadm/kubelet/kubectl 1.37.2-1.1, cri-tools 1.37.0-1.1, kubernetes-cni 1.7.1-1.1" \
 		"$(grep -qx OBS_PKG_CRI_TOOLS=1.37.0-1.1 "$RD/metadata.env" && grep -qx OBS_PKG_KUBERNETES_CNI=1.7.1-1.1 "$RD/metadata.env" && grep -qx OBS_PKG_KUBECTL=1.37.2-1.1 "$RD/metadata.env" && echo yes)"
+	check "  the SHA-256 of the five package files, each from its arm64 stanza, with provenance (A4)" \
+		"$(for e in KUBEADM:kubeadm KUBELET:kubelet KUBECTL:kubectl CRI_TOOLS:cri-tools KUBERNETES_CNI:kubernetes-cni; do
+			h="$(t10b_sha "$BASE/r/${e#*:}.deb")"
+			grep -qx "OBS_PKG_${e%%:*}_SHA256=$h" "$RD/metadata.env" && grep -q "^OBS_PKG_${e%%:*}_SHA256	$h	R8 Packages	" "$RD/provenance.tsv" || exit 1
+		done; echo yes)"
+	check "  only the kubernetes-cni package is downloaded in G3a" "$([[ $(grep -o '[a-z-]*_[^/ ]*_arm64\.deb' "$FAKE_LOG" | sort -u) == kubernetes-cni_1.7.1-1.1_arm64.deb ]] && echo yes)"
 	check "  runc version from containerd's runc-version at the pinned commit; unit URL names that commit" \
 		"$(grep -qx OBS_RUNC_VERSION=1.3.4 "$RD/metadata.env" && grep -qx "OBS_CONTAINERD_UNIT_URL=https://raw.githubusercontent.com/containerd/containerd/$T10B_CC/containerd.service" "$RD/metadata.env" && echo yes)"
 	check "  CNI inventory recorded; Q1: delegate bridge and IPAM host-local from source defaults, loopback needed" \
@@ -472,13 +478,13 @@ c_dep_tilde() {
 }
 c_dep_tilde_upper() {
 	packages_edit '{ if ($0 ~ /^Package: kubelet\nVersion: 1.37.2/) sub(/kubernetes-cni \(>= 1.2.0\)/, "kubernetes-cni (<< 1.7.1)"); print }
-		END { printf "Package: kubernetes-cni\nVersion: 1.7.1~rc1-1.1\nArchitecture: arm64\nFilename: arm64/x.deb\nSHA256: %s\nSize: 1\n\n", "'"$ZERO64"'" }'
+		END { printf "Package: kubernetes-cni\nVersion: 1.7.1~rc1-1.1\nArchitecture: arm64\nFilename: arm64/kubernetes-cni_1.7.1~rc1-1.1_arm64.deb\nSHA256: %s\nSize: 1\n\n", "'"$ZERO64"'" }'
 	g3a
 	check "R9 with >= 1.2.0 and << 1.7.1 only 1.7.1~rc1 satisfies (Debian order): selected" "$(fails_g3a R10 "request to pkgs.k8s.io failed" && grep -q 'kubernetes-cni 1.7.1~rc1-1.1; same-repo' "$EV" && echo yes)"
 }
 c_dep_numeric() {
 	packages_edit '{ if ($0 ~ /^Package: kubeadm\nVersion: 1.37.2-1.1\nArchitecture: arm64/) sub(/Depends: /, "Depends: cri-tools (>= 1.37.9), "); print }
-		END { printf "Package: cri-tools\nVersion: 1.37.10-1.1\nArchitecture: arm64\nFilename: arm64/x.deb\nSHA256: %s\nSize: 1\n\n", "'"$ZERO64"'" }'
+		END { printf "Package: cri-tools\nVersion: 1.37.10-1.1\nArchitecture: arm64\nFilename: arm64/cri-tools_1.37.10-1.1_arm64.deb\nSHA256: %s\nSize: 1\n\n", "'"$ZERO64"'" }'
 	g3a
 	check "R9 digit runs compare as numbers: 1.37.10 satisfies >= 1.37.9 (1.37.0 does not), selected" "$(succeeded && grep -q '^OBS_PKG_CRI_TOOLS=1.37.10-1.1$' "$RD/metadata.env" && echo yes)"
 }
@@ -554,6 +560,20 @@ UNIQ
 	g3a
 	check "R9 duplicate-check pipeline fails without output: refused at R9, no R10 request" \
 		"$(fails_g3a R9 "kubeadm: cannot check the arm64 stanzas for duplicate versions" && ! grep -q 'kubernetes-cni_.*\.deb' "$FAKE_LOG" && echo yes)"
+}
+# Amendment A4: the package URL is derived, so the index must name the file the
+# same way; a wrong or malformed stanza stops R9 before the R10 request.
+c_pkg_filename() {
+	packages_edit '{ if ($0 ~ /^Package: kubelet\nVersion: 1.37.2/) sub(/arm64\/kubelet_1.37.2-1.1_arm64.deb/, "arm64/kubelet_1.37.2-1.1_arm64.v2.deb"); print }'
+	g3a
+	check "R9 kubelet stanza names another file: refused before the .deb request" \
+		"$(fails_g3a R9 "kubelet: Filename is not arm64/kubelet_1.37.2-1.1_arm64.deb" && ! grep -q 'kubernetes-cni_.*\.deb' "$FAKE_LOG" && echo yes)"
+}
+c_pkg_sha_malformed() {
+	packages_edit '{ if ($0 ~ /^Package: cri-tools\nVersion: 1.37.0/) sub(/\nSHA256: [0-9a-f]+/, "\nSHA256: abc123"); print }'
+	g3a
+	check "R9 cri-tools stanza with a malformed SHA256: refused before the .deb request" \
+		"$(fails_g3a R9 "cri-tools stanza has a malformed SHA256 or Size" && ! grep -q 'kubernetes-cni_.*\.deb' "$FAKE_LOG" && echo yes)"
 }
 c_cni_big() {
 	packages_edit '{ if ($0 ~ /^Package: kubernetes-cni\nVersion: 1.7.1/) sub(/Size: [0-9]+/, "Size: 104857601"); print }'
@@ -1270,18 +1290,22 @@ b_success() {
 	g3b
 	local pins="$RD/proposed-pins.env"
 	check "G3b: artefacts downloaded and published, run.ok published" "$(succeeded && echo yes)"
-	check "  cache difference is exactly the five file inputs" \
-		"$([[ $(listing "$LAB_ROOT/bin/cache" | wc -l | tr -d ' ') == 5 ]] && grep -q 'cache difference: added: \[.*Release.key.*containerd-2.2.1-linux-arm64.tar.gz.*containerd.service.*runc.arm64.*ubuntu-24.04-server-cloudimg-arm64.img\] changed: \[\] removed: \[\]' "$EV" && echo yes)"
-	check "  proposed-pins.env passes the pins parser (43 keys)" \
-		"$(env LAB_ROOT="$LAB_ROOT" bash -c 'source "$1/scripts/lib/cluster-def.sh"; lab_read_cluster_def "$2" pins' _ "$ROOT" "$pins" 2>/dev/null && [[ $(grep -c '^OBS_' "$pins") == 43 ]] && echo yes)"
+	check "  cache difference is exactly the ten file inputs" \
+		"$([[ $(listing "$LAB_ROOT/bin/cache" | wc -l | tr -d ' ') == 10 ]] && grep -q 'cache difference: added: \[.*Release.key.*containerd-2.2.1-linux-arm64.tar.gz.*containerd.service.*runc.arm64.*ubuntu-24.04-server-cloudimg-arm64.img\] changed: \[\] removed: \[\]' "$EV" && echo yes)"
+	check "  proposed-pins.env passes the pins parser (48 keys)" \
+		"$(env LAB_ROOT="$LAB_ROOT" bash -c 'source "$1/scripts/lib/cluster-def.sh"; lab_read_cluster_def "$2" pins' _ "$ROOT" "$pins" 2>/dev/null && [[ $(grep -c '^OBS_' "$pins") == 48 ]] && echo yes)"
 	check "  flannel manifest rewritten with the two pinned digests; its hash is the pin" \
 		"$(f="$RD/kube-flannel-$T10B_F.yml"; [[ -f $f ]] && grep -q "image: $(sed -n 's/^OBS_IMG_FLANNEL=//p' "$pins")\$" "$f" && grep -q "image: $(sed -n 's/^OBS_IMG_FLANNEL_CNI=//p' "$pins")\$" "$f" && grep -qx "OBS_FLANNEL_MANIFEST_SHA256=$(t10b_sha "$f")" "$pins" && echo yes)"
 	check "  runc signature checked with the staged keyring; cluster/obs-cluster.env unchanged" \
 		"$(grep -q 'runc.arm64 signed by' "$EV" && cmp -s "$C/def.before" "$LAB_ROOT/cluster/obs-cluster.env" && echo yes)"
+	check "  the five packages cached under their hash and name; kubernetes-cni taken from the staging, not downloaded again (A4)" \
+		"$(for n in kubeadm_1.37.2-1.1 kubelet_1.37.2-1.1 kubectl_1.37.2-1.1 cri-tools_1.37.0-1.1 kubernetes-cni_1.7.1-1.1; do
+			[[ -f "$LAB_ROOT/bin/cache/$(t10b_sha "$BASE/r/${n%_*}.deb")/${n}_arm64.deb" ]] || exit 1
+		done; ! grep -q 'kubernetes-cni_.*\.deb' "$FAKE_LOG" && echo yes)"
 	listing "$LAB_ROOT/bin/cache" >"$C/cache.mid"
 	g3b
 	check "  second G3b: every entry already present, cache unchanged, new evidence file" \
-		"$(succeeded && [[ $(grep -c 'already present' "$EV") == 5 && "$(listing "$LAB_ROOT/bin/cache")" == "$(cat "$C/cache.mid")" && $EV == *-artifacts-2.txt ]] && echo yes)"
+		"$(succeeded && [[ $(grep -c 'already present' "$EV") == 10 && "$(listing "$LAB_ROOT/bin/cache")" == "$(cat "$C/cache.mid")" && $EV == *-artifacts-2.txt ]] && echo yes)"
 }
 # H5: G3a reads a quoted image reference, but the G3b rewrite replaces only
 # unquoted references at the end of the line; the check after the rewrite
@@ -1383,6 +1407,26 @@ b_image_hash() {
 	check "R56 image hash differs: refused, nothing for the image in the cache, no .part left" \
 		"$(fails R56 "does not match the pin" && [[ -z $(find "$LAB_ROOT/bin/cache" -name '*.img') ]] && echo yes)"
 }
+b_pkg_hash() {
+	t10b_set_body "$T10B_CDN/arm64/kubelet_1.37.2-1.1_arm64.deb" "$(printf 'tampered package\n' | put pkg)"
+	g3b
+	check "R58 kubelet package hash differs from the signed index: refused, not cached, no proposed pins" \
+		"$(fails R58 "does not match the pin" && [[ -z $(find "$LAB_ROOT/bin/cache" -name 'kubelet_*') && ! -e $RD/proposed-pins.env ]] && echo yes)"
+}
+b_pkg_redirect() {
+	t10b_route "$T10B_APT/arm64/kubeadm_1.37.2-1.1_arm64.deb 302 https://objects.githubusercontent.com/kubeadm.deb"
+	g3b
+	check "R57 package redirect to a host allowed only for GitHub: refused, not requested" \
+		"$(fails R57 "not allowed" && ! grep -q 'objects.githubusercontent.com/kubeadm.deb' "$FAKE_LOG" && echo yes)"
+}
+# A G3a run from before amendment A4 (no package hashes), otherwise usable.
+b_run_before_a4() {
+	sedi '/^OBS_PKG_KUBELET_SHA256=/d' "$G3A_DIR/metadata.env"
+	sedi "s/^[0-9a-f]*  metadata.env\$/$(t10b_sha "$G3A_DIR/metadata.env")  metadata.env/" "$G3A_DIR/stage-manifest.sha256"
+	sedi "s/^manifest-sha256: .*/manifest-sha256: $(t10b_sha "$G3A_DIR/stage-manifest.sha256")/" "$G3A_DIR/run.ok"
+	g3b
+	b_refused "G3b on a G3a run without a package hash: refused before any request" "no URL or SHA-256 for OBS_PKG_KUBELET"
+}
 b_foreign_redirect() {
 	t10b_route "https://github.com/containerd/containerd/releases/download/v2.2.1/containerd-2.2.1-linux-arm64.tar.gz 302 https://evil.example.com/t"
 	g3b
@@ -1394,8 +1438,8 @@ b_nocache_success() {
 	rm -rf "$LAB_ROOT/bin/cache"
 	cp "$LAB_ROOT/cluster/obs-cluster.env" "$C/def.before"
 	g3b
-	check "G3b without bin/cache: cache created, the five file inputs published, run.ok and proposed-pins.env written" \
-		"$(succeeded && [[ -f $RD/proposed-pins.env && $(listing "$LAB_ROOT/bin/cache" | wc -l | tr -d ' ') == 5 ]] &&
+	check "G3b without bin/cache: cache created, the ten file inputs published, run.ok and proposed-pins.env written" \
+		"$(succeeded && [[ -f $RD/proposed-pins.env && $(listing "$LAB_ROOT/bin/cache" | wc -l | tr -d ' ') == 10 ]] &&
 			grep -q 'cache difference: added: \[.*Release.key.*containerd-2.2.1-linux-arm64.tar.gz.*containerd.service.*runc.arm64.*ubuntu-24.04-server-cloudimg-arm64.img\] changed: \[\] removed: \[\]' "$EV" && echo yes)"
 	check "  cluster/obs-cluster.env unchanged" "$(cmp -s "$C/def.before" "$LAB_ROOT/cluster/obs-cluster.env" && echo yes)"
 }

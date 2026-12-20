@@ -6,7 +6,10 @@
 # under $LAB_ROOT/bin/cache and a flannel manifest. All values are FIXTURES:
 # file contents are short strings, versions and digests are made up. Real
 # pins are written in T10b.
-# Sets PIN_DEF (file path), PIN_CONTENT_<PREFIX> (content of each input).
+# Sets PIN_DEF (file path), PIN_INPUTS (prefix of every file input),
+# PIN_URL_<PREFIX> and PIN_CONTENT_<PREFIX> (URL and content of each input).
+# The package URLs are written out here, not derived, so the tests compare
+# lab_input_url with literal values.
 
 pins_fixture_digest() { printf '%s' "$1" | shasum -a 256 | awk '{print "sha256:" $1}'; }
 
@@ -14,6 +17,8 @@ pins_fixture() {
 	local root="$LAB_ROOT" def="$LAB_ROOT/cluster/obs-cluster.env" p url content sha
 	PIN_DEF="$def"
 	mkdir -p "$root/cluster/flannel" "$root/bin/cache"
+	PIN_INPUTS=(OBS_IMAGE OBS_K8S_APT_KEY OBS_CONTAINERD OBS_CONTAINERD_UNIT OBS_RUNC
+		OBS_PKG_KUBEADM OBS_PKG_KUBELET OBS_PKG_KUBECTL OBS_PKG_CRI_TOOLS OBS_PKG_KUBERNETES_CNI)
 	local flannel_img flannel_cni_img
 	flannel_img="ghcr.io/flannel-io/flannel@$(pins_fixture_digest flannel)"
 	flannel_cni_img="ghcr.io/flannel-io/flannel-cni-plugin@$(pins_fixture_digest flannel-cni)"
@@ -25,20 +30,26 @@ pins_fixture() {
 		printf '%s\n' OBS_CONTEXT=lab OBS_CONTROL_PLANE=cp OBS_WORKLOAD_NODE=w1 OBS_PLATFORM_NODE=w2
 		printf '%s\n' OBS_CP_CPUS=2 OBS_CP_MEMORY=4G OBS_CP_DISK=20G OBS_W1_CPUS=2 OBS_W1_MEMORY=3G OBS_W1_DISK=15G \
 			OBS_W2_CPUS=2 OBS_W2_MEMORY=4G OBS_W2_DISK=20G OBS_POD_CIDR=10.244.0.0/16
-		for p in OBS_IMAGE OBS_K8S_APT_KEY OBS_CONTAINERD OBS_CONTAINERD_UNIT OBS_RUNC; do
+		for p in "${PIN_INPUTS[@]}"; do
 			case "$p" in
 				OBS_IMAGE) url=https://cloud-images.ubuntu.com/releases/noble/release-20261201/ubuntu-24.04-server-cloudimg-arm64.img ;;
 				OBS_K8S_APT_KEY) url=https://pkgs.k8s.io/core:/stable:/v1.37/deb/Release.key ;;
 				OBS_CONTAINERD) url=https://github.com/containerd/containerd/releases/download/v2.2.1/containerd-2.2.1-linux-arm64.tar.gz ;;
 				OBS_CONTAINERD_UNIT) url=https://raw.githubusercontent.com/containerd/containerd/v2.2.1/containerd.service ;;
 				OBS_RUNC) url=https://github.com/opencontainers/runc/releases/download/v1.3.0/runc.arm64 ;;
+				OBS_PKG_KUBEADM) url=https://pkgs.k8s.io/core:/stable:/v1.37/deb/arm64/kubeadm_1.37.2-1.1_arm64.deb ;;
+				OBS_PKG_KUBELET) url=https://pkgs.k8s.io/core:/stable:/v1.37/deb/arm64/kubelet_1.37.2-1.1_arm64.deb ;;
+				OBS_PKG_KUBECTL) url=https://pkgs.k8s.io/core:/stable:/v1.37/deb/arm64/kubectl_1.37.2-1.1_arm64.deb ;;
+				OBS_PKG_CRI_TOOLS) url=https://pkgs.k8s.io/core:/stable:/v1.37/deb/arm64/cri-tools_1.37.0-1.1_arm64.deb ;;
+				OBS_PKG_KUBERNETES_CNI) url=https://pkgs.k8s.io/core:/stable:/v1.37/deb/arm64/kubernetes-cni_1.7.1-1.1_arm64.deb ;;
 			esac
 			content="fixture content of $p"
 			printf -v "PIN_CONTENT_$p" '%s' "$content"
+			printf -v "PIN_URL_$p" '%s' "$url"
 			sha="$(printf '%s' "$content" | shasum -a 256 | awk '{print $1}')"
 			mkdir -p "$root/bin/cache/$sha"
 			printf '%s' "$content" >"$root/bin/cache/$sha/$(basename "$url")"
-			echo "${p}_URL=$url"
+			[[ "$p" == OBS_PKG_* ]] || echo "${p}_URL=$url"
 			echo "${p}_SHA256=$sha"
 		done
 		echo OBS_UBUNTU_SIGNING_KEY_FINGERPRINT=0123456789ABCDEF0123456789ABCDEF01234567

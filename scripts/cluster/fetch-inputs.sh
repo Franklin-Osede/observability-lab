@@ -4,7 +4,9 @@
 #
 # Usage: fetch-inputs.sh [PREFIX...]   default: every file input
 #        (prefixes: OBS_IMAGE OBS_K8S_APT_KEY OBS_CONTAINERD OBS_CONTAINERD_UNIT
-#         OBS_RUNC)
+#         OBS_RUNC, and the Kubernetes package files OBS_PKG_KUBEADM
+#         OBS_PKG_KUBELET OBS_PKG_KUBECTL OBS_PKG_CRI_TOOLS
+#         OBS_PKG_KUBERNETES_CNI)
 #
 # For each input: skipped if the cached file already matches its pin.
 # Otherwise it is fetched with lab_fetch (scripts/lib/fetch.sh): https only,
@@ -27,11 +29,11 @@ say() { echo "fetch-inputs: $*"; }
 trap lab_fetch_cleanup EXIT
 
 # Hosts a redirect may lead to, per input (the initial host is fixed by the
-# parser, scripts/lib/cluster-def.sh lab_def_url_host).
+# parser, scripts/lib/cluster-def.sh lab_input_host).
 redirect_hosts() {
 	case "$1" in
 		OBS_CONTAINERD | OBS_RUNC) echo "objects.githubusercontent.com release-assets.githubusercontent.com" ;;
-		OBS_K8S_APT_KEY) echo "prod-cdn.packages.k8s.io" ;;
+		OBS_K8S_APT_KEY | OBS_PKG_*) echo "prod-cdn.packages.k8s.io" ;;
 		*) echo "" ;;
 	esac
 }
@@ -54,15 +56,15 @@ for p in "${inputs[@]}"; do
 done
 
 for p in "${inputs[@]}"; do
-	url_var="${p}_URL" sha_var="${p}_SHA256"
-	url="${!url_var}" want="${!sha_var}"
+	sha_var="${p}_SHA256" want="${!sha_var}"
+	url="$(lab_input_url "$p")" || die "$p: no URL"
 	dest="$(lab_cache_path "$p")"
 	if [[ -f "$dest" && ! -L "$dest" && "$(lab_sha256_file "$dest")" == "$want" ]]; then
 		say "$p: already cached and matching its pin"
 		continue
 	fi
 	(umask 022 && mkdir -p "$(dirname "$dest")")
-	host="$(lab_def_url_host "${p}_URL")"
+	host="$(lab_input_host "$p")" || die "$p: no host rule"
 	if ! lab_fetch --url "$url" --initial-hosts "$host" --redirect-hosts "$(redirect_hosts "$p")" \
 		--out "$dest" --sha256 "$want"; then
 		report_hops "$p"

@@ -14,14 +14,16 @@
 LAB_CLUSTER_DEF_DEFINITION=(OBS_CONTEXT OBS_CONTROL_PLANE OBS_WORKLOAD_NODE OBS_PLATFORM_NODE)
 LAB_CLUSTER_DEF_SIZES=(OBS_CP_CPUS OBS_CP_MEMORY OBS_CP_DISK OBS_W1_CPUS OBS_W1_MEMORY OBS_W1_DISK
 	OBS_W2_CPUS OBS_W2_MEMORY OBS_W2_DISK OBS_POD_CIDR)
-# Every pin (FR-009; 43 after amendment A1, 2026-12-07: the CNI plugin
-# tarball is no longer pinned, the plugins come from kubernetes-cni). This
+# Every pin (FR-009; 48 after amendment A4, 2026-12-20: the SHA-256 of each
+# Kubernetes package file; 43 after A1, which dropped the CNI tarball). This
 # list also generates the per-pin tests (tests/pins_test.sh), so a pin
 # cannot be added without a test.
 LAB_CLUSTER_DEF_PINS=(
 	OBS_IMAGE_URL OBS_IMAGE_SHA256 OBS_UBUNTU_SIGNING_KEY_FINGERPRINT OBS_KERNEL
 	OBS_K8S_VERSION OBS_K8S_APT_REPO OBS_K8S_APT_KEY_URL OBS_K8S_APT_KEY_SHA256
 	OBS_PKG_KUBEADM OBS_PKG_KUBELET OBS_PKG_KUBECTL OBS_PKG_CRI_TOOLS OBS_PKG_KUBERNETES_CNI
+	OBS_PKG_KUBEADM_SHA256 OBS_PKG_KUBELET_SHA256 OBS_PKG_KUBECTL_SHA256
+	OBS_PKG_CRI_TOOLS_SHA256 OBS_PKG_KUBERNETES_CNI_SHA256
 	OBS_CONTAINERD_VERSION OBS_CONTAINERD_URL OBS_CONTAINERD_SHA256
 	OBS_CONTAINERD_UNIT_URL OBS_CONTAINERD_UNIT_SHA256
 	OBS_RUNC_VERSION OBS_RUNC_URL OBS_RUNC_SHA256
@@ -37,9 +39,12 @@ LAB_CLUSTER_DEF_PINS=(
 	OBS_IMG_FLANNEL_CNI OBS_IMG_FLANNEL_CNI_ARM64
 	OBS_IMG_NETTEST OBS_IMG_NETTEST_ARM64
 )
-# File inputs fetched on the host: URL key prefix -> <prefix>_URL, <prefix>_SHA256.
+# File inputs fetched on the host: PREFIX -> its URL (lab_input_url) and
+# <PREFIX>_SHA256. OBS_K8S_APT_KEY stays one until T11d removes the step of
+# bootstrap.sh that uses it (amendment A4).
 # shellcheck disable=SC2034 # used by scripts/lib/pins.sh and fetch-inputs.sh
-LAB_CLUSTER_DEF_FILE_INPUTS=(OBS_IMAGE OBS_K8S_APT_KEY OBS_CONTAINERD OBS_CONTAINERD_UNIT OBS_RUNC)
+LAB_CLUSTER_DEF_FILE_INPUTS=(OBS_IMAGE OBS_K8S_APT_KEY OBS_CONTAINERD OBS_CONTAINERD_UNIT OBS_RUNC
+	OBS_PKG_KUBEADM OBS_PKG_KUBELET OBS_PKG_KUBECTL OBS_PKG_CRI_TOOLS OBS_PKG_KUBERNETES_CNI)
 
 # Characters allowed in any value: no quotes, spaces, "$", backticks,
 # backslashes, "?", "#", "*".
@@ -73,6 +78,36 @@ lab_def_url_host() {
 		OBS_CONTAINERD_URL | OBS_RUNC_URL) echo github.com ;;
 		OBS_CONTAINERD_UNIT_URL) echo raw.githubusercontent.com ;;
 		*) return 1 ;;
+	esac
+}
+
+# lab_input_url PREFIX: the URL of a file input. <PREFIX>_URL, except for the
+# Kubernetes packages: their URL is not a pin, it follows from the repository,
+# the package name and the pinned version (amendment A4).
+lab_input_url() {
+	local v name
+	case "$1" in
+		OBS_PKG_KUBEADM) name=kubeadm ;;
+		OBS_PKG_KUBELET) name=kubelet ;;
+		OBS_PKG_KUBECTL) name=kubectl ;;
+		OBS_PKG_CRI_TOOLS) name=cri-tools ;;
+		OBS_PKG_KUBERNETES_CNI) name=kubernetes-cni ;;
+		OBS_PKG_*) return 1 ;;
+		*)
+			v="${1}_URL"
+			[[ -n "${!v:-}" ]] || return 1
+			echo "${!v}"
+			return 0 ;;
+	esac
+	[[ -n "${!1:-}" && -n "${OBS_K8S_APT_REPO:-}" ]] || return 1
+	echo "${OBS_K8S_APT_REPO%/}/arm64/${name}_${!1}_arm64.deb"
+}
+
+# lab_input_host PREFIX: the only host the URL of a file input may name.
+lab_input_host() {
+	case "$1" in
+		OBS_PKG_*) lab_def_url_host OBS_K8S_APT_REPO ;;
+		*) lab_def_url_host "${1}_URL" ;;
 	esac
 }
 

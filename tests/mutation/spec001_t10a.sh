@@ -9,6 +9,7 @@
 # pattern does not match is reported as NOT APPLIED and counts as a failure.
 # Prints a table: id | mutation | result | failing tests. Exit 0 only if every
 # mutation is applied and killed. MUT_DRY=1 only checks that each one applies.
+# MUT_ONLY="ID ID" runs only those, so the suite can be split into parts.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -20,6 +21,7 @@ total=0 killed=0 bad=0
 # mut ID FILE PERL-SUBSTITUTION "TESTS" DESCRIPTION
 mut() {
 	local id="$1" file="$2" expr="$3" tests="$4" desc="$5" copy="$WORK/$1" t failed=""
+	[[ -z "${MUT_ONLY:-}" || " $MUT_ONLY " == *" $id "* ]] || return 0
 	total=$((total + 1))
 	mkdir -p "$copy"
 	cp -R "$ROOT/scripts" "$ROOT/tests" "$ROOT/cluster" "$ROOT/deploy" "$ROOT/Makefile" "$copy/"
@@ -75,6 +77,15 @@ mut F5 $FL 's/curl -q --globoff --proto =https --tlsv1\.2 --max-redirs 0 --conne
 mut F6 $FL 's/--max-redirs 0 --connect-timeout 15 \\\n/--location --connect-timeout 15 \\\n/' "$F" "fetch: curl follows redirects itself"
 mut F7 $FE 's/if \[\[ -f "\$dest" && ! -L "\$dest" && /if false \&\& [[ -f "\$dest" \&\& ! -L "\$dest" \&\& /' "$F" "fetch: already-cached inputs downloaded again"
 mut F8 $FE 's/\[\[ " \$\{LAB_CLUSTER_DEF_FILE_INPUTS\[\*\]\} " == \*" \$p "\* \]\] \|\| die/true || die/' "$F" "fetch: unknown input names accepted"
+# ---- Kubernetes package files (amendment A4)
+mut A1 $CD 's/\n\tOBS_PKG_KUBEADM OBS_PKG_KUBELET OBS_PKG_KUBECTL OBS_PKG_CRI_TOOLS OBS_PKG_KUBERNETES_CNI\)\n/)\n/' "$P" "file inputs: the package files left out"
+mut A2 $CD 's/OBS_IMAGE OBS_K8S_APT_KEY OBS_CONTAINERD OBS_CONTAINERD_UNIT/OBS_IMAGE OBS_CONTAINERD OBS_CONTAINERD_UNIT/' "$P" "file inputs: the apt key removed while bootstrap.sh still copies it"
+mut A3 $CD 's/\n\tOBS_PKG_KUBEADM_SHA256 OBS_PKG_KUBELET_SHA256 OBS_PKG_KUBECTL_SHA256\n/\n/' "$P" "pins: package hashes not required"
+mut A4 $CD 's/name=cri-tools/name=cri_tools/' "$P" "package URL: wrong package name"
+mut A5 $CD 's/\$\{!1\}_arm64\.deb"/\$\{!1\}_amd64.deb"/' "$P" "package URL: another architecture"
+mut A6 $CD 's/OBS_PKG_\*\) lab_def_url_host OBS_K8S_APT_REPO/OBS_PKG_*) lab_def_url_host OBS_RUNC_URL/' "$F" "fetch: package initial host taken from another input"
+mut A7 $FE 's/OBS_K8S_APT_KEY \| OBS_PKG_\*\) echo/OBS_K8S_APT_KEY) echo/' "$F" "fetch: no redirect host for the packages"
+mut A8 $FE 's/OBS_CONTAINERD \| OBS_RUNC\) echo/OBS_CONTAINERD | OBS_RUNC | OBS_PKG_*) echo/' "$F" "fetch: GitHub redirect hosts accepted for the packages"
 # ---- bootstrap barrier (guard.sh)
 mut B1 $GD 's/\t\tcreate\)\n\t\t\tlab_check_target_identity \|\| return 1\n/\t\tcreate)\n/' "$V" "barrier create: target identity skipped"
 mut B2 $GD 's/\t\t\tlab_check_host_closure \|\| return 1\n/\n/' "$V" "barrier create: host closure skipped"

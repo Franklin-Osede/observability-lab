@@ -42,18 +42,37 @@ gen=0
 for key in "${LAB_CLUSTER_DEF_PINS[@]}" "${LAB_CLUSTER_DEF_SIZES[@]}"; do
 	pins_set "$key"; expect_fail "generated: $key removed" "missing key $key"
 	echo "$key=" >>"$PIN_DEF"; expect_fail "generated: $key empty" "is not KEY=value"
-	pins_set "$key" latest; expect_fail "generated: $key=latest" "$key:"
-	pins_set "$key" x; expect_fail "generated: $key wrong type" "$key:"
+	pins_set "$key" latest; expect_fail "generated: $key=latest" "$key: floating alias"
+	# The parser's own reason: with a package version of "x" the closure would
+	# also stop later, at the missing cached file.
+	pins_set "$key" x; expect_fail "generated: $key wrong type" "$key: not a"
 	gen=$((gen + 4))
 done
 echo "      ($gen generated cases for ${#LAB_CLUSTER_DEF_PINS[@]} pins and ${#LAB_CLUSTER_DEF_SIZES[@]} size keys)"
 
 # ---- file inputs in the cache
 cache_file() { # PREFIX: path of the cached file for PREFIX
-	local url sha
-	url="$(sed -n "s/^${1}_URL=//p" "$PIN_DEF")" sha="$(sed -n "s/^${1}_SHA256=//p" "$PIN_DEF")"
-	echo "$LAB_ROOT/bin/cache/$sha/$(basename "$url")"
+	local url="PIN_URL_$1" sha
+	sha="$(sed -n "s/^${1}_SHA256=//p" "$PIN_DEF")"
+	echo "$LAB_ROOT/bin/cache/$sha/$(basename "${!url}")"
 }
+# The list is compared with the fixture's own: the loop below cannot notice
+# an input missing from LAB_CLUSTER_DEF_FILE_INPUTS.
+if [[ "${LAB_CLUSTER_DEF_FILE_INPUTS[*]}" == "${PIN_INPUTS[*]}" ]]; then ok "file inputs: the five of T10a and the five Kubernetes packages (A4)"; else no "file inputs: ${LAB_CLUSTER_DEF_FILE_INPUTS[*]}"; fi
+# Same for the pins: the generated cases cannot notice a hash left out of the list.
+missing=""
+for p in "${PIN_INPUTS[@]}"; do [[ " ${LAB_CLUSTER_DEF_PINS[*]} " == *" ${p}_SHA256 "* ]] || missing+="${p}_SHA256 "; done
+if [[ -z "$missing" ]]; then ok "file inputs: the SHA-256 of each one is a required pin"; else no "hashes that are not pins: $missing"; fi
+# Until T11d, every file bootstrap.sh copies to a VM is a file input (A4).
+used="$(sed -n 's/^\tfor p in \(OBS_[A-Z0-9_ ]*\); do$/\1/p' "$ROOT/scripts/cluster/bootstrap.sh")"
+missing=""
+for p in $used; do [[ " ${LAB_CLUSTER_DEF_FILE_INPUTS[*]} " == *" $p "* ]] || missing+="$p "; done
+if [[ -n "$used" && -z "$missing" ]]; then ok "file inputs: hold everything bootstrap.sh copies ($used)"; else no "bootstrap.sh copies inputs that are not checked: [$missing] of [$used]"; fi
+for p in "${PIN_INPUTS[@]}"; do
+	url="PIN_URL_$p"
+	got="$(lab_read_cluster_def "$PIN_DEF" pins && lab_input_url "$p")" || true
+	if [[ "$got" == "${!url}" ]]; then ok "URL of $p"; else no "URL of $p: [$got], expected [${!url}]"; fi
+done
 for p in "${LAB_CLUSTER_DEF_FILE_INPUTS[@]}"; do
 	f="$(cache_file "$p")"
 	mv "$f" "$f.away"; expect_fail "file input $p: cached file missing" "$p: cached file missing"; mv "$f.away" "$f"

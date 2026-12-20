@@ -1,0 +1,88 @@
+# SPEC-001 T10d (amendment A4): offline provenance of the five Kubernetes .deb SHA-256 values, checked before they enter cluster/obs-cluster.env
+date: 2026-12-20T11:58:09Z
+rev: 0074e35c8b66c373b2c16e0ceb8cb05a78b5b2bc
+branch: spec-001-a4-package-files
+tree before: clean
+gpg: gpg (GnuPG) 2.5.24
+network: not used (gpg --no-autostart, local files only). Input: the stored G3a run in bin/t10b (git-ignored).
+
+## Output
+--- 1. the stored run is the one in the committed evidence
+ok: run 20261210T214618Z-metadata-b5b74d; evidence/dev/2026-12-10-spec-001-t10b-metadata-3.txt committed, resolver-exit 0, names stage manifest 62d27805c12c0df8248f4bdd4559de42b351c0b944aca9bd8bbeed22fc86fba9
+ok: 59 staged files match the stage manifest
+--- 2. the signing key is the pinned one
+ok: R6-Release.key SHA-256 7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d equals OBS_K8S_APT_KEY_SHA256
+key DE15B14486CD377B9E876E1A234654DA9A296436 expires (epoch) 1798508024
+--- 3. signature of InRelease, clock set to the time of the G3a run and to after the expiry
+at 20261210T214618 UTC: exit 0: GOODSIG 234654DA9A296436 VALIDSIG DE15B14486CD377B9E876E1A234654DA9A296436
+at 20261230T000000 UTC: exit 0: EXPKEYSIG 234654DA9A296436 VALIDSIG DE15B14486CD377B9E876E1A234654DA9A296436
+ok: good signature at the time of the run; the signed text is R7-Release
+--- 4. the index is the signed one
+ok: R7-Release lists Packages once: 58d8636759ea525faa6d50b60dc11955df89a44a96c4d8df66a1ae4e6afa5fa9 40889; R8-Packages is that file
+--- 5. one arm64 stanza per pinned version, in the expected file name
+OBS_PKG_KUBEADM_SHA256=20a237d3e4125980ccb9f806831c7982fc22d691be3da05c60df36daa52f8129  (arm64/kubeadm_1.37.2-1.1_arm64.deb, 10750188 bytes)
+OBS_PKG_KUBELET_SHA256=33b3deb2cfc28acefe76ce3392777cc7568539c1e2d848e0a6dce14b7e0d432f  (arm64/kubelet_1.37.2-1.1_arm64.deb, 11307308 bytes)
+OBS_PKG_KUBECTL_SHA256=e3554cd2c972636cd2bf40cded9204cc62ed36df2193d62d54f7840afe4e41df  (arm64/kubectl_1.37.2-1.1_arm64.deb, 10219340 bytes)
+OBS_PKG_CRI_TOOLS_SHA256=8c8373e8fb301d4a272671eb64bf957ddfb19c87afbcad0fc294dfb29ff8c1be  (arm64/cri-tools_1.37.0-1.1_arm64.deb, 14781580 bytes)
+OBS_PKG_KUBERNETES_CNI_SHA256=fbe479bf9b303fc88bd7c61769687235efa36f684e8ec5e97d45d08669dd1d4d  (arm64/kubernetes-cni_1.9.1-1.1_arm64.deb, 36052076 bytes)
+--- 6. the one package file already on disk
+ok: R10-kubernetes-cni.deb has the SHA-256 of its stanza; the other four files have not been downloaded
+RESULT: PROVENANCE VERIFIED (offline)
+exit: 0
+
+## Script (arguments: the G3a run directory, the repository)
+#!/usr/bin/env bash
+# Offline provenance check of the five Kubernetes .deb hashes (A4, T10d).
+# usage: provenance.sh RUN_DIR REPO
+set -euo pipefail
+D=$1 REPO=$2 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; chmod 700 "$T"
+sha() { shasum -a 256 "$1" | awk '{print $1}'; }
+ok() { echo "ok: $*"; }; die() { echo "FAIL: $*"; exit 1; }
+ID=$(basename "$D") EV=$(sed -n 's/^evidence: //p' "$D/run.ok") M=$(sed -n 's/^manifest-sha256: //p' "$D/run.ok")
+echo "--- 1. the stored run is the one in the committed evidence"
+git -C "$REPO" ls-files --error-unmatch "$EV" >/dev/null && git -C "$REPO" diff --quiet HEAD -- "$EV" || die "evidence not committed"
+grep -qx "run-id: $ID" "$REPO/$EV" && [[ $(tail -n 1 "$REPO/$EV") == "resolver-exit: 0" ]] || die "evidence does not match the run"
+[[ $(sha "$D/stage-manifest.sha256") == "$M" ]] || die "stage manifest"
+grep -qF "$M" "$REPO/$EV" || die "stage manifest hash is not in the committed evidence"
+(cd "$D" && shasum -a 256 -c stage-manifest.sha256 >/dev/null) || die "staged files"
+ok "run $ID; $EV committed, resolver-exit 0, names stage manifest $M"
+ok "$(wc -l <"$D/stage-manifest.sha256" | tr -d ' ') staged files match the stage manifest"
+echo "--- 2. the signing key is the pinned one"
+K=$(sha "$D/R6-Release.key"); grep -qx "OBS_K8S_APT_KEY_SHA256=$K" "$REPO/cluster/obs-cluster.env" || die "key is not the pin"
+ok "R6-Release.key SHA-256 $K equals OBS_K8S_APT_KEY_SHA256"
+g() { gpg --batch --no-tty --no-autostart --homedir "$T" "$@"; }
+g --import "$D/R6-Release.key" 2>/dev/null || die import
+g --with-colons --list-keys 2>/dev/null | awk -F: '$1=="pub"{e=$7} $1=="fpr"{print "key " $10 " expires (epoch) " e}'
+echo "--- 3. signature of InRelease, clock set to the time of the G3a run and to after the expiry"
+for w in 20261210T214618 20261230T000000; do
+	rc=0; g --faked-system-time "$w!" --status-fd 1 --output "$T/Release.$w" --decrypt "$D/R7-InRelease" >"$T/st.$w" 2>/dev/null || rc=$?
+	echo "at $w UTC: exit $rc: $(grep -oE '(GOODSIG|EXPKEYSIG|BADSIG|ERRSIG|VALIDSIG) [0-9A-F]+' "$T/st.$w" | xargs)"
+done
+grep -q '^\[GNUPG:\] GOODSIG' "$T/st.20261210T214618" || die "no good signature at the time of the run"
+grep -q 'VALIDSIG DE15B14486CD377B9E876E1A234654DA9A296436' "$T/st.20261210T214618" || die "another signer"
+cmp -s "$T/Release.20261210T214618" "$D/R7-Release" || die "signed text differs from R7-Release"
+ok "good signature at the time of the run; the signed text is R7-Release"
+echo "--- 4. the index is the signed one"
+want=$(awk '/^SHA256:/{s=1;next} /^[^ ]/{s=0} s&&NF==3&&$3=="Packages"{print $1,$2}' "$D/R7-Release")
+[[ $want == "$(sha "$D/R8-Packages") $(wc -c <"$D/R8-Packages" | tr -d ' ')" ]] || die "index"
+ok "R7-Release lists Packages once: $want; R8-Packages is that file"
+echo "--- 5. one arm64 stanza per pinned version, in the expected file name"
+while read -r n key; do
+	v=$(sed -n "s/^OBS_PKG_$key=//p" "$REPO/cluster/obs-cluster.env")
+	r=$(awk -v n="$n" -v v="$v" 'BEGIN{RS="";FS="\n"}{delete f;for(i=1;i<=NF;i++){c=index($i,": ");f[substr($i,1,c-1)]=substr($i,c+2)} if(f["Package"]==n&&f["Version"]==v&&f["Architecture"]=="arm64")print f["Filename"],f["SHA256"],f["Size"]}' "$D/R8-Packages")
+	[[ $(grep -c . <<<"$r") == 1 ]] || die "$n: not exactly one stanza"
+	read -r file h size <<<"$r"
+	[[ $file == "arm64/${n}_${v}_arm64.deb" && $h =~ ^[0-9a-f]{64}$ ]] || die "$n: $r"
+	echo "OBS_PKG_${key}_SHA256=$h  ($file, $size bytes)"
+	[[ $n != kubernetes-cni ]] || CNI=$h
+done <<'L'
+kubeadm KUBEADM
+kubelet KUBELET
+kubectl KUBECTL
+cri-tools CRI_TOOLS
+kubernetes-cni KUBERNETES_CNI
+L
+echo "--- 6. the one package file already on disk"
+[[ $(sha "$D/R10-kubernetes-cni.deb") == "$CNI" ]] || die cni
+ok "R10-kubernetes-cni.deb has the SHA-256 of its stanza; the other four files have not been downloaded"
+echo "RESULT: PROVENANCE VERIFIED (offline)"

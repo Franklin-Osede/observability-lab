@@ -4,7 +4,7 @@
 # a fake curl, gpg, gpgv, git-free root; every case asserts no network tool
 # was called. Each case runs on its own copy of a base root built here:
 # synthetic G3a and G3b runs (run.ok, stage manifest, evidence ending
-# "resolver-exit: 0"), a cache with the five file inputs and pin values from
+# "resolver-exit: 0"), a cache with every file input and pin values from
 # tests/lib/pins_fixture.sh. All values are FIXTURES.
 # WRITE_PINS_ONLY="group group" (or T10B_ONLY, set by the mutation suite)
 # runs only those groups: success ids entry pins def manifest closure faults
@@ -198,7 +198,8 @@ fi
 
 # ---- proposed pins
 if want pins; then
-	fresh pins1; set_pp OBS_K8S_VERSION; run; state_a "proposed pins: 42 keys" "missing key OBS_K8S_VERSION"
+	fresh pins1; set_pp OBS_K8S_VERSION; run; state_a "proposed pins: one key missing" "missing key OBS_K8S_VERSION"
+	fresh pins1b; set_pp OBS_PKG_KUBELET_SHA256; run; state_a "proposed pins from before amendment A4 (no package hash)" "missing key OBS_PKG_KUBELET_SHA256"
 	fresh pins2; set_pp OBS_FOO 1; run; state_a "proposed pins: unknown key" "unknown key OBS_FOO"
 	fresh pins3; set_pp OBS_CONTEXT lab; run; state_a "proposed pins: a definition key inside" "OBS_CONTEXT, which is not a pin"
 	fresh pins4; echo "OBS_K8S_VERSION=1.37.2" >>"$R/bin/t10b/$G3B/proposed-pins.env"; restage "$R/bin/t10b/$G3B"; run
