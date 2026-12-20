@@ -32,7 +32,7 @@ Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 
 | Spec | Scope | Status |
 |---|---|---|
-| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Makefile, guard, doctor and their tests done; on the old cluster, doctor and guard passed and node roles were applied (T6). Amended 2026-12-06 for a dedicated cluster `obs-lab` built from pinned inputs: guard hardening (T9) and VM lifecycle code (T10a) tested with fake tools; 43 pins resolved from the network, written and checked offline (T10b, T10c); the five Kubernetes package files pinned as well (T10d), not downloaded yet. Bootstrap split into prepare (T11a: done with fake tools, not run on VMs), init (T11b) and post-init (T11c); provisioning (T13) and monitoring (T7, on `obs-w2`) not done. Details and evidence: [tasks](specs/001-lab-foundation/tasks.md) |
+| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Makefile, guard, doctor and their tests done; on the old cluster, doctor and guard passed and node roles were applied (T6). Amended 2026-12-06 for a dedicated cluster `obs-lab` built from pinned inputs: guard hardening (T9) and VM lifecycle code (T10a) tested with fake tools; 43 pins resolved from the network, written and checked offline (T10b, T10c); the five Kubernetes package files pinned, downloaded and checked as well (T10d). Bootstrap split into prepare (T11a: done with fake tools, not run on VMs), init (T11b) and post-init (T11c); provisioning (T13) and monitoring (T7, on `obs-w2`) not done. Details and evidence: [tasks](specs/001-lab-foundation/tasks.md) |
 | [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done; Linux timing check passes in a VM; on-node timing check fails on node01 of the old cluster (cause unconfirmed), to be re-run on `obs-w1`; image and deploy scripts tested with fake tools, not yet run on the lab; on-node calibration pending. Details: [acceptance](specs/002-incident-workload/acceptance.md) |
 | 003 CPU throttling | EP01 scenario | Not started (needs approval) |
 | 004 Experimental evidence | Repetitions, mitigation comparison | Planned (V2) |
@@ -111,9 +111,10 @@ make cluster-inputs         # network: download the pinned inputs into bin/cache
 
 The scripts behind these targets are tested with fake `multipass` and `curl`;
 none has been run against real VMs yet. `make cluster-check-inputs` passed
-offline on the 43 pins of T10c and refuses since T10d, until the five
-package files it added are downloaded; the cached inputs came from the T10b
-resolver runs, and `make cluster-inputs` has not been run.
+offline on the real cache with the 48 pins (T10d). The cached inputs came
+from the T10b resolver runs and, for the five Kubernetes packages, from one
+run of the script behind `make cluster-inputs`; filling an empty cache with
+it has not been tried.
 `scripts/cluster/vms.sh` creates, checks and deletes only `obs-cp`, `obs-w1`
 and `obs-w2`, proves each VM belongs to this installation through a
 name-bound marker before touching it, and deletes only with a typed
@@ -180,10 +181,11 @@ SHA-256 of the kubeadm, kubelet, kubectl, cri-tools and kubernetes-cni
 package files. They come from the signed index of run 10, and the chain was
 verified again offline
 ([evidence](evidence/dev/2026-12-20-spec-001-t10d-package-provenance.txt)).
-`make cluster-inputs` fetches the five files like the other inputs. They have
-not been downloaded yet, so `make cluster-check-inputs` currently refuses the
-cache and no VM can be created. Installing from these files inside the VMs is
-planned (T11d); `prepare` below still uses the repository.
+The five files were downloaded on 2026-12-20; their SHA-256, names, versions
+and architecture match the pins
+([evidence](evidence/dev/2026-12-20-spec-001-a4-package-download.txt)).
+Installing from them inside the VMs is planned (T11d); `prepare` below still
+uses the repository.
 
 ## obs-lab bootstrap, phase prepare (SPEC-001 T11a, not run yet)
 

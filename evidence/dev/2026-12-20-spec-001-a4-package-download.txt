@@ -1,0 +1,81 @@
+# SPEC-001 amendment A4: real download of the five Kubernetes package files, and host closure on the real cache
+date: 2026-12-20T15:10:27Z
+rev: b382b92cf25930395b0970757ab1177a1595c1d8
+branch: spec-001-a4-package-files
+tree before: clean
+os: macOS 27.2.1 arm64
+scope approved by the owner: these five files, once; no other download
+
+## Cache before
+1941362cbaa89dd591b99c32b050d82c583d3cd2e5fa63085d7017457ec5fca8  ./1941362cbaa89dd591b99c32b050d82c583d3cd2e5fa63085d7017457ec5fca8/containerd.service
+50e24e1fb79e89116e939d90aa7738f7af48c442fa1bc2510131e0b39c50348e  ./50e24e1fb79e89116e939d90aa7738f7af48c442fa1bc2510131e0b39c50348e/ubuntu-24.04-server-cloudimg-arm64.img
+7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d  ./7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d/Release.key
+d6dcab36d1b6af1b72c7f0662e5fcf446a291271ba6006532b95c4144e19d428  ./d6dcab36d1b6af1b72c7f0662e5fcf446a291271ba6006532b95c4144e19d428/runc.arm64
+dac15a0d412a24be8bfe6a40cec8f51829062725169f1e72ac7d120a891ef5b6  ./dac15a0d412a24be8bfe6a40cec8f51829062725169f1e72ac7d120a891ef5b6/containerd-2.2.1-linux-arm64.tar.gz
+
+## scripts/cluster/fetch-inputs.sh OBS_PKG_KUBEADM OBS_PKG_KUBELET OBS_PKG_KUBECTL OBS_PKG_CRI_TOOLS OBS_PKG_KUBERNETES_CNI
+fetch-inputs: OBS_PKG_KUBEADM: hop 0: pkgs.k8s.io -> HTTP 302
+fetch-inputs: OBS_PKG_KUBEADM: hop 1: prod-cdn.packages.k8s.io -> HTTP 200
+fetch-inputs: OBS_PKG_KUBEADM: cached (20a237d3e4125980ccb9f806831c7982fc22d691be3da05c60df36daa52f8129)
+fetch-inputs: OBS_PKG_KUBELET: hop 0: pkgs.k8s.io -> HTTP 302
+fetch-inputs: OBS_PKG_KUBELET: hop 1: prod-cdn.packages.k8s.io -> HTTP 200
+fetch-inputs: OBS_PKG_KUBELET: cached (33b3deb2cfc28acefe76ce3392777cc7568539c1e2d848e0a6dce14b7e0d432f)
+fetch-inputs: OBS_PKG_KUBECTL: hop 0: pkgs.k8s.io -> HTTP 302
+fetch-inputs: OBS_PKG_KUBECTL: hop 1: prod-cdn.packages.k8s.io -> HTTP 200
+fetch-inputs: OBS_PKG_KUBECTL: cached (e3554cd2c972636cd2bf40cded9204cc62ed36df2193d62d54f7840afe4e41df)
+fetch-inputs: OBS_PKG_CRI_TOOLS: hop 0: pkgs.k8s.io -> HTTP 302
+fetch-inputs: OBS_PKG_CRI_TOOLS: hop 1: prod-cdn.packages.k8s.io -> HTTP 200
+fetch-inputs: OBS_PKG_CRI_TOOLS: cached (8c8373e8fb301d4a272671eb64bf957ddfb19c87afbcad0fc294dfb29ff8c1be)
+fetch-inputs: OBS_PKG_KUBERNETES_CNI: hop 0: pkgs.k8s.io -> HTTP 302
+fetch-inputs: OBS_PKG_KUBERNETES_CNI: hop 1: prod-cdn.packages.k8s.io -> HTTP 200
+fetch-inputs: OBS_PKG_KUBERNETES_CNI: cached (fbe479bf9b303fc88bd7c61769687235efa36f684e8ec5e97d45d08669dd1d4d)
+fetch-inputs: OK
+exit: 0
+
+## Package files against the pins (offline)
+ok: kubeadm_1.37.2-1.1_arm64.deb sha256=20a237d3e4125980ccb9f806831c7982fc22d691be3da05c60df36daa52f8129 package=kubeadm version=1.37.2-1.1 arch=arm64 size=10750188
+    Pre-Depends: ; Depends: 
+ok: kubelet_1.37.2-1.1_arm64.deb sha256=33b3deb2cfc28acefe76ce3392777cc7568539c1e2d848e0a6dce14b7e0d432f package=kubelet version=1.37.2-1.1 arch=arm64 size=11307308
+    Pre-Depends: ; Depends: kubernetes-cni (>= 1.2.0),mount,util-linux,libc6
+ok: kubectl_1.37.2-1.1_arm64.deb sha256=e3554cd2c972636cd2bf40cded9204cc62ed36df2193d62d54f7840afe4e41df package=kubectl version=1.37.2-1.1 arch=arm64 size=10219340
+    Pre-Depends: ; Depends: 
+ok: cri-tools_1.37.0-1.1_arm64.deb sha256=8c8373e8fb301d4a272671eb64bf957ddfb19c87afbcad0fc294dfb29ff8c1be package=cri-tools version=1.37.0-1.1 arch=arm64 size=14781580
+    Pre-Depends: ; Depends: 
+ok: kubernetes-cni_1.9.1-1.1_arm64.deb sha256=fbe479bf9b303fc88bd7c61769687235efa36f684e8ec5e97d45d08669dd1d4d package=kubernetes-cni version=1.9.1-1.1 arch=arm64 size=36052076
+    Pre-Depends: ; Depends: 
+exit: 0
+
+## make cluster-check-inputs (offline)
+host-closure: OK (48 pins, 10 file inputs, flannel manifest)
+exit: 0
+
+## Cache change (diff before, after)
+1a2,3
+> 20a237d3e4125980ccb9f806831c7982fc22d691be3da05c60df36daa52f8129  ./20a237d3e4125980ccb9f806831c7982fc22d691be3da05c60df36daa52f8129/kubeadm_1.37.2-1.1_arm64.deb
+> 33b3deb2cfc28acefe76ce3392777cc7568539c1e2d848e0a6dce14b7e0d432f  ./33b3deb2cfc28acefe76ce3392777cc7568539c1e2d848e0a6dce14b7e0d432f/kubelet_1.37.2-1.1_arm64.deb
+3a6
+> 8c8373e8fb301d4a272671eb64bf957ddfb19c87afbcad0fc294dfb29ff8c1be  ./8c8373e8fb301d4a272671eb64bf957ddfb19c87afbcad0fc294dfb29ff8c1be/cri-tools_1.37.0-1.1_arm64.deb
+5a9,10
+> e3554cd2c972636cd2bf40cded9204cc62ed36df2193d62d54f7840afe4e41df  ./e3554cd2c972636cd2bf40cded9204cc62ed36df2193d62d54f7840afe4e41df/kubectl_1.37.2-1.1_arm64.deb
+> fbe479bf9b303fc88bd7c61769687235efa36f684e8ec5e97d45d08669dd1d4d  ./fbe479bf9b303fc88bd7c61769687235efa36f684e8ec5e97d45d08669dd1d4d/kubernetes-cni_1.9.1-1.1_arm64.deb
+
+tree after: clean
+
+## Script used for the package check
+#!/usr/bin/env bash
+# Offline: each cached package against the pins (SHA-256, then control fields).
+set -euo pipefail
+source scripts/lib/guard.sh
+lab_read_cluster_def "$LAB_CLUSTER_DEF_FILE" definition sizes pins
+bad=0
+for e in KUBEADM:kubeadm KUBELET:kubelet KUBECTL:kubectl CRI_TOOLS:cri-tools KUBERNETES_CNI:kubernetes-cni; do
+	p="OBS_PKG_${e%%:*}" n="${e#*:}" s="OBS_PKG_${e%%:*}_SHA256" f="$(lab_cache_path "OBS_PKG_${e%%:*}")"
+	got="$(lab_sha256_file "$f")"; T="$(mktemp -d)"
+	m="$(ar t "$f" | grep '^control\.tar')"
+	ar p "$f" "$m" >"$T/c"; tar -xOf "$T/c" ./control >"$T/control"
+	fld() { sed -n "s/^$1: //p" "$T/control"; }
+	r=ok; [[ "$got" == "${!s}" && "$(fld Package)" == "$n" && "$(fld Version)" == "${!p}" && "$(fld Architecture)" == arm64 ]] || { r=MISMATCH; bad=1; }
+	echo "$r: $(basename "$f") sha256=$got package=$(fld Package) version=$(fld Version) arch=$(fld Architecture) size=$(wc -c <"$f" | tr -d ' ')"
+	echo "    Pre-Depends: $(fld Pre-Depends); Depends: $(fld Depends)"; rm -rf "$T"
+done
+exit $bad

@@ -71,14 +71,14 @@ downloaded nothing.
 
 Status on 2026-12-20, after T10d (host side). AC-001-12 keeps its recorded
 results, each for the code and pins it names: its host closure PASS on the
-real pins (2026-12-13) covers the 43 pins of that date. With the 48 pins the
-real host closure refuses until the package files are downloaded.
+real pins (2026-12-13) covers the 43 pins of that date. The result for the 48
+pins is in the table.
 
 | Part of A4 | Status |
 |---|---|
 | Host closure: pin missing, empty or malformed; file missing, linked or with another SHA-256 | Verified with fixtures ([evidence](../../evidence/dev/2026-12-20-spec-001-t10d-local-checks.txt)) |
-| `make cluster-inputs` from an empty cache: the five URLs, SHA-256 check, redirect hosts | Verified with a fake `curl` only (same evidence); no real download has been made |
-| The five real package files downloaded, and the host closure passing on the real cache | PENDING; own approval |
+| `make cluster-inputs` from an empty cache: the five URLs, SHA-256 check, redirect hosts | Verified with a fake `curl` only (same evidence) |
+| The five real package files downloaded, and the host closure passing on the real cache | PASS (2026-12-20, macOS, b382b92): SHA-256, package, version and architecture of each file equal the pins; `host-closure: OK (48 pins, 10 file inputs, flannel manifest)`, exit 0 ([evidence](../../evidence/dev/2026-12-20-spec-001-a4-package-download.txt)). The other five inputs were already cached |
 | A real rebuild starting from an empty cache | PENDING |
 | Every case inside a VM: root-owned copy, control fields, simulated install, install with downloads disabled, retry, versions and holds | PENDING (T11d with fake tools, then T13 on real VMs) |
 
