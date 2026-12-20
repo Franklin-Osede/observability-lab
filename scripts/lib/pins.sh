@@ -20,11 +20,12 @@ closure_die() {
 	return 1
 }
 
-# lab_cache_path PREFIX: cache path of a file input (PREFIX_URL, PREFIX_SHA256).
+# lab_cache_path PREFIX: cache path of a file input (lab_input_url, PREFIX_SHA256).
 lab_cache_path() {
-	local url_var="${1}_URL" sha_var="${1}_SHA256"
-	[[ -n "${!url_var:-}" && -n "${!sha_var:-}" ]] || return 1
-	echo "$LAB_CACHE_DIR/${!sha_var}/$(basename "${!url_var}")"
+	local url sha_var="${1}_SHA256"
+	url="$(lab_input_url "$1")" || return 1
+	[[ -n "${!sha_var:-}" ]] || return 1
+	echo "$LAB_CACHE_DIR/${!sha_var}/$(basename "$url")"
 }
 
 lab_check_host_closure() {

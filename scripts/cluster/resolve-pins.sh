@@ -14,10 +14,11 @@
 # metadata (G3a, requests R1-R52): small files only, written to the new
 # staging directory bin/t10b/<run-id>/; the cache is not written. Ends with
 # metadata.env, provenance.tsv, stage-manifest.sha256 and marker.pending.
-# artifacts (G3b, R54-R56): refused unless the G3a run passes the entry
+# artifacts (G3b, R54-R60): refused unless the G3a run passes the entry
 # check (run.ok, manifest hash, every staged file, evidence); downloads the
-# containerd tarball, runc and the cloud image into the cache, publishes the
-# apt key and the containerd unit from the G3a staging, writes
+# containerd tarball, runc, the cloud image and four Kubernetes packages into
+# the cache, publishes the apt key, the containerd unit and the kubernetes-cni
+# package from the G3a staging, writes
 # proposed-pins.env and the flannel manifest with digest references. Never
 # writes cluster/obs-cluster.env (that is G4, a reviewed commit).
 #
@@ -290,7 +291,7 @@ postconditions() {
 	rp_check "S2: proposed pins parse (${#LAB_CLUSTER_DEF_PINS[@]} keys); every file input cached and matching; cache difference exactly the expected entries; cluster/obs-cluster.env unchanged"
 }
 
-# ---- G3b: artefacts (R54-R56, publication, proposed pins)
+# ---- G3b: artefacts (R54-R60, publication, proposed pins)
 
 # rp_cache_dir DIR: makes the cache entry directory DIR, and the cache itself
 # when a clean checkout has none (G3b run 1 stopped at R54 on it). Only the
@@ -310,8 +311,9 @@ rp_cache_dir() {
 # cache_get ID PREFIX REDIRECT-HOSTS: downloads a file input into the cache
 # (temporary file in the cache, moved only after the hash matches).
 cache_get() {
-	local id="$1" p="$2" redir="$3" url_var="${2}_URL" sha_var="${2}_SHA256" dest dir host
+	local id="$1" p="$2" redir="$3" url sha_var="${2}_SHA256" dest dir host
 	RP_STEP="$id"
+	url="$(lab_input_url "$p")" || rp_die "$p: no URL"
 	dest="$(lab_cache_path "$p")" dir="$(dirname "$dest")"
 	if [[ -f "$dest" && ! -L "$dest" && "$(rp_sha "$dest")" == "${!sha_var}" ]]; then
 		rp_log "$id $p: already present in the cache and matching"
@@ -320,12 +322,12 @@ cache_get() {
 	fi
 	[[ ! -e "$dest" ]] || rp_die "$p: cache entry exists and does not match"
 	rp_cache_dir "$dir"
-	host="$(lab_def_url_host "$url_var")"
-	if ! lab_fetch --url "${!url_var}" --initial-hosts "$host" --redirect-hosts "$redir" --out "$dest" --sha256 "${!sha_var}"; then
-		rp_log "$id GET ${!url_var} hops: ${LAB_FETCH_HOPS:-none} -> FAILED"
+	host="$(lab_input_host "$p")" || rp_die "$p: no host rule"
+	if ! lab_fetch --url "$url" --initial-hosts "$host" --redirect-hosts "$redir" --out "$dest" --sha256 "${!sha_var}"; then
+		rp_log "$id GET $url hops: ${LAB_FETCH_HOPS:-none} -> FAILED"
 		rp_die "$p: $LAB_FETCH_ERR"
 	fi
-	rp_log "$id GET ${!url_var} hops: ${LAB_FETCH_HOPS% } -> ${!sha_var}"
+	rp_log "$id GET $url hops: ${LAB_FETCH_HOPS% } -> ${!sha_var}"
 	rp_check "$p: downloaded into the cache, SHA-256 equals the G3a record"
 }
 
@@ -352,13 +354,18 @@ publish_staged() {
 }
 
 g3b() {
-	local g3a_dir="$LAB_ROOT/bin/t10b/$G3A_RUN" fprs out k v f
+	local g3a_dir="$LAB_ROOT/bin/t10b/$G3A_RUN" fprs out k v f p
 	RP_STEP=R53b
 	rp_verify_run "$g3a_dir"
 	rp_check "G3a run $G3A_RUN: run.ok, manifest hash, every staged file and its evidence ($RP_VERIFIED_EVIDENCE) verified"
 	rp_load_meta "$g3a_dir/metadata.env"
 	[[ "$OBS_K8S_APT_KEY_SHA256" == "$K8S_KEY_SHA256" ]] || rp_die "K8S_KEY_SHA256 differs from the G3a record"
 	RP_PRESENT=""
+	# A G3a run from before amendment A4 has no package hashes: refuse it here,
+	# not after the first downloads.
+	for p in "${LAB_CLUSTER_DEF_FILE_INPUTS[@]}"; do
+		lab_cache_path "$p" >/dev/null || rp_die "the G3a run has no URL or SHA-256 for $p: a new G3a run is needed"
+	done
 
 	cache_get R54 OBS_CONTAINERD "$RP_GH_ASSET_HOSTS"
 	cache_get R55 OBS_RUNC "$RP_GH_ASSET_HOSTS"
@@ -369,6 +376,11 @@ g3b() {
 	RP_REMOVE_ON_FAIL=()
 	rp_check "runc.arm64 signed by $RP_PRIMARY (signing key $RP_SIGNER), a key of the runc repository keyring (same origin)"
 	cache_get R56 OBS_IMAGE ""
+	cache_get R57 OBS_PKG_KUBEADM "$RP_APT_REDIRECT"
+	cache_get R58 OBS_PKG_KUBELET "$RP_APT_REDIRECT"
+	cache_get R59 OBS_PKG_KUBECTL "$RP_APT_REDIRECT"
+	cache_get R60 OBS_PKG_CRI_TOOLS "$RP_APT_REDIRECT"
+	publish_staged OBS_PKG_KUBERNETES_CNI "$g3a_dir/R10-kubernetes-cni.deb"
 	publish_staged OBS_K8S_APT_KEY "$g3a_dir/R6-Release.key"
 	publish_staged OBS_CONTAINERD_UNIT "$g3a_dir/R14-containerd.service"
 

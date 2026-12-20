@@ -5,7 +5,7 @@
 # t10b_fakes BINDIR   writes fake curl, gpg, gpgv, ar, tar, zstd and git into
 #                     BINDIR (put it first on a closed PATH).
 # t10b_world DIR      writes a consistent fake upstream (every response of
-#                     R1-R56) under DIR/r and its routes into $FAKE_ROUTES.
+#                     R1-R60) under DIR/r and its routes into $FAKE_ROUTES.
 #
 # Fake curl routes ($FAKE_ROUTES, last matching line wins, so a test can
 # override a route by appending): "URL CODE ARG [HDRFILE]".
@@ -227,6 +227,7 @@ T10B_F=v0.27.4
 T10B_P=v1.7.1-flannel1
 T10B_A=2.66.1 # as in the real v1.37.2 e2e manifest (G3a run 3)
 T10B_APT=https://pkgs.k8s.io/core:/stable:/v1.37/deb
+T10B_CDN=https://prod-cdn.packages.k8s.io/repositories/isv:/kubernetes:/core:/stable:/v1.37/deb
 T10B_UB=https://cloud-images.ubuntu.com/releases/noble
 T10B_IMG=ubuntu-24.04-server-cloudimg-arm64
 
@@ -386,16 +387,23 @@ t10b_cni_deb() {
 # Like the real v1.37 index (G3a run 2): no package declares cri-tools, and
 # two cri-tools series are present (1.36.0-1.1, 1.37.0-1.1).
 t10b_packages() {
-	local p r st pk
+	local p r st pk n v
+	for n in kubeadm kubelet kubectl cri-tools; do
+		v=1.37.2-1.1
+		[[ $n != cri-tools ]] || v=1.37.0-1.1
+		printf 'fake %s package\n' "$n" >"$T10B_R/$n.deb"
+		t10b_route "$T10B_APT/arm64/${n}_${v}_arm64.deb 302 $T10B_CDN/arm64/${n}_${v}_arm64.deb"
+		t10b_set_body "$T10B_CDN/arm64/${n}_${v}_arm64.deb" "$T10B_R/$n.deb"
+	done
 	pk="$(printf 'Package: kubeadm\nVersion: 1.37.2-1.1\nArchitecture: arm64\nFilename: arm64/kubeadm_1.37.2-1.1_arm64.deb\nSHA256: %s\nSize: 100\nDepends: kubelet (>= 1.30.0), kubectl (>= 1.30.0), kubernetes-cni (>= 1.2.0)\n' \
-		aaaa000000000000000000000000000000000000000000000000000000000001)"
+		"$(t10b_sha "$T10B_R/kubeadm.deb")")"
 	{
 		printf '%s\n\n' "$pk"
 		printf 'Package: kubeadm\nVersion: 1.37.2-1.1\nArchitecture: amd64\nFilename: amd64/kubeadm_1.37.2-1.1_amd64.deb\nSHA256: %s\nSize: 100\n\n' aaaa000000000000000000000000000000000000000000000000000000000002
 		printf 'Package: kubeadm\nVersion: 1.37.1-1.1\nArchitecture: arm64\nFilename: arm64/kubeadm_1.37.1-1.1_arm64.deb\nSHA256: %s\nSize: 100\n\n' aaaa000000000000000000000000000000000000000000000000000000000003
-		printf 'Package: kubelet\nVersion: 1.37.2-1.1\nArchitecture: arm64\nFilename: arm64/kubelet_1.37.2-1.1_arm64.deb\nSHA256: %s\nSize: 100\nDepends: iptables (>= 1.4.21), kubernetes-cni (>= 1.2.0), iproute2, socat, util-linux, mount, ebtables, ethtool, conntrack\n\n' aaaa000000000000000000000000000000000000000000000000000000000004
-		printf 'Package: kubectl\nVersion: 1.37.2-1.1\nArchitecture: arm64\nFilename: arm64/kubectl_1.37.2-1.1_arm64.deb\nSHA256: %s\nSize: 100\n\n' aaaa000000000000000000000000000000000000000000000000000000000005
-		printf 'Package: cri-tools\nVersion: 1.37.0-1.1\nArchitecture: arm64\nFilename: arm64/cri-tools_1.37.0-1.1_arm64.deb\nSHA256: %s\nSize: 100\n\n' aaaa000000000000000000000000000000000000000000000000000000000006
+		printf 'Package: kubelet\nVersion: 1.37.2-1.1\nArchitecture: arm64\nFilename: arm64/kubelet_1.37.2-1.1_arm64.deb\nSHA256: %s\nSize: 100\nDepends: iptables (>= 1.4.21), kubernetes-cni (>= 1.2.0), iproute2, socat, util-linux, mount, ebtables, ethtool, conntrack\n\n' "$(t10b_sha "$T10B_R/kubelet.deb")"
+		printf 'Package: kubectl\nVersion: 1.37.2-1.1\nArchitecture: arm64\nFilename: arm64/kubectl_1.37.2-1.1_arm64.deb\nSHA256: %s\nSize: 100\n\n' "$(t10b_sha "$T10B_R/kubectl.deb")"
+		printf 'Package: cri-tools\nVersion: 1.37.0-1.1\nArchitecture: arm64\nFilename: arm64/cri-tools_1.37.0-1.1_arm64.deb\nSHA256: %s\nSize: 100\n\n' "$(t10b_sha "$T10B_R/cri-tools.deb")"
 		printf 'Package: cri-tools\nVersion: 1.36.0-1.1\nArchitecture: arm64\nFilename: arm64/cri-tools_1.36.0-1.1_arm64.deb\nSHA256: %s\nSize: 100\n\n' aaaa000000000000000000000000000000000000000000000000000000000007
 		printf 'Package: kubernetes-cni\nVersion: 1.7.1-1.1\nArchitecture: arm64\nFilename: arm64/kubernetes-cni_1.7.1-1.1_arm64.deb\nSHA256: %s\nSize: %s\n\n' "$(t10b_sha "$T10B_DEB")" "$(wc -c <"$T10B_DEB" | tr -d ' ')"
 		printf 'Package: kubernetes-cni\nVersion: 1.1.1-1.1\nArchitecture: arm64\nFilename: arm64/kubernetes-cni_1.1.1-1.1_arm64.deb\nSHA256: %s\nSize: 100\n' aaaa000000000000000000000000000000000000000000000000000000000008

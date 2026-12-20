@@ -155,7 +155,7 @@ apt_rels() {
 }
 
 g3a_apt() {
-	local kfpr ksha entry pkgs recs k n line deps dups dep name op want cand v ok c fname psha psize members member inv
+	local kfpr ksha entry pkgs recs k n line deps dups dep name op want cand v ok c key fname psha psize members member inv
 	# The only relation forms evaluated: "name" and "name (OP version)".
 	# Anything else (alternatives, architecture qualifiers, profiles, the
 	# obsolete < and > operators, epochs) stops the run.
@@ -275,10 +275,18 @@ g3a_apt() {
 		((vr != 2)) || rp_die "cannot compare $name $v with ($op $want)"
 		((vr == 0)) || rp_die "pinned $name $v breaks the dependency $dep"
 	done
-	line="$(awk -F'\t' -v v="$OBS_PKG_KUBERNETES_CNI" '$1 == "kubernetes-cni" && $2 == v' "$recs" | head -1)"
-	fname="$(printf '%s' "$line" | cut -f3)" psha="$(printf '%s' "$line" | cut -f4)" psize="$(printf '%s' "$line" | cut -f5)"
-	[[ "$fname" =~ ^[A-Za-z0-9._/+~-]+\.deb$ && "$fname" != *..* && "$psha" =~ ^[0-9a-f]{64}$ && "$psize" =~ ^[0-9]+$ ]] ||
-		rp_die "kubernetes-cni stanza has a malformed Filename, SHA256 or Size"
+	# Amendment A4: the SHA-256 of each selected package file. Its URL is not a
+	# pin, so the index must name the file exactly as lab_input_url derives it.
+	# kubernetes-cni is last: R10 below uses its values.
+	for k in kubeadm kubelet kubectl cri-tools kubernetes-cni; do
+		v="$(rp_pkg_pin "$k")" key="OBS_PKG_$(echo "$k" | tr 'a-z-' 'A-Z_')"
+		line="$(awk -F'\t' -v k="$k" -v v="$v" '$1 == k && $2 == v' "$recs")"
+		fname="$(printf '%s' "$line" | cut -f3)" psha="$(printf '%s' "$line" | cut -f4)" psize="$(printf '%s' "$line" | cut -f5)"
+		[[ "$psha" =~ ^[0-9a-f]{64}$ && "$psize" =~ ^[0-9]+$ ]] || rp_die "$k stanza has a malformed SHA256 or Size"
+		[[ "$RP_APT/$fname" == "$(lab_input_url "$key")" ]] || rp_die "$k: Filename is not arm64/${k}_${v}_arm64.deb"
+		rp_meta "${key}_SHA256" "$psha"
+		rp_prov "${key}_SHA256" "$psha" "R8 Packages" "SHA256 of the arm64 stanza $k $v" "hash binding to the signed index (TOFU root)"
+	done
 	((psize <= RP_CNI_MAX_SIZE)) || rp_die "kubernetes-cni Size $psize is above 100 MB"
 	rp_check "arm64: kubeadm, kubelet, kubectl $OBS_PKG_KUBEADM; cri-tools $OBS_PKG_CRI_TOOLS; kubernetes-cni $OBS_PKG_KUBERNETES_CNI; same-repo dependencies all pinned and satisfied by the pins"
 

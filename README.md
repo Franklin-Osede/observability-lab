@@ -147,7 +147,7 @@ make test-write-pins            # G4 writer on a fake root; part of make check
 make test-mutation-t10b         # mutation tests (slow, not in make check)
 ```
 
-`scripts/cluster/resolve-pins.sh` resolves the 43 pins in two network
+`scripts/cluster/resolve-pins.sh` resolves the 48 pins in two network
 phases, G3a (metadata) and G3b (artefacts), and writes proposed pins for
 review; it never writes `cluster/obs-cluster.env`. Each run writes a new
 evidence file through `scripts/cluster/t10b-evidence.sh` and is usable only
@@ -161,7 +161,7 @@ and run 10 verified all 39 checks
 ([evidence](evidence/dev/2026-12-10-spec-001-t10b-metadata-3.txt)). G3b
 verified and cached the five file inputs on its second run
 ([evidence](evidence/dev/2026-12-12-spec-001-t10b-artifacts-2.txt)). The
-G4 writer (`scripts/cluster/write-pins.sh`) then wrote the 43 pins into
+G4 writer (`scripts/cluster/write-pins.sh`) then wrote the 43 pins of that time into
 [`cluster/obs-cluster.env`](cluster/obs-cluster.env) and the flannel
 manifest into [`cluster/flannel/`](cluster/flannel/)
 ([evidence](evidence/dev/2026-12-13-spec-001-t10b-pins.txt)); it refuses
@@ -171,6 +171,18 @@ the cache: exit 0, no network call
 ([evidence](evidence/dev/2026-12-13-spec-001-t10c-host-closure.txt)). Every
 run, stop and fix is recorded with its evidence in
 [tasks.md](specs/001-lab-foundation/tasks.md) (T10b, T10c).
+
+The key that signs the Kubernetes apt repository expires on 2026-12-29, so a
+rebuild must not depend on that repository (amendment A4 in
+[spec.md](specs/001-lab-foundation/spec.md)). Five more pins now hold the
+SHA-256 of the kubeadm, kubelet, kubectl, cri-tools and kubernetes-cni
+package files. They come from the signed index of run 10, and the chain was
+verified again offline
+([evidence](evidence/dev/2026-12-20-spec-001-t10d-package-provenance.txt)).
+`make cluster-inputs` fetches the five files like the other inputs. They have
+not been downloaded yet, so `make cluster-check-inputs` currently refuses the
+cache and no VM can be created. Installing from these files inside the VMs is
+planned (T11d); `prepare` below still uses the repository.
 
 ## obs-lab bootstrap, phase prepare (SPEC-001 T11a, not run yet)
 
