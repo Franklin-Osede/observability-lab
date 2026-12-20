@@ -127,7 +127,8 @@ availability, no additional components.
      version strings and digests match their expected formats; every file
      input fetched on the host (cloud image, the five Kubernetes package
      files, containerd tarball, containerd systemd unit, runc binary, the
-     flannel manifest) is present and its SHA-256 matches (amendment A4).
+     flannel manifest) is present and its SHA-256 matches (amendment A4;
+     until T11d the Kubernetes apt key is also one of these files).
      One check covers the whole list, so a pin cannot be skipped by omission.
      Container image pins can only be checked for format here; their content
      is checked when pulled by digest (point 2) and at runtime (point 3).
@@ -136,8 +137,11 @@ availability, no additional components.
      SHA-256 and its control fields (package, version, architecture) equal
      the pins, and a simulated install of those files shows only the
      packages of the five that are not installed yet, at their pinned
-     versions, and no other change; after the install, the installed versions equal the pins and the five packages
-     are held (amendment A4). Every container image is pulled by
+     versions, no other change and no download; the install itself runs with
+     downloads disabled; after the install, the installed versions equal the
+     pins and the five packages are held (amendment A4; until T11d, the exact
+     package versions are the apt candidates before the install). Every
+     container image is pulled by
      digest and its digest compared before use: kubeadm images before
      `kubeadm init`, flannel images before the manifest is applied, the
      network-test image before the test pod is created.
@@ -206,8 +210,9 @@ availability, no additional components.
     test expects, the failure appears during the cluster validation, not
     before the pins are written.
 
-  **Amendment A4: package files pinned by SHA-256** (text proposed
-  2026-12-20; no code until this text is approved).
+  **Amendment A4: package files pinned by SHA-256** (approved by the
+  owner on 2026-12-20 with two changes, both included here: compatibility
+  between T10d and T11d, and no downloads during the install).
 
   *Why.* The VMs check the pkgs.k8s.io repository with the pinned key, and
   that key expires on 2026-12-29 01:33:44 UTC. Upstream served the same key
@@ -222,9 +227,9 @@ availability, no additional components.
   the index hash equals the one in that signed file. The chain is checked
   again offline, and recorded in `evidence/dev/`, before the hashes enter
   `cluster/obs-cluster.env`. The signing key keeps its pin as part of this
-  provenance; it stops being a file input and is not copied to the VMs. It
-  is needed again only to resolve new versions, where the resolver already
-  refuses an expired key.
+  provenance. From T11d on it is no longer a file input and is not copied to
+  the VMs. It is then needed only to resolve new versions, where the resolver
+  already refuses an expired key.
 
   *Pins.* Five new keys, `OBS_PKG_<NAME>_SHA256` (43 to 48 pins). No URL is
   pinned: the index names each file
@@ -233,14 +238,27 @@ availability, no additional components.
   with its evidence; the resolver and the pin writer carry them from then
   on, so a later resolution cannot omit them.
 
-  *Installation.*
+  *Compatibility between T10d and T11d.* T10d adds the five files to the file
+  inputs and removes nothing: `prepare` still copies the signing key and uses
+  the repository, so `OBS_K8S_APT_KEY` stays a file input until T11d removes
+  it together with the step that uses it. Every commit in between leaves
+  `make check` passing. From T10d on, the host closure refuses the real cache
+  until the package files have been downloaded (a separate, approved run), so
+  no VM can be created or prepared with an incomplete cache.
+
+  *Installation (T11d).*
   - The files are cached and copied like the other file inputs: SHA-256
     checked on the host, and again on the root-owned copy in the VM.
   - `apt-get install` receives the five files in one command, with
     `--no-install-recommends`. On a fresh VM the simulated install
     must list exactly those five packages; on a retry, exactly the ones not
-    installed yet. An extra install, an upgrade or a removal stops the step
-    before any change.
+    installed yet. An extra install, an upgrade, a removal or a package that
+    would be downloaded stops the step before any change.
+  - The real install also runs with downloads disabled (`--no-download`), so
+    a difference between the simulation and the install fails instead of
+    fetching a package. The simulation alone is not accepted as proof. Tests
+    and mutations cover both controls separately: each one must fail when
+    only its own control is removed.
   - The VMs do not get the pkgs.k8s.io repository, its key or its
     preferences. Installed versions and holds are checked as before.
   - Signature verification stays enabled for every repository a VM uses:
@@ -250,8 +268,8 @@ availability, no additional components.
   *Dependencies.* In the index only kubelet declares any: `kubernetes-cni`,
   which is pinned, and `mount`, `util-linux` and `libc6`, which the pinned
   Ubuntu image's manifest lists. The package step therefore should need no
-  download inside the VM. If the simulated install shows anything else, the
-  step stops; the dependency is not fetched silently.
+  download inside the VM, and it is not allowed one: a missing dependency
+  stops the step and is never fetched.
 
   *What a rebuild needs.*
 
