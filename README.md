@@ -32,7 +32,7 @@ Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 
 | Spec | Scope | Status |
 |---|---|---|
-| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Makefile, guard, doctor and their tests done; on the old cluster, doctor and guard passed and node roles were applied (T6). Amended 2026-12-06 for a dedicated cluster `obs-lab` built from pinned inputs: guard hardening (T9) and VM lifecycle code (T10a) tested with fake tools; the 43 pins resolved from the network, written and checked offline (T10b, T10c). Bootstrap split into prepare (T11a: done with fake tools, not run on VMs), init (T11b) and post-init (T11c); provisioning (T13) and monitoring (T7, on `obs-w2`) not done. Details and evidence: [tasks](specs/001-lab-foundation/tasks.md) |
+| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Makefile, guard, doctor and their tests done; on the old cluster, doctor and guard passed and node roles were applied (T6). Amended 2026-12-06 for a dedicated cluster `obs-lab` built from pinned inputs: guard hardening (T9) and VM lifecycle code (T10a) tested with fake tools; 43 pins resolved from the network, written and checked offline (T10b, T10c); the five Kubernetes package files pinned as well (T10d), not downloaded yet. Bootstrap split into prepare (T11a: done with fake tools, not run on VMs), init (T11b) and post-init (T11c); provisioning (T13) and monitoring (T7, on `obs-w2`) not done. Details and evidence: [tasks](specs/001-lab-foundation/tasks.md) |
 | [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done; Linux timing check passes in a VM; on-node timing check fails on node01 of the old cluster (cause unconfirmed), to be re-run on `obs-w1`; image and deploy scripts tested with fake tools, not yet run on the lab; on-node calibration pending. Details: [acceptance](specs/002-incident-workload/acceptance.md) |
 | 003 CPU throttling | EP01 scenario | Not started (needs approval) |
 | 004 Experimental evidence | Repetitions, mitigation comparison | Planned (V2) |
@@ -111,7 +111,8 @@ make cluster-inputs         # network: download the pinned inputs into bin/cache
 
 The scripts behind these targets are tested with fake `multipass` and `curl`;
 none has been run against real VMs yet. `make cluster-check-inputs` passed
-offline on the written pins (T10c); the cached inputs came from the T10b
+offline on the 43 pins of T10c and refuses since T10d, until the five
+package files it added are downloaded; the cached inputs came from the T10b
 resolver runs, and `make cluster-inputs` has not been run.
 `scripts/cluster/vms.sh` creates, checks and deletes only `obs-cp`, `obs-w1`
 and `obs-w2`, proves each VM belongs to this installation through a
