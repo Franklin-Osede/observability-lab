@@ -22,7 +22,7 @@ mut() {
 	local id="$1" file="$2" expr="$3" tests="$4" desc="$5" copy="$WORK/$1" t failed=""
 	total=$((total + 1))
 	mkdir -p "$copy"
-	cp -R "$ROOT/scripts" "$ROOT/tests" "$ROOT/cluster" "$ROOT/deploy" "$copy/"
+	cp -R "$ROOT/scripts" "$ROOT/tests" "$ROOT/cluster" "$ROOT/deploy" "$ROOT/Makefile" "$copy/"
 	perl -0pi -e "$expr" "$copy/$file"
 	if cmp -s "$ROOT/$file" "$copy/$file"; then
 		printf '| %s | %s | NOT APPLIED | - |\n' "$id" "$desc"
@@ -124,6 +124,9 @@ mut V10 $CI 's/ linux-headers-virtual; do/; do/' "$V" "cloud-init: linux-headers
 mut V11 $CI 's/if \[ "\$\(dpkg-query [^;]*\]; then apt-mark hold "\$p"; fi;/if dpkg -s "\$p" >\/dev\/null 2>&1; then apt-mark hold "\$p"; fi;/' "$V" "cloud-init: metapackage installed check back to dpkg -s (true for config-files)"
 mut V12 $CI 's/if \[ "\$\(dpkg-query [^;]*\]; then apt-mark hold "\$p"; fi;/apt-mark hold "\$p";/' "$V" "cloud-init: metapackages held without the installed check"
 mut V13 $CI 's/2>\/dev\/null\)" = installed \]/2>\/dev\/null)" != "" ]/' "$V" "cloud-init: any dpkg state counted as installed"
+# ---- make clean
+mut K1 Makefile 's/\trm -f bin\/incident-workload bin\/incident-workload-linux-arm64\n/\trm -r -f .\/bin\n/' "$P" "clean: all of bin/ removed, pinned inputs included"
+mut K2 Makefile 's/rm -f bin\/incident-workload bin\/incident-workload-linux-arm64/rm -f bin\/incident-workload/' "$P" "clean: the linux/arm64 binary left behind"
 
 echo
 echo "mutations: $total, killed: $killed, survived or not applied: $bad"

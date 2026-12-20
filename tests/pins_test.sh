@@ -134,5 +134,23 @@ else
 	no "repository flannel manifest: rc=$rc $out"
 fi
 
+# ---- make clean keeps what is not build output
+# bin/ also holds the pinned inputs (bin/cache), the resolver runs (bin/t10b),
+# design notes and image archives; a rebuild cannot always get them back.
+CL="$WORK/clean"
+mkdir -p "$CL/bin/cache/aa" "$CL/bin/t10b/run" "$CL/bin/handoff" "$CL/bin/image"
+cp "$ROOT/Makefile" "$CL/Makefile"
+keep=(bin/cache/aa/input bin/t10b/run/run.ok bin/handoff/plan.md bin/image/x.tar bin/image/x.meta)
+for f in "${keep[@]}" bin/incident-workload bin/incident-workload-linux-arm64; do echo x >"$CL/$f"; done
+rc=0
+out="$(make -C "$CL" clean 2>&1)" || rc=$?
+kept=yes
+for f in "${keep[@]}"; do [[ -f "$CL/$f" ]] || kept="no: $f"; done
+if [[ $rc -eq 0 && "$kept" == yes ]]; then ok "make clean: pinned inputs, resolver runs, notes and images kept"; else no "make clean (rc=$rc, kept $kept): $out"; fi
+if [[ ! -e "$CL/bin/incident-workload" && ! -e "$CL/bin/incident-workload-linux-arm64" ]]; then ok "make clean: compiled binaries removed"; else no "make clean: binaries left: $out"; fi
+rc=0
+out="$(make -C "$CL" clean 2>&1)" || rc=$?
+if [[ $rc -eq 0 ]]; then ok "make clean: nothing to remove is not an error"; else no "make clean, second run (rc=$rc): $out"; fi
+
 echo "pins tests: $pass passed, $failc failed"
 [[ $failc -eq 0 ]]

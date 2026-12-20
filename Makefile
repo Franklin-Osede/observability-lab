@@ -230,5 +230,5 @@ test-deploy-workload: ## Tests for the deploy script (fake kubectl, port-forward
 	@tests/deploy_workload_test.sh
 
 .PHONY: clean
-clean: ## Remove build output (bin/)
-	rm -r -f ./bin
+clean: ## Remove the compiled binaries; keeps the pinned inputs, resolver runs and images in bin/
+	rm -f bin/incident-workload bin/incident-workload-linux-arm64
