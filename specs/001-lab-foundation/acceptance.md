@@ -69,6 +69,16 @@ closure) do not change.
 On the real VMs (T13) the evidence also records that the package step
 downloaded nothing.
 
+Status on 2026-12-20, after T10d (host side). AC-001-12 stays PENDING.
+
+| Part of A4 | Status |
+|---|---|
+| Host closure: pin missing, empty or malformed; file missing, linked or with another SHA-256 | Verified with fixtures ([evidence](../../evidence/dev/2026-12-20-spec-001-t10d-local-checks.txt)) |
+| `make cluster-inputs` from an empty cache: the five URLs, SHA-256 check, redirect hosts | Verified with a fake `curl` only (same evidence); no real download has been made |
+| The five real package files downloaded, and the host closure passing on the real cache | PENDING; own approval |
+| A real rebuild starting from an empty cache | PENDING |
+| Every case inside a VM: root-owned copy, control fields, simulated install, install with downloads disabled, retry, versions and holds | PENDING (T11d with fake tools, then T13 on real VMs) |
+
 In the AC-001-16 evidence, results simulated with fakes and results executed
 on the lab are listed separately. Divergences from the old cluster's recorded
 values (spec.md, "Old cluster") are listed, not explained, unless evidence
