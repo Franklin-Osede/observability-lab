@@ -40,6 +40,31 @@ least one test fail, recorded as a mutation → failing test table.
 | AC-001-18 | A repeated `make cluster-up` on the healthy cluster makes no change | Second run, separate evidence file; the command log shows no mutating call | PENDING (T13, obs) |
 | AC-001-19 | Node roles on obs-lab: obs-w1 `lab.io/pool=workload`, obs-w2 `lab.io/pool=platform` | `make label-nodes`, evidence file | PENDING (T14, obs) |
 
+### Amendment A4 (text proposed 2026-12-20): effect on AC-001-12
+
+AC-001-12 keeps its text and status until A4 is implemented. Its apt clauses
+("an apt candidate different from the pin aborts before any install", also
+for cri-tools and kubernetes-cni) assume a repository inside the VM, which A4
+removes. They are replaced by the cases below. This is not a weaker check:
+the version is still compared before any install, and the content of each
+file, its architecture and the complete set of changes are compared too. The
+other clauses (one test per pin, holds, installed versions, images, runtime
+closure) do not change.
+
+| Case | Required result |
+|---|---|
+| A pin `OBS_PKG_<NAME>_SHA256` missing, empty or malformed; a cached `.deb` missing, a link, or with another SHA-256 (one test per file) | Host closure refuses; zero multipass calls |
+| The root-owned copy in the VM has another SHA-256 | Refused before apt runs |
+| Package, version or architecture in a file's control fields differs from the pin | Refused before the simulated install |
+| The simulated install omits one of the five that is not installed yet, shows another version, or adds, upgrades or removes any other package | Refused before the install |
+| Install interrupted, then repeated | Resumes or names the cleanup, as AC-001-15 requires |
+| Installed version or hold differs after the install | FAIL |
+| `make cluster-inputs` with an empty cache | The five files are fetched from `OBS_K8S_APT_REPO` and checked by SHA-256; another redirect host stops the download; the signing key is not requested |
+| Any command that disables signature verification, or pkgs.k8s.io configured in a VM | Test fails (checked in the argument log and the fake root) |
+
+On the real VMs (T13) the evidence also records that the package step
+downloaded nothing.
+
 In the AC-001-16 evidence, results simulated with fakes and results executed
 on the lab are listed separately. Divergences from the old cluster's recorded
 values (spec.md, "Old cluster") are listed, not explained, unless evidence
