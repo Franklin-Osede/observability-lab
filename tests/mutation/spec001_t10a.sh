@@ -9,6 +9,7 @@
 # pattern does not match is reported as NOT APPLIED and counts as a failure.
 # Prints a table: id | mutation | result | failing tests. Exit 0 only if every
 # mutation is applied and killed. MUT_DRY=1 only checks that each one applies.
+# MUT_ONLY="ID ID" runs only those, so the suite can be split into parts.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -20,6 +21,7 @@ total=0 killed=0 bad=0
 # mut ID FILE PERL-SUBSTITUTION "TESTS" DESCRIPTION
 mut() {
 	local id="$1" file="$2" expr="$3" tests="$4" desc="$5" copy="$WORK/$1" t failed=""
+	[[ -z "${MUT_ONLY:-}" || " $MUT_ONLY " == *" $id "* ]] || return 0
 	total=$((total + 1))
 	mkdir -p "$copy"
 	cp -R "$ROOT/scripts" "$ROOT/tests" "$ROOT/cluster" "$ROOT/deploy" "$copy/"
