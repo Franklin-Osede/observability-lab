@@ -69,7 +69,10 @@ closure) do not change.
 On the real VMs (T13) the evidence also records that the package step
 downloaded nothing.
 
-Status on 2026-12-20, after T10d (host side). AC-001-12 stays PENDING.
+Status on 2026-12-20, after T10d (host side). AC-001-12 keeps its recorded
+results, each for the code and pins it names: its host closure PASS on the
+real pins (2026-12-13) covers the 43 pins of that date. With the 48 pins the
+real host closure refuses until the package files are downloaded.
 
 | Part of A4 | Status |
 |---|---|
