@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Node side of phase `prepare` (SPEC-001 T11a, FR-009 to FR-012). Runs inside
+# Node side of phase `prepare` (SPEC-001 T11a, T11d, FR-009 to FR-012). Runs inside
 # an obs VM as root, only through OBS_NODE_RUN (scripts/lib/obsvm.sh), which
 # checks this file's SHA-256 first. The host runs the prepare barrier before
 # every mutating subcommand and decides from the read-only state-* answers.
@@ -8,11 +8,8 @@
 #   runtime        CVER RVER UNIT_SHA TARBALL RUNC UNIT   P2
 #   state-kernel                                          read-only
 #   kernel                                                P3
-#   state-apt-repo REPO KEY_SHA PKG=VER...                read-only
-#   apt-repo       REPO KEY_SHA KEYFILE PKG=VER...        P4 (apt-get update)
-#   candidates     REPO PKG=VER...                        P5, read-only
 #   state-packages PKG=VER...                             read-only
-#   install        REPO PKG=VER...                        P6
+#   install        PKG=VER=SHA256...                      P6 (from the files)
 #   cni                                                   P7, read-only
 #   report         PKG=VER...                             P8, read-only
 #
@@ -33,11 +30,9 @@ CONFIG="$R/etc/containerd/config.toml"
 CONFIG_HEADER="# obs-lab: containerd config (SPEC-001 T11a)"
 MODULES="$R/etc/modules-load.d/obs-lab.conf"
 SYSCTL="$R/etc/sysctl.d/99-obs-lab.conf"
-KEYRING_VM=/etc/apt/keyrings/obs-lab-kubernetes.asc
-KEYRING="$R$KEYRING_VM"
-SOURCES="$R/etc/apt/sources.list.d/obs-lab-kubernetes.list"
-PREFS="$R/etc/apt/preferences.d/obs-lab-kubernetes"
-LISTS="$R/var/lib/apt/lists"
+# Amendment A4: the five Kubernetes packages come from their pinned .deb files
+# in the root stage, named as the index names them; no repository, no key.
+ARCH=arm64
 # The CNI plugins kubernetes-cni must provide: Q1 of T10b, G3a run 10
 # (evidence/dev/2026-12-10-spec-001-t10b-metadata-3.txt). flannel itself comes
 # from the pinned flannel CNI image. A new flannel or containerd pin needs
@@ -77,8 +72,16 @@ check_pkgs() {
 		[[ $p =~ ^[a-z0-9][a-z0-9.+-]*=[0-9][A-Za-z0-9.+~:-]*$ ]] || die "not PKG=VERSION: $p"
 	done
 }
-check_repo() { [[ $1 =~ ^https://[a-z0-9.-]+/[A-Za-z0-9:/._-]*/$ ]] || die "not a repository URL: $1"; }
-repo_host() { local h="${1#https://}"; echo "${h%%/*}"; }
+# check_debs PKG=VER=SHA256...: a package name, an exact version, a SHA-256.
+check_debs() {
+	local p
+	(($# > 0)) || die "no packages given"
+	for p in "$@"; do
+		[[ $p =~ ^[a-z0-9][a-z0-9.+-]*=[0-9][A-Za-z0-9.+~-]*=[0-9a-f]{64}$ ]] || die "not PKG=VERSION=SHA256: $p"
+	done
+}
+# deb_file PKG=VER=SHA256: the root-owned copy of that package file.
+deb_file() { local nv=${1%=*}; echo "$STAGE/${nv%%=*}_${nv#*=}_${ARCH}.deb"; }
 
 # ------------------------------------------------------------------ runtime
 containerd_version() { "$CONTAINERD" --version 2>/dev/null | awk 'NR == 1 {print $3}'; }
@@ -163,90 +166,6 @@ kernel() {
 	echo "kernel: overlay and br_netfilter loaded; $SYSCTL_KEYS = 1"
 }
 
-# ---------------------------------------------------------------- apt repo
-sources_content() { echo "deb [signed-by=$KEYRING_VM] $1 /"; }
-prefs_content() { # PKG=VER...
-	local p first=yes
-	for p in "$@"; do
-		[[ $first == yes ]] || echo
-		first=no
-		printf 'Package: %s\nPin: version %s\nPin-Priority: 1001\n' "${p%%=*}" "${p#*=}"
-	done
-}
-# The flat repository's package index, as apt names it under /var/lib/apt/lists.
-repo_index() { local u="${1#https://}"; echo "$LISTS/${u//\//_}Packages"; }
-
-apt_repo_state() { # REPO KEY_SHA PKG=VER...
-	local repo=$1 ksha=$2
-	shift 2
-	TODO=() BAD=()
-	if exists "$KEYRING"; then
-		[[ -f $KEYRING && ! -L $KEYRING && "$(sha "$KEYRING")" == "$ksha" ]] || BAD+=("$KEYRING_VM is not the pinned key")
-	else TODO+=(key); fi
-	if exists "$SOURCES"; then same "$SOURCES" "$(sources_content "$repo")" || BAD+=("$SOURCES has other content"); else TODO+=(sources); fi
-	if exists "$PREFS"; then same "$PREFS" "$(prefs_content "$@")" || BAD+=("$PREFS has other content"); else TODO+=(preferences); fi
-	[[ -f "$(repo_index "$repo")" ]] || TODO+=(index)
-	classify 4
-}
-
-apt_repo() { # REPO KEY_SHA KEYFILE PKG=VER...
-	local repo=$1 ksha=$2 keyfile=$3
-	shift 3
-	check_repo "$repo"
-	check_pkgs "$@"
-	apt_repo_state "$repo" "$ksha" "$@"
-	[[ $CLASS == foreign ]] && refuse "apt repository: $DETAIL"
-	if ! exists "$KEYRING"; then
-		[[ "$(sha "$STAGE/$keyfile")" == "$ksha" ]] || die "staged key does not match its pin"
-		mkdir -p "$(dirname "$KEYRING")"
-		install -m 0644 "$STAGE/$keyfile" "$KEYRING"
-	fi
-	exists "$SOURCES" || write_file "$SOURCES" 0644 "$(sources_content "$repo")"
-	exists "$PREFS" || write_file "$PREFS" 0644 "$(prefs_content "$@")"
-	apt-get update --error-on=any
-	apt_repo_state "$repo" "$ksha" "$@"
-	[[ $CLASS == healthy ]] || fail "apt repository after the change: $CLASS: $DETAIL"
-	echo "apt repository: $repo with the pinned key; preferences for $#; index updated"
-}
-
-# --------------------------------------------------------------- candidates
-# The version table of `apt-cache policy PKG` lists VER from REPO.
-listed_from() { # PKG VER REPO
-	apt-cache policy "$1" | awk -v v="$2" -v repo="${3%/}" '
-		/^  Version table:/ { t = 1; next }
-		t && /^ (\*\*\*| {3}) [^ ]/ { cur = ($1 == "***") ? $2 : $1; next }
-		t && cur == v && index($0, repo) { found = 1 }
-		END { exit !found }'
-}
-
-candidates() { # REPO PKG=VER...
-	local repo=$1 p name ver cand host sim line
-	shift
-	check_repo "$repo"
-	check_pkgs "$@"
-	host="$(repo_host "$repo")"
-	for p in "$@"; do
-		name=${p%%=*} ver=${p#*=}
-		cand="$(apt-cache policy "$name" | awk '/^  Candidate:/ && !n++ {print $2}')"
-		[[ "$cand" == "$ver" ]] || refuse "candidate of $name is '${cand:-none}', pinned $ver"
-		listed_from "$name" "$ver" "$repo" || refuse "$name $ver is not listed from $repo"
-	done
-	sim="$(apt-get install -s --no-install-recommends "$@")" || refuse "simulated install failed"
-	while IFS= read -r line; do
-		[[ $line == Inst\ * ]] || continue
-		name="$(awk '{print $2}' <<<"$line")"
-		ver="$(sed -nE 's/^Inst [^ ]+ (\[[^]]*\] )?\(([^ ]+) .*/\2/p' <<<"$line")"
-		local pinned=""
-		for p in "$@"; do [[ ${p%%=*} == "$name" ]] && pinned=${p#*=}; done
-		if [[ -n $pinned ]]; then
-			[[ "$ver" == "$pinned" ]] || refuse "simulated install of $name is $ver, pinned $pinned"
-		elif [[ $line == *"$host"* ]]; then
-			refuse "simulated install brings $name from $host, which is not pinned"
-		fi
-	done <<<"$sim"
-	echo "candidates: OK ($# packages at their pins; nothing else from $host)"
-}
-
 # ----------------------------------------------------------------- packages
 packages_state() { # PKG=VER...
 	TODO=() BAD=()
@@ -270,37 +189,81 @@ packages_state() { # PKG=VER...
 	return 0
 }
 
-install_pkgs() { # REPO PKG=VER...
-	local repo=$1 host log rc=0 line p name found
-	shift
-	check_repo "$repo"
-	check_pkgs "$@"
-	host="$(repo_host "$repo")"
-	packages_state "$@"
-	[[ $CLASS == foreign ]] && refuse "packages: $DETAIL"
-	mkdir -p "$LOGDIR"
-	log="$LOGDIR/install-$(date -u +%Y%m%dT%H%M%SZ).log"
-	DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends "$@" >"$log" 2>&1 || rc=$?
-	cat "$log"
-	((rc == 0)) || die "apt-get install exit $rc"
-	# Transaction evidence: every package fetched from the repository is one of
-	# the pinned ones, at its pin.
-	while IFS= read -r line; do
-		[[ $line == Get:* && $line == *"$host"* ]] || continue
-		found=""
-		for p in "$@"; do
-			name=${p%%=*}
-			if [[ " $line " == *" $name "* ]]; then
-				found=$name
-				[[ " $line " == *" ${p#*=} "* ]] || fail "fetched $name from $host at another version: $line"
-			fi
+# check_files PKG=VER=SHA256...: each root-owned copy is a regular file with
+# its pinned SHA-256, and its control fields name the pinned package, version
+# and architecture. Read-only; a difference refuses before apt runs.
+check_files() {
+	local p f nv name ver field got
+	for p in "$@"; do
+		f="$(deb_file "$p")" nv=${p%=*}
+		name=${nv%%=*} ver=${nv#*=}
+		[[ -f $f && ! -L $f ]] || refuse "$name: ${f#"$R"} is missing or not a regular file"
+		[[ "$(sha "$f")" == "${p##*=}" ]] || refuse "$name: the root-owned copy ${f#"$R"} does not match its pinned SHA-256"
+		for field in "Package=$name" "Version=$ver" "Architecture=$ARCH"; do
+			got="$(dpkg-deb --field "$f" "${field%%=*}")" || refuse "$name: cannot read the control field ${field%%=*}"
+			[[ "$got" == "${field#*=}" ]] || refuse "$name: control field ${field%%=*} is '$got', pinned '${field#*=}'"
 		done
-		[[ -n $found ]] || fail "fetched a package from $host that is not pinned: $line"
-	done <"$log"
-	apt-mark hold "${@%%=*}" >/dev/null
-	packages_state "$@"
+	done
+}
+
+# check_plan MISSING -- PKG=VER=SHA256...: the simulated install of the files
+# installs exactly the packages in MISSING (those not installed yet), each at
+# its pin, and nothing else: no other package, no upgrade, no removal, no
+# download. Read-only (apt-get -s and --print-uris).
+check_plan() {
+	local missing=() files=() p nv want line name ver planned=() sim uris
+	while [[ $1 != -- ]]; do missing+=("$1"); shift; done
+	shift
+	for p in "$@"; do files+=("$(deb_file "$p")"); done
+	sim="$(apt-get install -s --no-download --no-install-recommends "${files[@]}" 2>&1)" || refuse "simulated install failed: $(tail -n 1 <<<"$sim")"
+	while IFS= read -r line; do
+		case $line in
+			Inst\ *)
+				name="$(awk '{print $2}' <<<"$line")"
+				[[ $line =~ ^Inst\ [^\ ]+\ \[ ]] && refuse "simulated install upgrades $name"
+				ver="$(sed -nE 's/^Inst [^ ]+ \(([^ ]+) .*/\1/p' <<<"$line")"
+				want=""
+				for p in "$@"; do nv=${p%=*}; [[ ${nv%%=*} == "$name" ]] && want=${nv#*=}; done
+				[[ -n $want ]] || refuse "simulated install adds $name, which is not one of the pinned packages"
+				[[ "$ver" == "$want" ]] || refuse "simulated install of $name is ${ver:-unreadable}, pinned $want"
+				planned+=("$name") ;;
+			Remv\ * | Purg\ *) refuse "simulated install removes $(awk '{print $2}' <<<"$line")" ;;
+		esac
+	done <<<"$sim"
+	[[ "$(printf '%s\n' ${planned[@]+"${planned[@]}"} | sort | xargs)" == "$(printf '%s\n' "${missing[@]}" | sort | xargs)" ]] ||
+		refuse "simulated install [${planned[*]-}] is not exactly the packages not installed yet [${missing[*]}]"
+	# Nothing may be fetched: every URI apt would download is refused (a local
+	# file is never listed as a download).
+	uris="$(apt-get install --print-uris -qq --no-install-recommends "${files[@]}" 2>&1)" || refuse "download check failed: $(tail -n 1 <<<"$uris")"
+	line="$(grep -E "^'" <<<"$uris" | grep -vE "^'file:" | head -n 1 || true)"
+	[[ -z $line ]] || refuse "the install would download: $line"
+}
+
+install_debs() { # PKG=VER=SHA256...
+	local p pv=() missing=() files=() log rc=0
+	check_debs "$@"
+	for p in "$@"; do pv+=("${p%=*}"); done
+	packages_state "${pv[@]}"
+	[[ $CLASS == foreign ]] && refuse "packages: $DETAIL"
+	# On a retry only the packages not installed yet are expected in the plan.
+	for p in "${TODO[@]}"; do [[ $p == hold:* ]] || missing+=("$p"); done
+	if ((${#missing[@]} > 0)); then
+		check_files "$@"
+		check_plan "${missing[@]}" -- "$@"
+		for p in "$@"; do files+=("$(deb_file "$p")"); done
+		mkdir -p "$LOGDIR"
+		log="$LOGDIR/install-$(date -u +%Y%m%dT%H%M%SZ).log"
+		# Downloads disabled: a plan that differs from the simulation fails here
+		# instead of fetching a package.
+		DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y --no-download --no-install-recommends "${files[@]}" >"$log" 2>&1 || rc=$?
+		cat "$log"
+		((rc == 0)) || die "apt-get install exit $rc: the packages step is not done"
+		! grep -Eq '^Get:[0-9]+ [a-z]+://' "$log" || fail "apt-get fetched a package: $(grep -E '^Get:[0-9]+ [a-z]+://' "$log" | head -n 1)"
+	fi
+	apt-mark hold "${pv[@]%%=*}" >/dev/null
+	packages_state "${pv[@]}"
 	[[ $CLASS == healthy ]] || fail "packages after the install: $CLASS: $DETAIL"
-	echo "packages: $* installed and held"
+	echo "packages: ${pv[*]} installed from the pinned files and held"
 }
 
 # ---------------------------------------------------------------------- cni
@@ -341,11 +304,8 @@ case $cmd in
 	runtime) runtime "$@" ;;
 	state-kernel) kernel_state; emit ;;
 	kernel) kernel ;;
-	state-apt-repo) (($# >= 3)) || die "state-apt-repo: REPO KEY_SHA PKG=VER..."; check_repo "$1"; check_pkgs "${@:3}"; apt_repo_state "$@"; emit ;;
-	apt-repo) (($# >= 4)) || die "apt-repo: REPO KEY_SHA KEYFILE PKG=VER..."; apt_repo "$@" ;;
-	candidates) (($# >= 2)) || die "candidates: REPO PKG=VER..."; candidates "$@" ;;
 	state-packages) check_pkgs "$@"; packages_state "$@"; emit ;;
-	install) (($# >= 2)) || die "install: REPO PKG=VER..."; install_pkgs "$@" ;;
+	install) install_debs "$@" ;;
 	cni) cni ;;
 	report) report "$@" ;;
 	*) die "unknown subcommand '$cmd'" ;;

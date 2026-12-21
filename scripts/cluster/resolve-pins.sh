@@ -381,7 +381,6 @@ g3b() {
 	cache_get R59 OBS_PKG_KUBECTL "$RP_APT_REDIRECT"
 	cache_get R60 OBS_PKG_CRI_TOOLS "$RP_APT_REDIRECT"
 	publish_staged OBS_PKG_KUBERNETES_CNI "$g3a_dir/R10-kubernetes-cni.deb"
-	publish_staged OBS_K8S_APT_KEY "$g3a_dir/R6-Release.key"
 	publish_staged OBS_CONTAINERD_UNIT "$g3a_dir/R14-containerd.service"
 
 	RP_STEP=S2

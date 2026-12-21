@@ -3,8 +3,8 @@
 # A network action: each run needs the owner's approval.
 #
 # Usage: fetch-inputs.sh [PREFIX...]   default: every file input
-#        (prefixes: OBS_IMAGE OBS_K8S_APT_KEY OBS_CONTAINERD OBS_CONTAINERD_UNIT
-#         OBS_RUNC, and the Kubernetes package files OBS_PKG_KUBEADM
+#        (prefixes: OBS_IMAGE OBS_CONTAINERD OBS_CONTAINERD_UNIT OBS_RUNC,
+#         and the Kubernetes package files OBS_PKG_KUBEADM
 #         OBS_PKG_KUBELET OBS_PKG_KUBECTL OBS_PKG_CRI_TOOLS
 #         OBS_PKG_KUBERNETES_CNI)
 #
@@ -33,7 +33,7 @@ trap lab_fetch_cleanup EXIT
 redirect_hosts() {
 	case "$1" in
 		OBS_CONTAINERD | OBS_RUNC) echo "objects.githubusercontent.com release-assets.githubusercontent.com" ;;
-		OBS_K8S_APT_KEY | OBS_PKG_*) echo "prod-cdn.packages.k8s.io" ;;
+		OBS_PKG_*) echo "prod-cdn.packages.k8s.io" ;;
 		*) echo "" ;;
 	esac
 }

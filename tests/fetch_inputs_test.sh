@@ -73,8 +73,8 @@ check "all inputs fetched directly: cached, closure passes" \
 	"$([[ $rc -eq 0 ]] && bash -c "source '$ROOT/scripts/lib/guard.sh' && lab_check_host_closure" 2>/dev/null && echo yes)"
 check "  every request: -q first, --globoff, https only, no automatic redirects, no --location" \
 	"$([[ -s $FAKE_LOG ]] && ! grep -v '^curl -q ' "$FAKE_LOG" | grep -q . && ! grep -v -- ' --globoff ' "$FAKE_LOG" | grep -q . && ! grep -v -- '--proto =https' "$FAKE_LOG" | grep -q . && ! grep -v -- '--max-redirs 0' "$FAKE_LOG" | grep -q . && ! grep -Eq -- ' (-L|--location)( |$)' "$FAKE_LOG" && echo yes)"
-check "  one request per input, the five Kubernetes packages at their exact URLs" \
-	"$([[ $(wc -l <"$FAKE_LOG" | tr -d ' ') -eq 10 ]] && for f in kubeadm_1.37.2-1.1 kubelet_1.37.2-1.1 kubectl_1.37.2-1.1 cri-tools_1.37.0-1.1 kubernetes-cni_1.7.1-1.1; do
+check "  one request per input (nine: no apt key since T11d), the five Kubernetes packages at their exact URLs" \
+	"$([[ $(wc -l <"$FAKE_LOG" | tr -d ' ') -eq 9 ]] && for f in kubeadm_1.37.2-1.1 kubelet_1.37.2-1.1 kubectl_1.37.2-1.1 cri-tools_1.37.0-1.1 kubernetes-cni_1.7.1-1.1; do
 		grep -qE " https://pkgs\.k8s\.io/core:/stable:/v1\.37/deb/arm64/${f}_arm64\.deb$" "$FAKE_LOG" || exit 1
 	done && echo yes)"
 run
@@ -90,14 +90,16 @@ check "GitHub release redirect to an allowed host: cached, hops reported" \
 check "  both hops: curl -q first and --globoff" \
 	"$([[ $(grep -cE '^curl -q( | .* )--globoff ' "$FAKE_LOG") -eq 2 && $(wc -l <"$FAKE_LOG" | tr -d ' ') -eq 2 ]] && echo yes)"
 
+# Amendment A4, T11d: the apt key is no longer a file input; it is not
+# requested, by name or by default.
 empty_cache; direct_routes
-K=https://prod-cdn.packages.k8s.io/repositories/isv:/kubernetes:/core:/stable:/v1.37/deb/Release.key
-sedi "s#^$(url_of OBS_K8S_APT_KEY) .*#$(url_of OBS_K8S_APT_KEY) 302 $K#" "$FAKE_ROUTES"
-echo "$K 200 $(content_file OBS_K8S_APT_KEY)" >>"$FAKE_ROUTES"
 run OBS_K8S_APT_KEY
-check "APT key redirect to prod-cdn.packages.k8s.io: cached" "$([[ $rc -eq 0 && -f "$(cached OBS_K8S_APT_KEY)" ]] && echo yes)"
+check "the apt key named as an input: refused, zero requests" "$([[ $rc -ne 0 && $out == *"unknown input 'OBS_K8S_APT_KEY'"* && ! -s $FAKE_LOG ]] && echo yes)"
+empty_cache; direct_routes
+run
+check "empty cache, every input: the apt key URL is not requested" "$([[ $rc -eq 0 ]] && ! grep -qF "$(url_of OBS_K8S_APT_KEY)" "$FAKE_LOG" && echo yes)"
 
-# Amendment A4: a package goes through the same policy as the key.
+# Amendment A4: each package goes through the redirect policy.
 pkg_redirect() { # PREFIX: its URL redirects to the upstream CDN
 	empty_cache; direct_routes
 	K="https://prod-cdn.packages.k8s.io/repositories/isv:/kubernetes:/core:/stable:/v1.37/deb/arm64/$(basename "$(url_of "$1")")"
