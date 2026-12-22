@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016 # perl substitutions are single-quoted on purpose: "$" must reach perl literally
-# Mutation tests for SPEC-001 T11a (phase prepare: fixed in-VM commands,
+# Mutation tests for SPEC-001 T11a and T11d (phase prepare: fixed in-VM commands,
 # prepare barrier, bootstrap.sh, node script). Not part of `make check`.
 #
 # Each mutation disables or weakens one check in a copy of the tree (never in
@@ -74,11 +74,9 @@ mut G4 $GD 's/\t\t\tlab_check_obs_names "\$vm" \|\| return 1\n\t\t\tlab_check_ho
 mut G5 $GD 's/\t\t\tvm=\$1\n\t\t\tlab_check_target_identity \|\| return 1\n/\t\t\tvm=\$1\n/' "$B" "barrier prepare: target identity skipped"
 mut G6 $GD 's/\t\t\t\(\(\$# == 1\)\) \|\| \{ lab_bootstrap_die "prepare takes one VM"; return 1; \}\n//' "$B" "barrier prepare: more than one VM accepted"
 # ---- bootstrap.sh
-mut S1 $BS 's/\tbarrier "\$vm" "\$step"\n\tnode_state/\tnode_state/' "$B" "bootstrap: no barrier before P2, P3, P4"
+mut S1 $BS 's/\tbarrier "\$vm" "\$step"\n\tnode_state/\tnode_state/' "$B" "bootstrap: no barrier before P2, P3"
 mut S2 $BS 's/\tbarrier "\$vm" "P6 packages"\n/\t:\n/' "$B" "bootstrap: no barrier before P6"
 mut S3 $BS 's/\tbarrier "\$vm" "P1 files"\n/\t:\n/' "$B" "bootstrap: no barrier before P1"
-mut S4 $BS 's/\tobs_exec "\$vm" prepare\.sh candidates "\$OBS_K8S_APT_REPO" "\$\{PKGS\[@\]\}" \|\| rc=\$\?\n/\trc=0\n/' "$B" "bootstrap: P5 candidates not run before the install"
-mut S5 $BS 's/\t\(\(rc == 0\)\) \|\| \{\n\t\t\(\(rc == 4\)\) && die "\$vm: P5/\ttrue || {\n\t\t((rc == 4)) \&\& die "\$vm: P5/' "$B" "bootstrap: a failed P5 does not stop the install"
 mut S6 $BS 's/if lab_guard_bootstrap delete "\$vm" 2>\/dev\/null; then/if true; then/' "$B" "bootstrap: cleanup named without the delete barrier"
 mut S7 $BS 's/\t\t\tmismatch\) stop_foreign/\t\t\tmismatch) missing+=("\$i") ;;\n\t\t\tnever) stop_foreign/' "$B" "bootstrap: unexpected root content in P1 treated as missing"
 mut S8 $BS 's/\t\tforeign\) stop_foreign "\$vm" "\$step: \$ST_DETAIL" ;;\n/\t\tforeign) ;;\n/' "$B" "bootstrap: foreign state in P2-P4 not stopped by the host"
@@ -86,34 +84,43 @@ mut S9 $BS 's/\t\thealthy\) say "\$vm: \$step: healthy, no change"; return 0 ;;\
 mut S10 $BS 's/for vm in \$\(obs_names\); do \[\[ " \$\* " == \*" \$vm "\* \]\] && targets\+=\("\$vm"\); done/targets=("\$@")/' "$B" "bootstrap: named VMs not put in the canonical order"
 mut S11 $BS 's/\t\thealthy\) say "\$vm: P6 packages: healthy, no change"; return 0 ;;\n/\t\thealthy) ;;\n/' "$B" "bootstrap: healthy packages installed again"
 mut S12 $BS 's/\t\t\tunsafe\) stop_foreign/\t\t\tunsafe) ;;\n\t\t\tnever) stop_foreign/' "$B" "bootstrap: an unsafe root copy in P1 treated as ok"
+mut S13 $BS 's/ OBS_RUNC OBS_PKG_KUBEADM OBS_PKG_KUBELET OBS_PKG_KUBECTL OBS_PKG_CRI_TOOLS OBS_PKG_KUBERNETES_CNI; do/ OBS_RUNC; do/' "$B" "bootstrap: the five package files not copied in P1 (A4)"
+mut S14 $BS 's/obs_exec "\$vm" prepare\.sh install "\$\{PKGF\[@\]\}"/obs_exec "\$vm" prepare.sh install "\${PKGS[@]}"/' "$B" "bootstrap: install given no file hashes (A4)"
+mut S15 $BS 's/\(\(rc == 4\)\) && die "\$vm: P6 packages refused before the install/((rc == 4)) \&\& return 0; die "\$vm: P6 packages refused before the install/' "$B" "bootstrap: a refused install treated as done (A4)"
+# ---- node script: packages from files (amendment A4, T11d)
+mut D1 $NS 's/\[\[ "\$\(sha "\$f"\)" == "\$\{p##\*=\}" \]\] \|\| refuse/true || refuse/' "$N" "node: SHA-256 of the root-owned package copy not checked"
+mut D2 $NS 's/\[\[ -f \$f && ! -L \$f \]\] \|\| refuse "\$name:/[[ -f \$f ]] || refuse "\$name:/' "$N" "node: a link in place of a package copy accepted"
+mut D3 $NS 's/\[\[ "\$got" == "\$\{field#\*=\}" \]\] \|\| refuse/true || refuse/' "$N" "node: control fields not compared"
+mut D4 $NS 's/ "Version=\$ver" "Architecture=\$ARCH"; do/ "Version=\$ver"; do/' "$N" "node: architecture of the package file not checked"
+mut D5 $NS 's/\t\tcheck_plan "\$\{missing\[@\]\}" -- "\$@"\n/\t\t:\n/' "$N $B" "node: no simulated install before the install"
+mut D6 $NS 's/\[\[ \$line =~ \^Inst\\ \[\^\\ \]\+\\ \\\[ \]\] && refuse/false \&\& refuse/' "$N" "node: an upgrade in the simulation accepted"
+mut D7 $NS 's/\[\[ -n \$want \]\] \|\| refuse "simulated install adds/true || refuse "simulated install adds/' "$N $B" "node: another package in the simulation not refused as such"
+mut D8 $NS 's/\[\[ "\$ver" == "\$want" \]\] \|\| refuse/true || refuse/' "$N $B" "node: version in the simulation not compared"
+mut D9 $NS 's/Purg\\ \*\) refuse "simulated install removes/Purg\\ *) : "simulated install removes/' "$N" "node: a removal in the simulation accepted"
+mut D10 $NS 's/ \|\|\n\t\trefuse "simulated install \[/ || true ||\n\t\trefuse "simulated install [/' "$N $B" "node: the simulated set not compared with the missing packages"
+mut D11 $NS 's/\[\[ -z \$line \]\] \|\| refuse "the install would download/true || refuse "the install would download/' "$N $B" "node: a download in the plan accepted"
+mut D12 $NS 's/install -y --no-download --no-install-recommends "\$\{files\[@\]\}"/install -y --no-install-recommends "\${files[@]}"/' "$N $B" "node: real install without --no-download"
+mut D13 $NS 's/\[\[ \$p == hold:\* \]\] \|\| missing\+=\("\$p"\)/missing+=("\${p#hold:}")/' "$N" "node: on a retry the installed packages expected in the plan"
+mut D14 $NS 's/\(\(rc == 0\)\) \|\| die "apt-get install exit/true || die "apt-get install exit/' "$N $B" "node: a failed install not fatal"
+mut D15 $NS 's/! grep -Eq \x27\^Get:\[0-9\]\+ \[a-z\]\+:\/\/\x27 "\$log" \|\| fail/true || fail/' "$N" "node: a package fetched despite --no-download accepted"
+mut D16 $NS 's/install -y --no-download --no-install-recommends "\$\{files\[@\]\}" >"\$log"/install -y --no-download "\${files[@]}" >"\$log"/' "$N $B" "node: real install without --no-install-recommends"
+mut D17 $NS 's/\tapt-mark hold "\$\{pv\[@\]%%=\*\}" >\/dev\/null\n/\t:\n/' "$N $B" "node: packages not held"
+mut D18 $NS 's/\t\tcheck_files "\$@"\n/\t\t:\n/' "$N" "node: package copies and control fields not checked"
+mut D19 $NS 's/apt-get install -s --no-download --no-install-recommends "\$\{files\[@\]\}"/apt-get install -s --no-download --no-install-recommends "\${files[@]:1}"/' "$N $B" "node: simulation of four files only"
 # ---- node script (prepare.sh)
-mut P1 $NS 's/\[\[ "\$cand" == "\$ver" \]\] \|\| refuse/true || refuse/' "$N $B" "node: apt candidate not compared with the pin"
-mut P2 $NS 's/listed_from "\$name" "\$ver" "\$repo" \|\| refuse/true || refuse/' "$N" "node: pinned version not required from the pinned repository"
-mut P3 $NS 's/\[\[ "\$ver" == "\$pinned" \]\] \|\| refuse "simulated/true || refuse "simulated/' "$N" "node: simulated install version not compared"
-mut P4 $NS 's/\t\telif \[\[ \$line == \*"\$host"\* \]\]; then/\t\telif false; then/' "$N" "node: unpinned package from the repository accepted in the plan"
-mut P5 $NS 's/Pin-Priority: 1001/Pin-Priority: 500/' "$N" "node: preferences priority lowered"
-mut P6 $NS 's/\tfor p in "\$@"; do\n\t\t\[\[ \$first == yes \]\]/\tfor p in "\${@:2}"; do\n\t\t[[ \$first == yes ]]/' "$N $B" "node: one package missing from the preferences"
-mut P7 $NS 's/install -y --no-install-recommends "\$@" >"\$log"/install -y "\$@" >"\$log"/' "$N" "node: install without --no-install-recommends"
-mut P8 $NS 's/\tapt-mark hold "\$\{@%%=\*\}" >\/dev\/null\n/\t:\n/' "$N $B" "node: packages not held"
-mut P9 $NS 's/\[\[ " \$line " == \*" \$\{p#\*=\} "\* \]\] \|\| fail/true || fail/' "$N" "node: version of a fetched package not compared"
-mut P10 $NS 's/\[\[ -n \$found \]\] \|\| fail "fetched a package/true || fail "fetched a package/' "$N" "node: unpinned package fetched from the repository accepted"
 mut P11 $NS 's/BAD\+=\("\$name installed at \$\{st#installed \}, pinned \$ver"\)/TODO+=("\$name")/' "$N $B" "node: package at another version treated as missing"
 mut P12 $NS 's/\[\[ -z "\$\(dpkg --audit 2>\/dev\/null\)" \]\] \|\|/true ||/' "$N" "node: unfinished dpkg work ignored"
 mut P13 $NS 's/\[\[ "\$v" == "v\$1" \]\] \|\| BAD/true || BAD/' "$N $B" "node: containerd version not compared"
 mut P14 $NS 's/\[\[ \$CLASS == foreign \]\] && refuse "runtime: \$DETAIL"/:/' "$N" "node: runtime does not refuse foreign state"
 mut P15 $NS 's/\[\[ -z "\$\(swapon --show --noheadings 2>\/dev\/null\)" \]\] \|\|/true ||/' "$N" "node: active swap accepted"
 mut P16 $NS 's/\$\{def\/SystemdCgroup = false\/SystemdCgroup = true\}/\${def}/' "$N" "node: SystemdCgroup not set"
-mut P17 $NS 's/"\$\(sha "\$KEYRING"\)" == "\$ksha" \]\] \|\| BAD/"\$(sha "\$KEYRING")" == "\$(sha "\$KEYRING")" ]] || BAD/' "$N" "node: apt keyring not compared with the pinned key"
-mut P18 $NS 's/echo "deb \[signed-by=\$KEYRING_VM\] \$1 \/"/echo "deb \$1 \/"/' "$N" "node: repository source without signed-by"
 mut P19 $NS 's/CNI_REQUIRED="bridge host-local loopback portmap"/CNI_REQUIRED="bridge host-local loopback"/' "$N" "node: portmap dropped from the required CNI plugins"
 mut P20 $NS 's/! grep -qx \/opt\/cni\/bin\/flannel <<<"\$files" \|\| refuse/true || refuse/' "$N" "node: flannel binary from the package accepted"
 mut P21 $NS 's/<<<"\$dump" \|\|\n\t\trefuse "containerd.s effective CNI/<<<"\$dump" || true ||\n\t\trefuse "containerd effective CNI/' "$N" "node: containerd CNI directory not checked"
-mut P22 $NS 's/apt-get update --error-on=any/apt-get update/' "$N" "node: apt update errors not fatal"
 mut P23 $NS 's/apt-get -o DPkg::Lock::Timeout=300 install/apt-get install/' "$N" "node: no apt lock timeout"
 mut P24 $NS 's/\[\[ \$CLASS == foreign \]\] && refuse "packages: \$DETAIL"/:/' "$N" "node: install does not refuse foreign package state"
 mut P25 $NS 's/\[\[ \$CLASS == foreign \]\] && refuse "kernel: \$DETAIL"/:/' "$N" "node: kernel does not refuse foreign state"
 mut P26 $NS 's/\[\[ \$CLASS == healthy \]\] \|\| fail "packages after the install/true || fail "packages after the install/' "$N" "node: versions and holds not verified after the install"
-mut P27 $NS 's/awk \x27\/\^  Candidate:\/ && !n\+\+ \{print \$2\}\x27/awk \x27\/^  Candidate:\/ {print \$2; exit}\x27/' "$N" "node: candidate read stops at the first match (SIGPIPE under pipefail)"
 
 echo
 echo "mutations: $total, killed: $killed, survived or not applied: $bad"

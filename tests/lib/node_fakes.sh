@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fake tools for the node side of phase prepare (SPEC-001 T11a). Source it,
+# Fake tools for the node side of phase prepare (SPEC-001 T11a, T11d). Source it,
 # then `node_fakes DIR` writes the fakes into DIR, and `node_root_init ROOT`
 # prepares one fake VM root. The node script and the fixed commands of
 # scripts/lib/obsvm.sh run with PATH=DIR:/usr/bin:/bin and OBS_NODE_ROOT=ROOT.
@@ -9,15 +9,21 @@
 #
 # Failure injection (environment):
 #   FAKE_SWAP=1                 swapon reports an active swap
-#   FAKE_APT_UPDATE_FAIL=1      apt-get update exits 100, index not written
-#   FAKE_CANDIDATE=name=ver     apt-cache policy shows this candidate
-#   FAKE_POLICY_PAD_MIB=N       apt-cache policy writes N MiB after the Candidate line
-#   FAKE_NOT_LISTED=name        the version table lists name from another URL
 #   FAKE_SIM_VERSION=name=ver   the simulation installs name at ver
-#   FAKE_SIM_K8S_EXTRA=name     the simulation also brings name from pkgs.k8s.io
+#   FAKE_SIM_OMIT=name          the simulation leaves name out
+#   FAKE_SIM_EXTRA=name         the simulation also installs name (from Ubuntu)
+#   FAKE_SIM_UPGRADE=name       the simulation also upgrades name (from Ubuntu)
+#   FAKE_SIM_REMOVE=name        the simulation also removes name
+#   FAKE_SIM_FAIL=1             the simulation exits 100
+#   FAKE_SIM_LIST_INSTALLED=1   the simulation also lists installed packages
+#   FAKE_URIS=name              --print-uris lists a download of name
+#   FAKE_NEEDS_DOWNLOAD=name    the real install needs name from the network:
+#                               with --no-download it stops before any change
+#                               (exit 100); without it, it fetches name
+#                               (Get: line, ROOT/fake/fetched) and installs it
+#   FAKE_APT_IGNORES_NO_DOWNLOAD=1  with FAKE_NEEDS_DOWNLOAD: fetches anyway
 #   FAKE_APT_PARTIAL=N          apt-get install installs the first N, exits 100
-#   FAKE_INSTALL_DRIFT=name=ver apt-get install installs name at ver (index moved)
-#   FAKE_GET_EXTRA=name         apt-get install also fetches name from pkgs.k8s.io
+#   FAKE_INSTALL_DRIFT=name=ver apt-get install records name at ver
 #   FAKE_DPKG_AUDIT=1           dpkg --audit reports an unfinished package
 #   FAKE_CNI_MISSING=plugin     kubernetes-cni lacks /opt/cni/bin/plugin
 #   FAKE_CNI_FLANNEL=1          kubernetes-cni ships /opt/cni/bin/flannel
@@ -150,107 +156,93 @@ case $1 in
 esac
 FAKE
 
+	# The VMs have no Kubernetes repository since T11d: apt-cache is not used.
 	cat >"$d/apt-cache" <<'FAKE'
+#!/bin/sh
+echo "apt-cache $*" >>"$FAKE_NODE_LOG"
+exit 2
+FAKE
+
+	cat >"$d/dpkg-deb" <<'FAKE'
 #!/bin/bash
-# apt-cache policy NAME. Repository: $OBS_NODE_ROOT/fake/repo ("name version"),
-# visible only after apt-get update wrote the index.
-F=$OBS_NODE_ROOT/fake
-[[ $1 == policy ]] || exit 2
-n=$2
-url="$(awk '{print $3}' "$OBS_NODE_ROOT/etc/apt/sources.list.d/obs-lab-kubernetes.list" 2>/dev/null)"
-url=${url%/}
-vers=""
-[[ -f $F/index-written ]] && vers="$(awk -v n="$n" '$1 == n {print $2}' "$F/repo" | xargs)"
-cand=""
-pin="$(awk -v n="$n" '$1 == "Package:" {p = $2} $1 == "Pin:" && p == n {print $3}' "$OBS_NODE_ROOT/etc/apt/preferences.d/obs-lab-kubernetes" 2>/dev/null)"
-for v in $vers; do cand=$v; done
-[[ -n $pin && " $vers " == *" $pin "* ]] && cand=$pin
-[[ ${FAKE_CANDIDATE:-} == "$n="* ]] && cand=${FAKE_CANDIDATE#*=}
-inst="(none)"
-[[ -f $F/dpkg/$n ]] && inst="$(awk '{print $2}' "$F/dpkg/$n")"
-echo "$n:"
-echo "  Installed: $inst"
-echo "  Candidate: ${cand:-(none)}"
-# Padding far beyond a pipe buffer on Linux and macOS: a reader that stops at
-# the Candidate line makes a write fail every time. Written with the printf
-# builtin, no inner pipe: with SIGPIPE at its default the write kills this
-# script (141); with SIGPIPE ignored it fails and the script exits 141.
-if [[ -n ${FAKE_POLICY_PAD_MIB:-} ]]; then
-	printf -v pad '%-63s\n' '     pad' # one 64-byte line
-	for _ in 1 2 3 4 5 6 7 8 9 10; do pad+=$pad; done # 1024 lines, 64 KiB
-	for ((i = 0; i < FAKE_POLICY_PAD_MIB * 16; i++)); do printf '%s' "$pad" || exit 141; done
-fi
-echo "  Version table:"
-for v in $vers; do
-	echo "     $v 500"
-	if [[ $n == "${FAKE_NOT_LISTED:-}" ]]; then echo "        500 https://mirror.example/deb  Packages"
-	else echo "        500 $url  Packages"; fi
-done
+# dpkg-deb --field FILE FIELD: a fixture .deb is a text file of "Field: value" lines.
+echo "dpkg-deb $*" >>"$FAKE_NODE_LOG"
+[[ $1 == --field && -f $2 ]] || exit 2
+v="$(sed -n "s/^$3: //p" "$2" | head -n 1)"
+[[ -n $v ]] || exit 2
+echo "$v"
 FAKE
 
 	cat >"$d/apt-get" <<'FAKE'
 #!/bin/bash
+# apt-get install [-s | --print-uris] FILE...: installs fixture .deb files
+# into ROOT/fake/dpkg. Anything else (update, a package by name) exits 2.
 F=$OBS_NODE_ROOT/fake
 echo "apt-get $*" >>"$FAKE_NODE_LOG"
-args=() sim=""
+files=() sim="" uris="" nodl="" sub=""
 while (($#)); do
 	case $1 in
 		-o) shift 2 ;;
 		-s) sim=1; shift ;;
-		-y | --no-install-recommends | --error-on=any) shift ;;
-		*) args+=("$1"); shift ;;
+		--print-uris) uris=1; shift ;;
+		--no-download) nodl=1; shift ;;
+		-y | -qq | --no-install-recommends) shift ;;
+		install) sub=install; shift ;;
+		/*) files+=("$1"); shift ;;
+		*) echo "E: fake apt-get: unexpected argument $1"; exit 2 ;;
 	esac
 done
-case ${args[0]} in
-update)
-	[[ -n "${FAKE_APT_UPDATE_FAIL:-}" ]] && { echo "E: Failed to fetch"; exit 100; }
-	url="$(awk '{print $3}' "$OBS_NODE_ROOT/etc/apt/sources.list.d/obs-lab-kubernetes.list" 2>/dev/null)" || exit 100
-	u=${url#https://}
-	mkdir -p "$OBS_NODE_ROOT/var/lib/apt/lists"
-	cp "$F/repo" "$OBS_NODE_ROOT/var/lib/apt/lists/${u//\//_}Packages"
-	touch "$F/index-written" ;;
-install)
-	i=0
-	for p in "${args[@]:1}"; do
-		n=${p%%=*} v=${p#*=}
-		if [[ -n $sim ]]; then
-			[[ ${FAKE_SIM_VERSION:-} == "$n="* ]] && v=${FAKE_SIM_VERSION#*=}
-			[[ "$(cat "$F/dpkg/$n" 2>/dev/null)" == "installed $v" ]] && continue
-			echo "Inst $n ($v isv:kubernetes:core:stable:v1.37:pkgs.k8s.io [arm64])"
-			continue
-		fi
-		[[ -n "${FAKE_APT_PARTIAL:-}" ]] && ((i >= FAKE_APT_PARTIAL)) && { echo "E: Sub-process returned an error code"; exit 100; }
-		[[ ${FAKE_INSTALL_DRIFT:-} == "$n="* ]] && v=${FAKE_INSTALL_DRIFT#*=}
-		echo "Get:$((i + 1)) https://pkgs.k8s.io/core:/stable:/v1.37/deb  $n $v [1 kB]"
-		echo "installed $v" >"$F/dpkg/$n"
-		i=$((i + 1))
+[[ $sub == install && ${#files[@]} -gt 0 ]] || exit 2
+field() { sed -n "s/^$2: //p" "$1" | head -n 1; }
+if [[ -n $uris ]]; then
+	[[ -n "${FAKE_URIS:-}" ]] && echo "'http://ports.ubuntu.com/ubuntu-ports/pool/main/x/$FAKE_URIS/${FAKE_URIS}_1.0_arm64.deb' ${FAKE_URIS}_1.0_arm64.deb 1000 SHA256:00"
+	exit 0
+fi
+if [[ -n $sim ]]; then
+	[[ -n "${FAKE_SIM_FAIL:-}" ]] && { echo "E: Unable to correct problems"; exit 100; }
+	for f in "${files[@]}"; do
+		n="$(field "$f" Package)" v="$(field "$f" Version)"
+		[[ ${FAKE_SIM_VERSION:-} == "$n="* ]] && v=${FAKE_SIM_VERSION#*=}
+		[[ $n == "${FAKE_SIM_OMIT:-}" ]] && continue
+		[[ -z "${FAKE_SIM_LIST_INSTALLED:-}" && "$(cat "$F/dpkg/$n" 2>/dev/null)" == "installed $v" ]] && continue
+		echo "Inst $n ($v local-deb [arm64])"
 	done
-	if [[ -n $sim ]]; then
-		echo "Inst conntrack (1:1.4.8-1ubuntu1 Ubuntu:24.04/noble [arm64])"
-		[[ -n "${FAKE_SIM_K8S_EXTRA:-}" ]] && echo "Inst $FAKE_SIM_K8S_EXTRA (9.9.9-1.1 isv:kubernetes:core:stable:v1.37:pkgs.k8s.io [arm64])"
-		exit 0
+	[[ -n "${FAKE_SIM_EXTRA:-}" ]] && echo "Inst $FAKE_SIM_EXTRA (1.0-1 Ubuntu:24.04/noble [arm64])"
+	[[ -n "${FAKE_SIM_UPGRADE:-}" ]] && echo "Inst $FAKE_SIM_UPGRADE [1.0-1] (1.0-2 Ubuntu:24.04/noble-updates [arm64])"
+	[[ -n "${FAKE_SIM_REMOVE:-}" ]] && echo "Remv $FAKE_SIM_REMOVE [1.0-1]"
+	exit 0
+fi
+if [[ -n "${FAKE_NEEDS_DOWNLOAD:-}" ]]; then
+	if [[ -n $nodl && -z "${FAKE_APT_IGNORES_NO_DOWNLOAD:-}" ]]; then
+		echo "E: Can't find a source to download version '1.0-1' of '$FAKE_NEEDS_DOWNLOAD:arm64'"
+		exit 100
 	fi
-	if [[ -n "${FAKE_GET_EXTRA:-}" ]]; then
-		echo "Get:9 https://pkgs.k8s.io/core:/stable:/v1.37/deb  $FAKE_GET_EXTRA 9.9.9-1.1 [1 kB]"
-		echo "installed 9.9.9-1.1" >"$F/dpkg/$FAKE_GET_EXTRA"
-	fi ;;
-*) exit 2 ;;
-esac
+	echo "Get:1 http://ports.ubuntu.com/ubuntu-ports noble/main arm64 $FAKE_NEEDS_DOWNLOAD arm64 1.0-1 [1 kB]"
+	echo "$FAKE_NEEDS_DOWNLOAD" >>"$F/fetched"
+	echo "installed 1.0-1" >"$F/dpkg/$FAKE_NEEDS_DOWNLOAD"
+fi
+i=0
+for f in "${files[@]}"; do
+	n="$(field "$f" Package)" v="$(field "$f" Version)"
+	[[ "$(cat "$F/dpkg/$n" 2>/dev/null)" == "installed $v" ]] && continue
+	[[ -n "${FAKE_APT_PARTIAL:-}" ]] && ((i >= FAKE_APT_PARTIAL)) && { echo "E: Sub-process returned an error code"; exit 100; }
+	[[ ${FAKE_INSTALL_DRIFT:-} == "$n="* ]] && v=${FAKE_INSTALL_DRIFT#*=}
+	echo "Unpacking $n ($v) ..."
+	echo "installed $v" >"$F/dpkg/$n"
+	i=$((i + 1))
+done
 FAKE
 	# Skip links: "$d/bash" points at the system bash, and GNU chmod would
 	# follow it to a root-owned file and fail.
 	for f in "$d"/*; do [[ -L $f ]] || chmod +x "$f"; done
 }
 
-# node_root_init ROOT: an empty fake VM root with the pinned repository content.
-# REPO lines: the five pinned versions of the fixture plus a newer kubeadm.
+# node_root_init ROOT: an empty fake VM root.
 node_root_init() {
 	local r=$1 k
 	mkdir -p "$r/fake/dpkg" "$r/fake/systemd" "$r/fake/sysctl" "$r/sys/fs/cgroup" "$r/home/ubuntu" "$r/var/lib"
 	: >"$r/sys/fs/cgroup/cgroup.controllers"
 	for k in net.bridge.bridge-nf-call-iptables net.bridge.bridge-nf-call-ip6tables net.ipv4.ip_forward; do echo 0 >"$r/fake/sysctl/$k"; done
-	printf '%s\n' "kubeadm 1.37.2-1.1" "kubeadm 1.37.3-1.1" "kubelet 1.37.2-1.1" "kubectl 1.37.2-1.1" \
-		"cri-tools 1.37.0-1.1" "kubernetes-cni 1.7.1-1.1" >"$r/fake/repo"
 }
 
 # node_artifacts DIR CVER RVER: a containerd tarball and a runc binary whose
@@ -277,4 +269,10 @@ FAKE
 	printf '#!/bin/sh\necho "runc version %s"\necho "commit: fixture"\n' "$rver" >"$d/runc.arm64"
 	chmod +x "$d/runc.arm64"
 	export NODE_TARBALL="$d/containerd.tar.gz" NODE_RUNC="$d/runc.arm64"
+}
+
+# node_deb FILE NAME VERSION [ARCH]: a fixture .deb (control fields as text).
+node_deb() {
+	mkdir -p "$(dirname "$1")"
+	printf 'Package: %s\nVersion: %s\nArchitecture: %s\nDescription: fixture\n' "$2" "$3" "${4:-arm64}" >"$1"
 }

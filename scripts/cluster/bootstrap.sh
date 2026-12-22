@@ -1,22 +1,26 @@
 #!/usr/bin/env bash
-# obs-lab bootstrap (SPEC-001 FR-009 to FR-012). T11a: phase prepare.
+# obs-lab bootstrap (SPEC-001 FR-009 to FR-012). T11a, T11d: phase prepare.
 #
 # Usage: bootstrap.sh prepare [VM...]   VMs default to obs-cp obs-w1 obs-w2;
 #                                       always prepared in that order
 #
-# Each VM goes through steps P1 to P8. Before every mutating step the prepare
+# Each VM goes through steps P1, P2, P3, P6, P7, P8. Before every mutating step the prepare
 # barrier runs again (lab_guard_bootstrap prepare VM); a refused barrier means
 # no write for that step. Each step reads the VM's state first (read-only) and
 # changes only what is absent or partial; state this lab did not produce stops
 # the run without repair. The first failure stops the run: VMs after it are not
 # touched, VMs before it stay as they are.
 #   P1 files    transfer + OBS_NODE_INSTALL (node script, containerd, unit,
-#               runc, apt key into /var/lib/obs-lab, root, SHA-256 checked)
+#               runc, the five Kubernetes .deb files into /var/lib/obs-lab,
+#               root, SHA-256 checked)
 #   P2 runtime  containerd, runc, unit, config        (node: runtime)
 #   P3 kernel   modules and sysctls                   (node: kernel)
-#   P4 apt repo key, source, preferences, update      (node: apt-repo)
-#   P5 + P6     candidates (read-only) right before the install of the five
-#               pinned packages, then versions and holds checked (node: install)
+#   P6 packages the five from their files: SHA-256 of the root copies, control
+#               fields, simulated install and download check, then the install
+#               with downloads disabled, holds, versions (node: install)
+# P4 (apt repository) and P5 (candidates) were removed by amendment A4 (T11d):
+# the VMs get no Kubernetes repository and no signing key. The numbers of the
+# other steps are kept, so earlier evidence still reads the same.
 #   P7 cni      read-only coverage check              (node: cni)
 #   P8 report   read-only record                      (node: report)
 # Nothing here contacts a Kubernetes API.
@@ -32,6 +36,9 @@ trap 'obs_lock_release || true' EXIT
 pkgs() {
 	PKGS=("kubeadm=$OBS_PKG_KUBEADM" "kubelet=$OBS_PKG_KUBELET" "kubectl=$OBS_PKG_KUBECTL"
 		"cri-tools=$OBS_PKG_CRI_TOOLS" "kubernetes-cni=$OBS_PKG_KUBERNETES_CNI")
+	# The same five with the SHA-256 of their files, for the install (A4).
+	PKGF=("${PKGS[0]}=$OBS_PKG_KUBEADM_SHA256" "${PKGS[1]}=$OBS_PKG_KUBELET_SHA256" "${PKGS[2]}=$OBS_PKG_KUBECTL_SHA256"
+		"${PKGS[3]}=$OBS_PKG_CRI_TOOLS_SHA256" "${PKGS[4]}=$OBS_PKG_KUBERNETES_CNI_SHA256")
 }
 
 # stop_foreign VM WHAT: state this lab did not produce; never repaired. A
@@ -76,7 +83,7 @@ node_files() {
 	local p f sv
 	NF_DIR=(bin) NF_NAME=(prepare.sh) NF_SRC=("$OBS_NODE_CODE_DIR/prepare.sh")
 	NF_SHA=("$(lab_sha256_file "$OBS_NODE_CODE_DIR/prepare.sh")")
-	for p in OBS_CONTAINERD OBS_CONTAINERD_UNIT OBS_RUNC OBS_K8S_APT_KEY; do
+	for p in OBS_CONTAINERD OBS_CONTAINERD_UNIT OBS_RUNC OBS_PKG_KUBEADM OBS_PKG_KUBELET OBS_PKG_KUBECTL OBS_PKG_CRI_TOOLS OBS_PKG_KUBERNETES_CNI; do
 		f="$(lab_cache_path "$p")" || die "$p: no cache path"
 		sv="${p}_SHA256"
 		[[ "$(basename "$f")" =~ ^[A-Za-z0-9._-]+$ ]] || die "$p: unexpected file name"
@@ -118,7 +125,7 @@ step_files() {
 	say "$vm: P1 files: installed and verified: ${#missing[@]} file(s)"
 }
 
-# -------------------------------------------------------- P2, P3, P4 steps
+# ------------------------------------------------------------ P2, P3 steps
 # generic_step VM STEP STATE-ARGS -- CHANGE-ARGS
 generic_step() {
 	local vm=$1 step=$2 sargs=() cargs=()
@@ -136,7 +143,7 @@ generic_step() {
 	node_change "$vm" "$step" "${cargs[@]}"
 }
 
-# ------------------------------------------------------ P5 and P6 packages
+# ------------------------------------------------------------- P6 packages
 step_packages() {
 	local vm=$1 rc=0
 	barrier "$vm" "P6 packages"
@@ -145,14 +152,13 @@ step_packages() {
 		healthy) say "$vm: P6 packages: healthy, no change"; return 0 ;;
 		foreign) stop_foreign "$vm" "P6 packages: $ST_DETAIL" ;;
 	esac
-	# P5 right before the install, every attempt: a failure means no install.
-	obs_exec "$vm" prepare.sh candidates "$OBS_K8S_APT_REPO" "${PKGS[@]}" || rc=$?
-	((rc == 0)) || {
-		((rc == 4)) && die "$vm: P5 candidates refused: apt-get install not run"
-		die "$vm: P5 candidates failed (exit $rc): apt-get install not run"
-	}
-	say "$vm: P6 packages: $ST_CLASS ($ST_DETAIL): installing"
-	node_change "$vm" "P6 packages" install "$OBS_K8S_APT_REPO" "${PKGS[@]}"
+	say "$vm: P6 packages: $ST_CLASS ($ST_DETAIL): installing from the pinned files"
+	# The node checks the files and the simulated install before apt installs
+	# anything; a refusal there (exit 4) means apt-get install was not run.
+	obs_exec "$vm" prepare.sh install "${PKGF[@]}" || rc=$?
+	((rc == 0)) && return 0
+	((rc == 4)) && die "$vm: P6 packages refused before the install: apt-get install not run"
+	die "$vm: P6 packages failed (exit $rc): stopping; a rerun reads the state again"
 }
 
 prepare_vm() {
@@ -163,8 +169,6 @@ prepare_vm() {
 		runtime "$OBS_CONTAINERD_VERSION" "$OBS_RUNC_VERSION" "$OBS_CONTAINERD_UNIT_SHA256" \
 		"${NF_NAME[1]}" "${NF_NAME[3]}" "${NF_NAME[2]}"
 	generic_step "$vm" "P3 kernel" state-kernel -- kernel
-	generic_step "$vm" "P4 apt repository" state-apt-repo "$OBS_K8S_APT_REPO" "$OBS_K8S_APT_KEY_SHA256" "${PKGS[@]}" -- \
-		apt-repo "$OBS_K8S_APT_REPO" "$OBS_K8S_APT_KEY_SHA256" "${NF_NAME[4]}" "${PKGS[@]}"
 	step_packages "$vm"
 	obs_exec "$vm" prepare.sh cni || rc=$?
 	((rc == 0)) || die "$vm: P7 cni check failed (exit $rc)"
