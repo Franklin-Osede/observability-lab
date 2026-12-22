@@ -16,6 +16,7 @@
 #   FAKE_SIM_REMOVE=name        the simulation also removes name
 #   FAKE_SIM_FAIL=1             the simulation exits 100
 #   FAKE_SIM_LIST_INSTALLED=1   the simulation also lists installed packages
+#   FAKE_SIM_CONF=name=ver      the simulation also configures name at ver
 #   FAKE_URIS=name              --print-uris lists a download of name
 #   FAKE_NEEDS_DOWNLOAD=name    the real install needs name from the network:
 #                               with --no-download it stops before any change
@@ -25,11 +26,28 @@
 #   FAKE_APT_PARTIAL=N          apt-get install installs the first N, exits 100
 #   FAKE_INSTALL_DRIFT=name=ver apt-get install records name at ver
 #   FAKE_DPKG_AUDIT=1           dpkg --audit reports an unfinished package
+#   FAKE_DPKG_AUDIT_EXIT=N      dpkg --audit exits N (its report, if any, kept)
+#   FAKE_DPKG_QUERY_FAIL=name   dpkg-query -W name fails with exit 2 (an error,
+#                               not "unknown package", which is exit 1)
+#   FAKE_SHOWHOLD_FAIL=1        apt-mark showhold exits 1
 #   FAKE_CNI_MISSING=plugin     kubernetes-cni lacks /opt/cni/bin/plugin
 #   FAKE_CNI_FLANNEL=1          kubernetes-cni ships /opt/cni/bin/flannel
 #   FAKE_CNI_BINDIR=dir         containerd config default names this CNI dir
 #   FAKE_INSTALL_CORRUPT=name   install(1) corrupts the copy of a file named name
 #   FAKE_HOLD_IGNORE=name       apt-mark hold exits 0 but does not hold name
+#
+# apt's archive directory (real apt 2.8.3 behavior, read in its source, not
+# run): Dir::Cache::Archives (-o), default ROOT/var/cache/apt/archives; when
+# given with -o, its partial/ directory must exist. For each file given, an
+# archive of the same file name and the same size in that directory is used
+# in its place. The SHA-256 of the file each package was installed from is
+# recorded in ROOT/fake/dpkg-src/<name>.
+#
+# Not modeled: dependency order, unpacked but unconfigured packages (an
+# interrupted install leaves whole packages installed or absent), maintainer
+# scripts, the _apt sandbox and its permissions, the exact text of real apt
+# messages. The line formats (Inst, Conf, quoted URIs) follow apt 2.8.3's
+# source; they are not checked against a real apt run.
 
 node_fakes() {
 	local d=$1
@@ -114,6 +132,7 @@ D=$OBS_NODE_ROOT/fake/dpkg
 [[ $1 == -W ]] || exit 2
 fmt=${2#-f=}
 if (($# == 3)); then
+	[[ $3 == "${FAKE_DPKG_QUERY_FAIL:-}" ]] && { echo "dpkg-query: error: cannot read the status database" >&2; exit 2; }
 	[[ -f $D/$3 ]] || exit 1
 	read -r st ver <"$D/$3"
 	out=${fmt//'${db:Status-Status}'/$st}; out=${out//'${Version}'/$ver}; out=${out//'${Package}'/$3}
@@ -132,7 +151,10 @@ FAKE
 #!/bin/bash
 D=$OBS_NODE_ROOT/fake/dpkg
 case $1 in
-	--audit) [[ -n "${FAKE_DPKG_AUDIT:-}" ]] && echo "The following packages are only half configured: kubelet"; exit 0 ;;
+	--audit)
+		[[ -n "${FAKE_DPKG_AUDIT:-}" ]] && echo "The following packages are only half configured: kubelet"
+		[[ -n "${FAKE_DPKG_AUDIT_EXIT:-}" ]] && { echo "dpkg: error: cannot read the status database" >&2; exit "$FAKE_DPKG_AUDIT_EXIT"; }
+		exit 0 ;;
 	-L)
 		[[ $2 == kubernetes-cni && -f $D/kubernetes-cni ]] || exit 1
 		echo /opt/cni/bin
@@ -151,7 +173,7 @@ H=$OBS_NODE_ROOT/fake/holds
 touch "$H"
 case $1 in
 	hold) echo "apt-mark $*" >>"$FAKE_NODE_LOG"; shift; for n in "$@"; do [[ $n == "${FAKE_HOLD_IGNORE:-}" ]] && continue; grep -qx "$n" "$H" || echo "$n" >>"$H"; done ;;
-	showhold) sort "$H" ;;
+	showhold) [[ -n "${FAKE_SHOWHOLD_FAIL:-}" ]] && exit 1; sort "$H" ;;
 	*) exit 2 ;;
 esac
 FAKE
@@ -179,10 +201,10 @@ FAKE
 # into ROOT/fake/dpkg. Anything else (update, a package by name) exits 2.
 F=$OBS_NODE_ROOT/fake
 echo "apt-get $*" >>"$FAKE_NODE_LOG"
-files=() sim="" uris="" nodl="" sub=""
+files=() sim="" uris="" nodl="" sub="" cache="$OBS_NODE_ROOT/var/cache/apt/archives" ocache=""
 while (($#)); do
 	case $1 in
-		-o) shift 2 ;;
+		-o) [[ $2 == Dir::Cache::Archives=* ]] && cache=${2#*=} ocache=1; shift 2 ;;
 		-s) sim=1; shift ;;
 		--print-uris) uris=1; shift ;;
 		--no-download) nodl=1; shift ;;
@@ -193,23 +215,37 @@ while (($#)); do
 	esac
 done
 [[ $sub == install && ${#files[@]} -gt 0 ]] || exit 2
+[[ -z $ocache || -d ${cache%/}/partial ]] || { echo "E: Archives directory ${cache%/}/partial is missing. - Acquire (2: No such file or directory)"; exit 100; }
 field() { sed -n "s/^$2: //p" "$1" | head -n 1; }
+# src FILE: the file apt takes for FILE: a same-name, same-size archive in
+# the archive directory wins.
+src() {
+	local c="${cache%/}/$(basename "$1")"
+	if [[ -f $c && "$(wc -c <"$c")" == "$(wc -c <"$1")" ]]; then echo "$c"; else echo "$1"; fi
+}
 if [[ -n $uris ]]; then
+	for f in "${files[@]}"; do echo "'file:$f' $(basename "$f") $(wc -c <"$f" | tr -d ' ') SHA256:$(shasum -a 256 "$f" | awk '{print $1}')"; done
 	[[ -n "${FAKE_URIS:-}" ]] && echo "'http://ports.ubuntu.com/ubuntu-ports/pool/main/x/$FAKE_URIS/${FAKE_URIS}_1.0_arm64.deb' ${FAKE_URIS}_1.0_arm64.deb 1000 SHA256:00"
 	exit 0
 fi
 if [[ -n $sim ]]; then
 	[[ -n "${FAKE_SIM_FAIL:-}" ]] && { echo "E: Unable to correct problems"; exit 100; }
+	conf=()
 	for f in "${files[@]}"; do
-		n="$(field "$f" Package)" v="$(field "$f" Version)"
+		s="$(src "$f")"
+		n="$(field "$s" Package)" v="$(field "$s" Version)"
 		[[ ${FAKE_SIM_VERSION:-} == "$n="* ]] && v=${FAKE_SIM_VERSION#*=}
 		[[ $n == "${FAKE_SIM_OMIT:-}" ]] && continue
-		[[ -z "${FAKE_SIM_LIST_INSTALLED:-}" && "$(cat "$F/dpkg/$n" 2>/dev/null)" == "installed $v" ]] && continue
+		inst=""; [[ "$(cat "$F/dpkg/$n" 2>/dev/null)" == "installed $v" ]] && inst=1
+		[[ -z "${FAKE_SIM_LIST_INSTALLED:-}" && -n $inst ]] && continue
 		echo "Inst $n ($v local-deb [arm64])"
+		[[ -n $inst ]] || conf+=("Conf $n ($v local-deb [arm64])")
 	done
 	[[ -n "${FAKE_SIM_EXTRA:-}" ]] && echo "Inst $FAKE_SIM_EXTRA (1.0-1 Ubuntu:24.04/noble [arm64])"
 	[[ -n "${FAKE_SIM_UPGRADE:-}" ]] && echo "Inst $FAKE_SIM_UPGRADE [1.0-1] (1.0-2 Ubuntu:24.04/noble-updates [arm64])"
 	[[ -n "${FAKE_SIM_REMOVE:-}" ]] && echo "Remv $FAKE_SIM_REMOVE [1.0-1]"
+	printf '%s\n' ${conf[@]+"${conf[@]}"}
+	[[ -n "${FAKE_SIM_CONF:-}" ]] && echo "Conf ${FAKE_SIM_CONF%%=*} (${FAKE_SIM_CONF#*=} Ubuntu:24.04/noble [arm64])"
 	exit 0
 fi
 if [[ -n "${FAKE_NEEDS_DOWNLOAD:-}" ]]; then
@@ -222,13 +258,16 @@ if [[ -n "${FAKE_NEEDS_DOWNLOAD:-}" ]]; then
 	echo "installed 1.0-1" >"$F/dpkg/$FAKE_NEEDS_DOWNLOAD"
 fi
 i=0
+mkdir -p "$F/dpkg-src"
 for f in "${files[@]}"; do
-	n="$(field "$f" Package)" v="$(field "$f" Version)"
+	s="$(src "$f")"
+	n="$(field "$s" Package)" v="$(field "$s" Version)"
 	[[ "$(cat "$F/dpkg/$n" 2>/dev/null)" == "installed $v" ]] && continue
 	[[ -n "${FAKE_APT_PARTIAL:-}" ]] && ((i >= FAKE_APT_PARTIAL)) && { echo "E: Sub-process returned an error code"; exit 100; }
 	[[ ${FAKE_INSTALL_DRIFT:-} == "$n="* ]] && v=${FAKE_INSTALL_DRIFT#*=}
 	echo "Unpacking $n ($v) ..."
 	echo "installed $v" >"$F/dpkg/$n"
+	shasum -a 256 "$s" | awk '{print $1}' >"$F/dpkg-src/$n"
 	i=$((i + 1))
 done
 FAKE

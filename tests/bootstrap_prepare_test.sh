@@ -194,11 +194,14 @@ check "  every mutating step is preceded by the prepare barrier for its VM" "$(b
 # Amendment A4 (T11d): the packages come from the five files, never from a repository.
 check "  each VM: the five .deb files transferred, no apt key" \
 	"$(for v in cp w1 w2; do [[ "$(grep -cE "^multipass transfer $v [a-z-]+_[0-9.-]+_arm64\.deb$" "$FAKE_LOG")" == 5 ]] || exit 1; done; ! grep -q 'Release.key' "$FAKE_LOG" && echo yes)"
-check "  per VM: one simulation, one download check, one real install with --no-download" \
-	"$([[ "$(grep -c '^apt-get install -s --no-download' "$FAKE_NODE_LOG")" == 3 && "$(grep -c '^apt-get install --print-uris' "$FAKE_NODE_LOG")" == 3 && "$(grep -cE '^apt-get .*install -y --no-download --no-install-recommends( /[^ ]+_arm64\.deb){5}$' "$FAKE_NODE_LOG")" == 3 && "$(grep -cE 'install -y' "$FAKE_NODE_LOG")" == 3 ]] && echo yes)"
+check "  per VM: one simulation, one download check, one real install with --no-download, each with its attempt's archive directory" \
+	"$([[ "$(grep -cE '^apt-get -o Dir::Cache::Archives=[^ ]+/apt-archives/[^ ]+/ install -s --no-download' "$FAKE_NODE_LOG")" == 3 && "$(grep -cE '^apt-get -o Dir::Cache::Archives=[^ ]+/apt-archives/[^ ]+/ install --print-uris' "$FAKE_NODE_LOG")" == 3 && "$(grep -cE '^apt-get -o DPkg::Lock::Timeout=300 -o Dir::Cache::Archives=[^ ]+/apt-archives/[^ ]+/ install -y' "$FAKE_NODE_LOG")" == 3 && "$(grep -cE '^apt-get .*install -y --no-download --no-install-recommends( /[^ ]+_arm64\.deb){5}$' "$FAKE_NODE_LOG")" == 3 && "$(grep -cE 'install -y' "$FAKE_NODE_LOG")" == 3 ]] && echo yes)"
 check "  no VM gets a Kubernetes repository, key or preferences; apt-cache and apt-get update never run" \
 	"$([[ ! -e $FAKE_MP/cp/root/etc/apt && ! -e $FAKE_MP/w1/root/etc/apt && ! -e $FAKE_MP/w2/root/etc/apt ]] && ! grep -qE '^apt-cache|^apt-get update' "$FAKE_NODE_LOG" && ! grep -rqs 'pkgs.k8s.io' "$FAKE_MP"/*/root/etc && echo yes)"
 check "  signature verification never disabled" "$(! grep -qiE 'allow-unauthenticated|trusted=yes|AllowUnauthenticated|allow-insecure' "$FAKE_NODE_LOG" "$FAKE_LOG" && echo yes)"
+# F7 (review 2026-12-22): P8's record is in the run's output, per VM.
+check "  P8: each VM's report is printed with its prefix (versions, holds, cgroup, package list)" \
+	"$(for v in cp w1 w2; do [[ $out == *"bootstrap: $v: P8: package kubeadm: installed 1.37.2-1.1"* && $out == *"bootstrap: $v: P8: holds: cri-tools kubeadm kubectl kubelet kubernetes-cni"* && $out == *"bootstrap: $v: P8: cgroup: v2"* && $out == *"bootstrap: $v: P8: installed packages:"* ]] || exit 1; done && echo yes)"
 check "  no Kubernetes API is contacted (no kubectl call in the host log; the kubectl package file aside)" "$(! grep -iE '(^| )kubectl( |$)' "$FAKE_LOG" && echo yes)"
 
 : >"$FAKE_LOG"; boot prepare
@@ -280,6 +283,16 @@ p6_refused "the install would download a package" FAKE_URIS=libc6 "the install w
 reset; echo FAKE_NEEDS_DOWNLOAD=libc6 >"$FAKE_MP/cp/env"; boot prepare
 check "P6: simulation clean, the install needs a download: fails, nothing fetched, run stops" \
 	"$([[ $rc -ne 0 && $out == *"cp: P6 packages failed (exit 1)"* && ! -e $FAKE_MP/cp/root/fake/fetched && $(vm_calls w1) -eq 0 && $out != *"OK: prepared"* ]] && echo yes)"
+# F4: a package tool that fails stops the run; nothing is decided from it.
+reset; echo FAKE_DPKG_AUDIT_EXIT=2 >"$FAKE_MP/cp/env"; boot prepare
+check "P6: dpkg --audit fails on cp: the run stops before any install, w1 not contacted" \
+	"$([[ $rc -ne 0 && $out == *"cp: state-packages failed (exit 1)"* && $(real_installs) -eq 0 && $(vm_calls w1) -eq 0 ]] && echo yes)"
+# F5: a fetch despite --no-download (FAIL), then a rerun: refused, not held.
+reset; printf 'FAKE_NEEDS_DOWNLOAD=libc6\nFAKE_APT_IGNORES_NO_DOWNLOAD=1\n' >"$FAKE_MP/cp/env"; boot prepare
+check "P6: apt fetched a package despite --no-download: FAIL (exit 5), run stops" "$([[ $rc -ne 0 && $out == *"cp: P6 packages failed (exit 5)"* && $(vm_calls w1) -eq 0 ]] && echo yes)"
+rm "$FAKE_MP/cp/env"; : >"$FAKE_LOG"; : >"$FAKE_NODE_LOG"; boot prepare
+check "  rerun: refused (exit 4) as foreign, no install, nothing held, w1 not contacted" \
+	"$([[ $rc -eq 4 && $out == *"cp: REFUSED: P6 packages: an earlier install fetched a package"* && $(real_installs) -eq 0 && ! -s $FAKE_MP/cp/root/fake/holds && $(vm_calls w1) -eq 0 ]] && echo yes)"
 reset; mkdir -p "$FAKE_MP/w1/root/fake/dpkg"; echo "installed 1.7.0-1.1" >"$FAKE_MP/w1/root/fake/dpkg/kubernetes-cni"; boot prepare
 check "P6: kubernetes-cni installed at another version on w1: refused, not repaired" \
 	"$([[ $rc -eq 4 && $out == *"w1: REFUSED: P6 packages: kubernetes-cni installed at 1.7.0-1.1"* && "$(cat "$FAKE_MP/w1/root/fake/dpkg/kubernetes-cni")" == "installed 1.7.0-1.1" ]] && echo yes)"

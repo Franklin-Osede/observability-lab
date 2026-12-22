@@ -16,13 +16,15 @@
 #   P2 runtime  containerd, runc, unit, config        (node: runtime)
 #   P3 kernel   modules and sysctls                   (node: kernel)
 #   P6 packages the five from their files: SHA-256 of the root copies, control
-#               fields, simulated install and download check, then the install
-#               with downloads disabled, holds, versions (node: install)
+#               fields, a new empty apt archive directory, simulated install
+#               and download check, then the install with downloads disabled,
+#               holds, versions (node: install)
 # P4 (apt repository) and P5 (candidates) were removed by amendment A4 (T11d):
 # the VMs get no Kubernetes repository and no signing key. The numbers of the
 # other steps are kept, so earlier evidence still reads the same.
 #   P7 cni      read-only coverage check              (node: cni)
-#   P8 report   read-only record                      (node: report)
+#   P8 report   read-only record, printed with the prefix "VM: P8: "
+#               so the run's output carries it  (node: report)
 # Nothing here contacts a Kubernetes API.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -172,7 +174,9 @@ prepare_vm() {
 	step_packages "$vm"
 	obs_exec "$vm" prepare.sh cni || rc=$?
 	((rc == 0)) || die "$vm: P7 cni check failed (exit $rc)"
-	obs_exec "$vm" prepare.sh report "${PKGS[@]}" >/dev/null || die "$vm: P8 report failed"
+	local report
+	report="$(obs_exec "$vm" prepare.sh report "${PKGS[@]}")" || die "$vm: P8 report failed"
+	sed "s/^/bootstrap: $vm: P8: /" <<<"$report"
 	say "$vm: prepared"
 }
 

@@ -14,7 +14,8 @@
 #   report         PKG=VER...                             P8, read-only
 #
 # state-* print one line "state: healthy|absent|partial|foreign: detail" and
-# exit 0. Exit codes otherwise: 0 done, 1 error, 4 refused (state this lab
+# exit 0, or exit 1 with no state line when a tool they read fails (the state
+# is then unknown). Exit codes otherwise: 0 done, 1 error, 4 refused (state this lab
 # did not produce, nothing changed by this step), 5 FAIL (verification after
 # a change). OBS_NODE_ROOT prefixes every path: empty in a VM, a fake root in
 # tests.
@@ -167,16 +168,41 @@ kernel() {
 }
 
 # ----------------------------------------------------------------- packages
+# Each P6 install attempt writes one log under LOGDIR. Its first line,
+# "obs-lab: files: PKG=VER=SHA256...", names the checked files apt was given;
+# the rest is apt's output, written as apt runs, so it survives an
+# interruption. A line matching GET_RE means apt fetched from the network.
+GET_RE='^Get:[0-9]+ [a-z]+://'
+install_logs() { compgen -G "$LOGDIR/install-*.log" || true; }
+
+# packages_state PKG=VER...: TODO, BAD and CLASS of the five packages.
+# A package tool that fails (as opposed to answering "not installed") stops
+# here with exit 1: the state is unknown, so nothing is decided from it.
 packages_state() { # PKG=VER...
 	TODO=() BAD=()
-	local p name ver st holds
-	[[ -z "$(dpkg --audit 2>/dev/null)" ]] || BAD+=("dpkg --audit reports unfinished packages")
-	holds=" $(apt-mark showhold 2>/dev/null | xargs) "
+	local p name ver st holds audit arc=0 qrc logs=() files=" " fetched
+	audit="$(dpkg --audit 2>/dev/null)" || arc=$?
+	if [[ -n $audit ]]; then BAD+=("dpkg --audit reports unfinished packages")
+	elif ((arc != 0)); then die "dpkg --audit failed (exit $arc) and reported nothing: package state unknown"; fi
+	holds="$(apt-mark showhold 2>/dev/null)" || die "apt-mark showhold failed: holds unknown"
+	holds=" $(xargs <<<"$holds") "
+	mapfile -t logs < <(install_logs)
+	if ((${#logs[@]} > 0)); then
+		# A fetch seen by an earlier attempt is never forgotten by a retry.
+		fetched="$(grep -lE "$GET_RE" "${logs[@]}" | head -n 1 || true)"
+		[[ -z $fetched ]] || BAD+=("an earlier install fetched a package from the network (${fetched#"$R"})")
+		files=" $(sed -n 's/^obs-lab: files: //p' "${logs[@]}" | xargs) "
+	fi
 	for p in "$@"; do
-		name=${p%%=*} ver=${p#*=}
-		st="$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$name" 2>/dev/null || true)"
+		name=${p%%=*} ver=${p#*=} qrc=0
+		# dpkg-query exits 1 for a package it does not know, 2 on an error.
+		st="$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$name" 2>/dev/null)" || qrc=$?
+		((qrc <= 1)) || die "dpkg-query failed for $name (exit $qrc): package state unknown"
 		if [[ $st == "installed $ver" ]]; then
-			[[ $holds == *" $name "* ]] || TODO+=("hold:$name")
+			# At its pin, but only an install by this lab (its log names
+			# this file) counts as ours; anything else is not repaired.
+			if [[ $files != *" $name=$ver="* ]]; then BAD+=("$name is installed at its pin, but no install of it by this lab is recorded")
+			elif [[ $holds != *" $name "* ]]; then TODO+=("hold:$name"); fi
 		elif [[ $st == installed\ * ]]; then
 			BAD+=("$name installed at ${st#installed }, pinned $ver")
 		else
@@ -206,35 +232,67 @@ check_files() {
 	done
 }
 
+# new_archives: a new, empty, root-owned directory for apt's package archives
+# (with the partial/ directory apt requires), used by the simulation, the
+# download check and the install of one attempt. apt reuses an archive already
+# in its archive directory when name, version, architecture and size match,
+# without comparing it with the file it was given (apt 2.8.3 source,
+# pkgAcqArchive); in a new empty directory there is none, so the file apt
+# installs can only be the checked one. Sets APT_ARCHIVES (apt options).
+new_archives() {
+	local base="$R/var/lib/obs-lab/apt-archives" d
+	mkdir -p -m 0700 "$base"
+	d="$base/$(date -u +%Y%m%dT%H%M%SZ)-$$"
+	mkdir -m 0700 "$d" || die "cannot create a new apt archive directory ${d#"$R"}"
+	mkdir -m 0700 "$d/partial"
+	APT_ARCHIVES=(-o "Dir::Cache::Archives=$d/")
+}
+
+# pin_of NAME PKG=VER=SHA256...: the pinned version of NAME, or nothing.
+pin_of() {
+	local n=$1 p nv
+	shift
+	for p in "$@"; do nv=${p%=*}; [[ ${nv%%=*} == "$n" ]] && { echo "${nv#*=}"; return 0; }; done
+	return 0
+}
+
 # check_plan MISSING -- PKG=VER=SHA256...: the simulated install of the files
 # installs exactly the packages in MISSING (those not installed yet), each at
-# its pin, and nothing else: no other package, no upgrade, no removal, no
-# download. Read-only (apt-get -s and --print-uris).
+# its pin, configures only those, and changes nothing else: no other package,
+# no upgrade, no removal, no other configuration, no download. Read-only
+# (apt-get -s and --print-uris), with the archive directory of the attempt.
 check_plan() {
-	local missing=() files=() p nv want line name ver planned=() sim uris
+	local missing=() files=() p want line name ver planned=() sim uris
 	while [[ $1 != -- ]]; do missing+=("$1"); shift; done
 	shift
 	for p in "$@"; do files+=("$(deb_file "$p")"); done
-	sim="$(apt-get install -s --no-download --no-install-recommends "${files[@]}" 2>&1)" || refuse "simulated install failed: $(tail -n 1 <<<"$sim")"
+	sim="$(apt-get "${APT_ARCHIVES[@]}" install -s --no-download --no-install-recommends "${files[@]}" 2>&1)" || refuse "simulated install failed: $(tail -n 1 <<<"$sim")"
 	while IFS= read -r line; do
 		case $line in
 			Inst\ *)
 				name="$(awk '{print $2}' <<<"$line")"
 				[[ $line =~ ^Inst\ [^\ ]+\ \[ ]] && refuse "simulated install upgrades $name"
 				ver="$(sed -nE 's/^Inst [^ ]+ \(([^ ]+) .*/\1/p' <<<"$line")"
-				want=""
-				for p in "$@"; do nv=${p%=*}; [[ ${nv%%=*} == "$name" ]] && want=${nv#*=}; done
+				want="$(pin_of "$name" "$@")"
 				[[ -n $want ]] || refuse "simulated install adds $name, which is not one of the pinned packages"
 				[[ "$ver" == "$want" ]] || refuse "simulated install of $name is ${ver:-unreadable}, pinned $want"
 				planned+=("$name") ;;
+			Conf\ *)
+				# Configuring is part of installing; only the packages
+				# being installed, at their pins, may be configured.
+				name="$(awk '{print $2}' <<<"$line")"
+				ver="$(sed -nE 's/^Conf [^ ]+ \(([^ ]+) .*/\1/p' <<<"$line")"
+				[[ " ${missing[*]} " == *" $name "* ]] || refuse "simulated install configures $name, which is not one of the packages to install"
+				want="$(pin_of "$name" "$@")"
+				[[ "$ver" == "$want" ]] || refuse "simulated configuration of $name is ${ver:-unreadable}, pinned $want" ;;
 			Remv\ * | Purg\ *) refuse "simulated install removes $(awk '{print $2}' <<<"$line")" ;;
 		esac
 	done <<<"$sim"
 	[[ "$(printf '%s\n' ${planned[@]+"${planned[@]}"} | sort | xargs)" == "$(printf '%s\n' "${missing[@]}" | sort | xargs)" ]] ||
 		refuse "simulated install [${planned[*]-}] is not exactly the packages not installed yet [${missing[*]}]"
-	# Nothing may be fetched: every URI apt would download is refused (a local
-	# file is never listed as a download).
-	uris="$(apt-get install --print-uris -qq --no-install-recommends "${files[@]}" 2>&1)" || refuse "download check failed: $(tail -n 1 <<<"$uris")"
+	# Nothing may be fetched: every URI apt would download is refused. apt
+	# lists a local file with a quoted file: URI; those are allowed.
+	uris="$(apt-get "${APT_ARCHIVES[@]}" install --print-uris -qq --no-install-recommends "${files[@]}" 2>&1)" || refuse "download check failed: $(tail -n 1 <<<"$uris")"
 	line="$(grep -E "^'" <<<"$uris" | grep -vE "^'file:" | head -n 1 || true)"
 	[[ -z $line ]] || refuse "the install would download: $line"
 }
@@ -249,21 +307,29 @@ install_debs() { # PKG=VER=SHA256...
 	for p in "${TODO[@]}"; do [[ $p == hold:* ]] || missing+=("$p"); done
 	if ((${#missing[@]} > 0)); then
 		check_files "$@"
+		new_archives
 		check_plan "${missing[@]}" -- "$@"
 		for p in "$@"; do files+=("$(deb_file "$p")"); done
 		mkdir -p "$LOGDIR"
-		log="$LOGDIR/install-$(date -u +%Y%m%dT%H%M%SZ).log"
-		# Downloads disabled: a plan that differs from the simulation fails here
-		# instead of fetching a package.
-		DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y --no-download --no-install-recommends "${files[@]}" >"$log" 2>&1 || rc=$?
+		log="$LOGDIR/install-$(date -u +%Y%m%dT%H%M%SZ)-$$.log"
+		[[ ! -e $log ]] || die "install log ${log#"$R"} exists already"
+		echo "obs-lab: files: $*" >"$log"
+		# Downloads disabled: a package apt would have to fetch makes the
+		# install fail. This does not make the install equal the simulation.
+		DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 "${APT_ARCHIVES[@]}" install -y --no-download --no-install-recommends "${files[@]}" >>"$log" 2>&1 || rc=$?
 		cat "$log"
+		# Checked whatever apt's exit code; the log stays, so a retry refuses too.
+		! grep -Eq "$GET_RE" "$log" || fail "apt-get fetched a package: $(grep -E "$GET_RE" "$log" | head -n 1)"
 		((rc == 0)) || die "apt-get install exit $rc: the packages step is not done"
-		! grep -Eq '^Get:[0-9]+ [a-z]+://' "$log" || fail "apt-get fetched a package: $(grep -E '^Get:[0-9]+ [a-z]+://' "$log" | head -n 1)"
 	fi
 	apt-mark hold "${pv[@]%%=*}" >/dev/null
 	packages_state "${pv[@]}"
 	[[ $CLASS == healthy ]] || fail "packages after the install: $CLASS: $DETAIL"
-	echo "packages: ${pv[*]} installed from the pinned files and held"
+	if ((${#missing[@]} > 0)); then
+		echo "packages: installed this run from the checked files: ${missing[*]}; all five at their pins and held"
+	else
+		echo "packages: nothing installed this run; the five are at their pins, installed by an earlier attempt of this step (its log names the files), and now held"
+	fi
 }
 
 # ---------------------------------------------------------------------- cni
