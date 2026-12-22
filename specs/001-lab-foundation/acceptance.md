@@ -59,12 +59,17 @@ closure) do not change.
 | Package, version or architecture in a file's control fields differs from the pin | Refused before the simulated install |
 | The simulated install omits one of the five that is not installed yet, shows another version, or adds, upgrades or removes any other package | Refused before the install |
 | The simulated install would download a package | Refused before the install |
+| The simulated install configures a package outside the install, or one at another version (added 2026-12-22, review F3) | Refused before the install |
+| apt's archive directory holds an archive of the same name and size as a checked file, with other content (added 2026-12-22, review F1) | The checked file is the one installed: each attempt uses a new, empty archive directory for the simulation, the download check and the install |
+| `dpkg --audit`, `dpkg-query` or `apt-mark showhold` fails (added 2026-12-22, review F4) | The step stops with an error before any install; the failure is never read as "nothing unfinished" or "not installed" |
+| An install fetched a package despite disabled downloads, then the step is repeated (added 2026-12-22, review F5) | FAIL, nothing held; every retry refuses the VM as foreign (the fetch stays in the install log) |
+| A package is installed at its pin, but no install log of this lab names its file (added 2026-12-22, review F2) | Refused as foreign; a retry that only sets holds says that nothing was installed in that run |
 | The simulation is clean but the real install needs a download | The install runs with downloads disabled and fails; nothing is fetched, the step is not reported as done |
 | The option that disables downloads is missing from the real install | Test fails (checked in the argument log; recorded as a mutation) |
 | Install interrupted, then repeated | Resumes or names the cleanup, as AC-001-15 requires |
 | Installed version or hold differs after the install | FAIL |
 | `make cluster-inputs` with an empty cache | The five files are fetched from `OBS_K8S_APT_REPO` and checked by SHA-256; another redirect host stops the download. From T11d on, the signing key is not requested |
-| Any command that disables signature verification, or (from T11d) pkgs.k8s.io configured in a VM | Test fails (checked in the argument log and the fake root) |
+| Any of the options the tests search for that disable signature verification (`--allow-unauthenticated`, `trusted=yes`, `AllowUnauthenticated`, `allow-insecure`), or (from T11d) pkgs.k8s.io configured in a VM | Test fails (checked in the argument log and the fake root). The list is finite: another way of disabling verification would not be detected by this check |
 
 On the real VMs (T13) the evidence also records that the package step
 downloaded nothing.
@@ -81,7 +86,8 @@ pins is in the table.
 | The five real package files downloaded, and the host closure passing on the real cache | PASS (2026-12-20, macOS, b382b92): SHA-256, package, version and architecture of each file equal the pins; `host-closure: OK (48 pins, 10 file inputs, flannel manifest)`, exit 0 ([evidence](../../evidence/dev/2026-12-20-spec-001-a4-package-download.txt)). The other five inputs were already cached |
 | A real rebuild starting from an empty cache | PENDING |
 | Every case inside a VM: root-owned copy, control fields, simulated install, install with downloads disabled, retry, versions and holds | Verified with fake tools (2026-12-21, macOS, ba040a7): one test per case of the table above, mutations D1-D19 and S13-S15 killed ([evidence](../../evidence/dev/2026-12-21-spec-001-t11d-local-checks.txt)). On real VMs: PENDING (T13) |
-| From T11d: the signing key not requested by `make cluster-inputs`; no pkgs.k8s.io source, key or preferences in a VM; no command that disables signature verification | Verified with fake tools (same evidence): `fetch-inputs.sh` refuses `OBS_K8S_APT_KEY` and does not request it by default; the fake VM roots have no `/etc/apt` entries from prepare; no such option in the argument logs |
+| The cases added by the review of 2026-12-22 (F1-F5): archive directory, configuration lines, failing package tools, fetch on retry, packages not installed by this lab | Verified with fake tools only (2026-12-23, macOS): [evidence](../../evidence/dev/2026-12-23-spec-001-t11d-review-fixes-local-checks.txt). The fake apt's archive reuse and line formats are modeled on apt 2.8.3's source, not on a real apt run. On real VMs: PENDING (T13) |
+| From T11d: the signing key not requested by `make cluster-inputs`; no pkgs.k8s.io source, key or preferences in a VM; none of the four searched options that disable signature verification | Verified with fake tools (same evidence): `fetch-inputs.sh` refuses `OBS_K8S_APT_KEY` and does not request it by default; the fake VM roots have no `/etc/apt` entries from prepare; none of the four options in the argument logs |
 
 In the AC-001-16 evidence, results simulated with fakes and results executed
 on the lab are listed separately. Divergences from the old cluster's recorded

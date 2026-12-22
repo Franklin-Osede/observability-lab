@@ -32,7 +32,7 @@ Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 
 | Spec | Scope | Status |
 |---|---|---|
-| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Makefile, guard, doctor and their tests done; on the old cluster, doctor and guard passed and node roles were applied (T6). Amended 2026-12-06 for a dedicated cluster `obs-lab` built from pinned inputs: guard hardening (T9) and VM lifecycle code (T10a) tested with fake tools; 43 pins resolved from the network, written and checked offline (T10b, T10c); the five Kubernetes package files pinned, downloaded and checked as well (T10d). Bootstrap split into prepare (T11a, and T11d for the packages from their files: done with fake tools, not run on VMs), init (T11b) and post-init (T11c); provisioning (T13) and monitoring (T7, on `obs-w2`) not done. Details and evidence: [tasks](specs/001-lab-foundation/tasks.md) |
+| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Makefile, guard, doctor and their tests done; on the old cluster, doctor and guard passed and node roles were applied (T6). Amended 2026-12-06 for a dedicated cluster `obs-lab` built from pinned inputs: guard hardening (T9) and VM lifecycle code (T10a) tested with fake tools; 43 pins resolved from the network, written and checked offline (T10b, T10c); the five Kubernetes package files pinned, downloaded and checked as well (T10d). Bootstrap split into prepare (T11a, and T11d for the packages from their files: done with fake tools, review fixes in progress, not run on VMs), init (T11b) and post-init (T11c); provisioning (T13) and monitoring (T7, on `obs-w2`) not done. Details and evidence: [tasks](specs/001-lab-foundation/tasks.md) |
 | [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done; Linux timing check passes in a VM; on-node timing check fails on node01 of the old cluster (cause unconfirmed), to be re-run on `obs-w1`; image and deploy scripts tested with fake tools, not yet run on the lab; on-node calibration pending. Details: [acceptance](specs/002-incident-workload/acceptance.md) |
 | 003 CPU throttling | EP01 scenario | Not started (needs approval) |
 | 004 Experimental evidence | Repetitions, mitigation comparison | Planned (V2) |
@@ -111,7 +111,11 @@ make cluster-inputs         # network: download the pinned inputs into bin/cache
 
 The scripts behind these targets are tested with fake `multipass` and `curl`;
 none has been run against real VMs yet. `make cluster-check-inputs` passed
-offline on the real cache with the 48 pins (T10d). The cached inputs came
+offline on the real cache with the 48 pins (T10d, 10 file inputs then). Since
+T11d the cache holds 9 file inputs: the Kubernetes signing key stays pinned
+for provenance but is no longer copied to the VMs; the host closure passed
+with 48 pins and 9 file inputs on 2026-12-21
+([evidence](evidence/dev/2026-12-21-spec-001-t11d-local-checks.txt)). The cached inputs came
 from the T10b resolver runs and, for the five Kubernetes packages, from one
 run of the script behind `make cluster-inputs`; filling an empty cache with
 it has not been tried.
@@ -191,7 +195,7 @@ and architecture match the pins
 Since T11d, `prepare` below installs the packages from these files; the VMs
 get neither the repository nor its key.
 
-## obs-lab bootstrap, phase prepare (SPEC-001 T11a and T11d, not run yet)
+## obs-lab bootstrap, phase prepare (SPEC-001 T11a and T11d): tested with fake tools, not run on VMs
 
 ```bash
 make test-node-prepare        # node side and the fixed in-VM commands, fake root; part of make check
@@ -218,12 +222,26 @@ safe:
 - before any install, each package file's SHA-256 is checked again on its
   root-owned copy, and its package name, version and architecture must equal
   the pins; a simulated install must show exactly the packages not installed
-  yet, at their pins, with nothing else added, upgraded or removed and
-  nothing to download;
-- the install itself runs with downloads disabled (`--no-download`), so a
-  difference from the simulation fails instead of fetching a package; the
-  versions and holds are checked afterwards; signature checks are never
-  turned off;
+  yet, at their pins, configuring only those, with nothing else added,
+  upgraded, removed or configured, and no download listed;
+- each install attempt gives apt a new, empty archive directory of its own,
+  so apt cannot take an older archive of the same name and size from its
+  cache in place of the checked file (apt reuses such an archive without
+  comparing it; read in apt 2.8.3's source, not seen on a VM yet);
+- the install runs with downloads disabled (`--no-download`): if apt would
+  have to fetch a package, the install fails. This does not make the install
+  equal the simulation; versions and holds are checked afterwards, and a
+  fetch in the install log fails the step and stops every retry;
+- a package tool that fails (`dpkg --audit`, `dpkg-query`, `apt-mark`) stops
+  the step: the state is unknown, so nothing is decided from it; a package
+  at its pin counts as this lab's only if an install log of this lab names
+  its file;
+- P8 prints each VM's record (kernel, runtime and package versions, holds,
+  cgroup mode, installed packages) in the run's output;
+- the commands checked for disabling signature verification are the ones
+  the tests list (`--allow-unauthenticated`, `trusted=yes`,
+  `AllowUnauthenticated`, `allow-insecure`), in the argument logs and the
+  fake VM roots;
 - each step reads the VM's state first: a healthy step makes no change, a
   partial one resumes, and state this lab did not produce stops the run
   without repair.
