@@ -174,9 +174,9 @@ prepare_vm() {
 	step_packages "$vm"
 	obs_exec "$vm" prepare.sh cni || rc=$?
 	((rc == 0)) || die "$vm: P7 cni check failed (exit $rc)"
-	local report
+	local report line
 	report="$(obs_exec "$vm" prepare.sh report "${PKGS[@]}")" || die "$vm: P8 report failed"
-	sed "s/^/bootstrap: $vm: P8: /" <<<"$report"
+	while IFS= read -r line; do say "$vm: P8: $line"; done <<<"$report"
 	say "$vm: prepared"
 }
 

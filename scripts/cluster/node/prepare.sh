@@ -241,7 +241,7 @@ check_files() {
 # installs can only be the checked one. Sets APT_ARCHIVES (apt options).
 new_archives() {
 	local base="$R/var/lib/obs-lab/apt-archives" d
-	mkdir -p -m 0700 "$base"
+	[[ -d $base ]] || mkdir -m 0700 "$base"
 	d="$base/$(date -u +%Y%m%dT%H%M%SZ)-$$"
 	mkdir -m 0700 "$d" || die "cannot create a new apt archive directory ${d#"$R"}"
 	mkdir -m 0700 "$d/partial"

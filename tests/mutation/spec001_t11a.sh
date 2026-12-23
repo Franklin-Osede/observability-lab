@@ -122,7 +122,7 @@ mut D30 $NS 's/if \[\[ \$files != \*" \$name=\$ver="\* \]\]; then BAD/if false; 
 mut D31 $NS 's/\t\techo "obs-lab: files: \$\*" >"\$log"\n/\t\t: >"\$log"\n/' "$N $B" "node: install log without the files line (F2)"
 mut D32 $NS 's/packages: nothing installed this run; the five are at their pins, installed by an earlier attempt of this step \(its log names the files\), and now held/packages: the five installed from the checked files and held/' "$N" "node: hold-only retry claims an install from the files (F2)"
 mut D33 $NS 's/ \| grep -vE "\^\x27file:"//' "$N $B" "node: a local file: URI taken as a download (F6)"
-mut S16 $BS 's/\tsed "s\/\^\/bootstrap: \$vm: P8: \/" <<<"\$report"\n/\t:\n/' "$B" "bootstrap: P8 report discarded (F7)"
+mut S16 $BS 's/\twhile IFS= read -r line; do say "\$vm: P8: \$line"; done <<<"\$report"\n/\t:\n/' "$B" "bootstrap: P8 report discarded (F7)"
 # ---- node script (prepare.sh)
 mut P11 $NS 's/BAD\+=\("\$name installed at \$\{st#installed \}, pinned \$ver"\)/TODO+=("\$name")/' "$N $B" "node: package at another version treated as missing"
 mut P12 $NS 's/if \[\[ -n \$audit \]\]; then BAD\+=/if false; then BAD+=/' "$N" "node: unfinished dpkg work ignored"

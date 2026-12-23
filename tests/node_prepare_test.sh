@@ -273,7 +273,7 @@ ready; node install "${PKGF[@]}"; first="$(ls "$R/var/lib/obs-lab/apt-archives")
 rm "$R/fake/dpkg/kubectl"; : >"$FAKE_NODE_LOG"; sleep 1
 node install "${PKGF[@]}"
 check "install retry: a new archive directory for each attempt, the earlier one not reused" \
-	"$([[ $rc -eq 0 && "$(ls "$R/var/lib/obs-lab/apt-archives" | wc -l | tr -d ' ')" == 2 ]] && ! grep -qF "$first" "$FAKE_NODE_LOG" && echo yes)"
+	"$([[ $rc -eq 0 && "$(find "$R/var/lib/obs-lab/apt-archives" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" == 2 ]] && ! grep -qF "$first" "$FAKE_NODE_LOG" && echo yes)"
 
 # The root-owned copies (one case per file).
 for p in "${PKGS[@]}"; do
