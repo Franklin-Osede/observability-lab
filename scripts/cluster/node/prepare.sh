@@ -8,7 +8,7 @@
 #   runtime        CVER RVER UNIT_SHA TARBALL RUNC UNIT   P2
 #   state-kernel                                          read-only
 #   kernel                                                P3
-#   state-packages PKG=VER...                             read-only
+#   state-packages PKG=VER=SHA256...                      read-only
 #   install        PKG=VER=SHA256...                      P6 (from the files)
 #   cni                                                   P7, read-only
 #   report         PKG=VER...                             P8, read-only
@@ -168,41 +168,106 @@ kernel() {
 }
 
 # ----------------------------------------------------------------- packages
-# Each P6 install attempt writes one log under LOGDIR. Its first line,
-# "obs-lab: files: PKG=VER=SHA256...", names the checked files apt was given;
-# the rest is apt's output, written as apt runs, so it survives an
-# interruption. A line matching GET_RE means apt fetched from the network.
-GET_RE='^Get:[0-9]+ [a-z]+://'
+# Each P6 install attempt writes one log under LOGDIR (review 2026-12-24, SF1):
+#   obs-lab: submitted: PKG=VER=SHA256 x5   the checked files given to apt
+#   obs-lab: missing: NAME...               packages not installed before it
+#   ... apt's output, written as apt runs (survives an interruption) ...
+#   obs-lab: apt-get exit: N                written once apt has returned
+#   obs-lab: installed: PKG=VER=SHA256      one per package that was missing
+#                                           and dpkg-query then shows at its pin
+# A package at its pin is this lab's only with an "installed" record whose
+# PKG=VER=SHA256 equals its pin and appears in the same log's submission. A
+# log cut off before its "installed" records proves nothing: the package is
+# then foreign (constitution II, VIII), and the VM is rebuilt, not repaired.
 install_logs() { compgen -G "$LOGDIR/install-*.log" || true; }
+LOG_TOKEN_RE='^[a-z0-9][a-z0-9.+-]*=[0-9][A-Za-z0-9.+~-]*=[0-9a-f]{64}$'
 
-# packages_state PKG=VER...: TODO, BAD and CLASS of the five packages.
-# A package tool that fails (as opposed to answering "not installed") stops
-# here with exit 1: the state is unknown, so nothing is decided from it.
-packages_state() { # PKG=VER...
+# scan_log LOG: reads one install log. Sets LOG_OWNED (" PKG=VER=SHA256 ..."
+# with an installed record), LOG_SUBMITTED (the same, submitted), LOG_FETCH
+# (the first prohibited acquisition line, or empty) and LOG_BAD (why the log
+# is not one this lab wrote, or empty). A log that cannot be read exits 1:
+# its content is unknown, so nothing is decided from it.
+# apt's acquisition lines ("Get:N SOURCE ...", LC_ALL=C) are allowed only for
+# the files of the submission, given as PATH, file:PATH or file://PATH; any
+# other source (http, https, mirror+..., another local path) is a fetch.
+# The exact Get: text of a local install is not checked on real apt (T13).
+scan_log() {
+	local log=$1 lines=() line tok after="" i src t ok
+	local -a sub=() miss=() srcs=()
+	LOG_OWNED=" " LOG_SUBMITTED=" " LOG_FETCH="" LOG_BAD=""
+	[[ -f $log && ! -L $log ]] || die "install log ${log#"$R"} is not a regular file: package state unknown"
+	mapfile -t lines 2>/dev/null <"$log" || die "cannot read install log ${log#"$R"}: package state unknown"
+	if [[ ${lines[0]-} != "obs-lab: submitted: "* || ${lines[1]-} != "obs-lab: missing: "* ]]; then
+		LOG_BAD="install log ${log#"$R"} has no submission record"; return 0
+	fi
+	read -ra sub <<<"${lines[0]#obs-lab: submitted: }"
+	read -ra miss <<<"${lines[1]#obs-lab: missing: }"
+	for tok in ${sub[@]+"${sub[@]}"}; do
+		[[ $tok =~ $LOG_TOKEN_RE ]] || { LOG_BAD="install log ${log#"$R"}: malformed submission record"; return 0; }
+		LOG_SUBMITTED+="$tok " t="$(deb_file "$tok")"
+		srcs+=("$t" "file:$t" "file://$t")
+	done
+	for ((i = 2; i < ${#lines[@]}; i++)); do
+		line=${lines[i]}
+		if [[ -z $after ]]; then
+			if [[ $line =~ ^obs-lab:\ apt-get\ exit:\ [0-9]+$ ]]; then after=1
+			elif [[ $line == Get:* ]]; then
+				src="$(awk '{print $2}' <<<"$line")" ok=""
+				for t in ${srcs[@]+"${srcs[@]}"}; do [[ $src == "$t" ]] && ok=1; done
+				[[ -n $ok || -n $LOG_FETCH ]] || LOG_FETCH=$line
+			elif [[ $line == "obs-lab: "* ]]; then
+				LOG_BAD="install log ${log#"$R"}: record '$line' before apt-get returned"; return 0
+			fi
+		elif [[ $line == "obs-lab: installed: "* ]]; then
+			tok=${line#obs-lab: installed: }
+			# Only a file of this submission, for a package missing before it.
+			if [[ $LOG_SUBMITTED != *" $tok "* || " ${miss[*]-} " != *" ${tok%%=*} "* ]]; then
+				LOG_BAD="install log ${log#"$R"}: installed record '$tok' without a matching submission"; return 0
+			fi
+			LOG_OWNED+="$tok "
+		else
+			LOG_BAD="install log ${log#"$R"}: unexpected line after apt-get returned"; return 0
+		fi
+	done
+	return 0
+}
+
+# packages_state PKG=VER=SHA256...: TODO, BAD and CLASS of the five packages.
+# A package tool that fails, or an install log that cannot be read (as
+# opposed to answering "not installed"), stops here with exit 1: the state is
+# unknown, so nothing is decided from it.
+packages_state() { # PKG=VER=SHA256...
 	TODO=() BAD=()
-	local p name ver st holds audit arc=0 qrc logs=() files=" " fetched
+	local p nv name ver st holds audit arc=0 qrc log owned=" " submitted=" " fetched=""
 	audit="$(dpkg --audit 2>/dev/null)" || arc=$?
 	if [[ -n $audit ]]; then BAD+=("dpkg --audit reports unfinished packages")
 	elif ((arc != 0)); then die "dpkg --audit failed (exit $arc) and reported nothing: package state unknown"; fi
 	holds="$(apt-mark showhold 2>/dev/null)" || die "apt-mark showhold failed: holds unknown"
 	holds=" $(xargs <<<"$holds") "
-	mapfile -t logs < <(install_logs)
-	if ((${#logs[@]} > 0)); then
-		# A fetch seen by an earlier attempt is never forgotten by a retry.
-		fetched="$(grep -lE "$GET_RE" "${logs[@]}" | head -n 1 || true)"
-		[[ -z $fetched ]] || BAD+=("an earlier install fetched a package from the network (${fetched#"$R"})")
-		files=" $(sed -n 's/^obs-lab: files: //p' "${logs[@]}" | xargs) "
-	fi
+	# Every log, oldest first: a fetch seen by any attempt is never forgotten.
+	while IFS= read -r log; do
+		[[ -n $log ]] || continue
+		scan_log "$log"
+		[[ -z $LOG_BAD ]] || BAD+=("$LOG_BAD")
+		[[ -z $LOG_FETCH || -n $fetched ]] || fetched="${log#"$R"}: $LOG_FETCH"
+		owned+="${LOG_OWNED# }" submitted+="${LOG_SUBMITTED# }"
+	done < <(install_logs)
+	[[ -z $fetched ]] || BAD+=("an earlier install fetched a package from the network ($fetched)")
 	for p in "$@"; do
-		name=${p%%=*} ver=${p#*=} qrc=0
+		nv=${p%=*} qrc=0
+		name=${nv%%=*} ver=${nv#*=}
 		# dpkg-query exits 1 for a package it does not know, 2 on an error.
 		st="$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$name" 2>/dev/null)" || qrc=$?
 		((qrc <= 1)) || die "dpkg-query failed for $name (exit $qrc): package state unknown"
 		if [[ $st == "installed $ver" ]]; then
-			# At its pin, but only an install by this lab (its log names
-			# this file) counts as ours; anything else is not repaired.
-			if [[ $files != *" $name=$ver="* ]]; then BAD+=("$name is installed at its pin, but no install of it by this lab is recorded")
-			elif [[ $holds != *" $name "* ]]; then TODO+=("hold:$name"); fi
+			# At its pin; ours only with an installed record of this exact file.
+			if [[ $owned == *" $p "* ]]; then
+				[[ $holds == *" $name "* ]] || TODO+=("hold:$name")
+			elif [[ $submitted == *" $p "* ]]; then
+				BAD+=("$name is installed at its pin, but its install by this lab is not recorded (submitted to apt only)")
+			else
+				BAD+=("$name is installed at its pin, but no install of it by this lab is recorded")
+			fi
 		elif [[ $st == installed\ * ]]; then
 			BAD+=("$name installed at ${st#installed }, pinned $ver")
 		else
@@ -266,7 +331,7 @@ check_plan() {
 	while [[ $1 != -- ]]; do missing+=("$1"); shift; done
 	shift
 	for p in "$@"; do files+=("$(deb_file "$p")"); done
-	sim="$(apt-get "${APT_ARCHIVES[@]}" install -s --no-download --no-install-recommends "${files[@]}" 2>&1)" || refuse "simulated install failed: $(tail -n 1 <<<"$sim")"
+	sim="$(LC_ALL=C apt-get "${APT_ARCHIVES[@]}" install -s --no-download --no-install-recommends "${files[@]}" 2>&1)" || refuse "simulated install failed: $(tail -n 1 <<<"$sim")"
 	while IFS= read -r line; do
 		case $line in
 			Inst\ *)
@@ -292,16 +357,15 @@ check_plan() {
 		refuse "simulated install [${planned[*]-}] is not exactly the packages not installed yet [${missing[*]}]"
 	# Nothing may be fetched: every URI apt would download is refused. apt
 	# lists a local file with a quoted file: URI; those are allowed.
-	uris="$(apt-get "${APT_ARCHIVES[@]}" install --print-uris -qq --no-install-recommends "${files[@]}" 2>&1)" || refuse "download check failed: $(tail -n 1 <<<"$uris")"
+	uris="$(LC_ALL=C apt-get "${APT_ARCHIVES[@]}" install --print-uris -qq --no-install-recommends "${files[@]}" 2>&1)" || refuse "download check failed: $(tail -n 1 <<<"$uris")"
 	line="$(grep -E "^'" <<<"$uris" | grep -vE "^'file:" | head -n 1 || true)"
 	[[ -z $line ]] || refuse "the install would download: $line"
 }
 
 install_debs() { # PKG=VER=SHA256...
-	local p pv=() missing=() files=() log rc=0
+	local p n missing=() files=() log rc=0 st qrc
 	check_debs "$@"
-	for p in "$@"; do pv+=("${p%=*}"); done
-	packages_state "${pv[@]}"
+	packages_state "$@"
 	[[ $CLASS == foreign ]] && refuse "packages: $DETAIL"
 	# On a retry only the packages not installed yet are expected in the plan.
 	for p in "${TODO[@]}"; do [[ $p == hold:* ]] || missing+=("$p"); done
@@ -313,22 +377,34 @@ install_debs() { # PKG=VER=SHA256...
 		mkdir -p "$LOGDIR"
 		log="$LOGDIR/install-$(date -u +%Y%m%dT%H%M%SZ)-$$.log"
 		[[ ! -e $log ]] || die "install log ${log#"$R"} exists already"
-		echo "obs-lab: files: $*" >"$log"
+		printf 'obs-lab: submitted: %s\nobs-lab: missing: %s\n' "$*" "${missing[*]}" >"$log"
 		# Downloads disabled: a package apt would have to fetch makes the
 		# install fail. This does not make the install equal the simulation.
-		DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 "${APT_ARCHIVES[@]}" install -y --no-download --no-install-recommends "${files[@]}" >>"$log" 2>&1 || rc=$?
+		LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 "${APT_ARCHIVES[@]}" install -y --no-download --no-install-recommends "${files[@]}" >>"$log" 2>&1 || rc=$?
+		echo "obs-lab: apt-get exit: $rc" >>"$log"
+		# Whatever apt's exit code: record each package that was missing
+		# before this attempt and is now at its pin, and nothing else.
+		for p in "$@"; do
+			n=${p%%=*} qrc=0
+			[[ " ${missing[*]} " == *" $n "* ]] || continue
+			st="$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$n" 2>/dev/null)" || qrc=$?
+			((qrc <= 1)) || die "dpkg-query failed for $n (exit $qrc) after apt-get: the packages step is not done"
+			[[ $st != "installed $(cut -d= -f2 <<<"$p")" ]] || echo "obs-lab: installed: $p" >>"$log"
+		done
 		cat "$log"
-		# Checked whatever apt's exit code; the log stays, so a retry refuses too.
-		! grep -Eq "$GET_RE" "$log" || fail "apt-get fetched a package: $(grep -E "$GET_RE" "$log" | head -n 1)"
+		# The same scan as for earlier logs; the log stays, so a retry refuses too.
+		scan_log "$log"
+		[[ -z $LOG_FETCH ]] || fail "apt-get fetched a package: $LOG_FETCH"
+		[[ -z $LOG_BAD ]] || die "$LOG_BAD"
 		((rc == 0)) || die "apt-get install exit $rc: the packages step is not done"
 	fi
-	apt-mark hold "${pv[@]%%=*}" >/dev/null
-	packages_state "${pv[@]}"
+	apt-mark hold "${@%%=*}" >/dev/null
+	packages_state "$@"
 	[[ $CLASS == healthy ]] || fail "packages after the install: $CLASS: $DETAIL"
 	if ((${#missing[@]} > 0)); then
 		echo "packages: installed this run from the checked files: ${missing[*]}; all five at their pins and held"
 	else
-		echo "packages: nothing installed this run; the five are at their pins, installed by an earlier attempt of this step (its log names the files), and now held"
+		echo "packages: nothing installed this run; the five are at their pins, installed by an earlier attempt of this step (its log records the install), and now held"
 	fi
 }
 
@@ -350,17 +426,26 @@ cni() {
 
 # ------------------------------------------------------------------- report
 report() { # PKG=VER...
-	local p
+	local p st qrc holds list
 	echo "kernel: $(uname -r)"
 	echo "containerd: $(containerd_version || true)"
 	echo "runc: $(runc_version || true)"
 	for p in "$@"; do
-		echo "package ${p%%=*}: $(dpkg-query -W -f='${db:Status-Status} ${Version}' "${p%%=*}" 2>/dev/null || echo absent)"
+		qrc=0
+		st="$(dpkg-query -W -f='${db:Status-Status} ${Version}' "${p%%=*}" 2>/dev/null)" || qrc=$?
+		# exit 1: dpkg-query does not know the package; anything else is an error.
+		case $qrc in
+			0) echo "package ${p%%=*}: $st" ;;
+			1) echo "package ${p%%=*}: absent" ;;
+			*) die "report: dpkg-query failed for ${p%%=*} (exit $qrc)" ;;
+		esac
 	done
-	echo "holds: $(apt-mark showhold 2>/dev/null | xargs)"
+	holds="$(apt-mark showhold 2>/dev/null)" || die "report: apt-mark showhold failed"
+	echo "holds: $(xargs <<<"$holds")"
 	if [[ -f "$R/sys/fs/cgroup/cgroup.controllers" ]]; then echo "cgroup: v2"; else echo "cgroup: not v2"; fi
+	list="$(dpkg-query -W -f='${Package} ${Version}\n' 2>/dev/null)" || die "report: dpkg-query failed to list the installed packages"
 	echo "installed packages:"
-	dpkg-query -W -f='${Package} ${Version}\n' 2>/dev/null
+	printf '%s\n' "$list"
 }
 
 cmd="${1:-}"
@@ -370,9 +455,9 @@ case $cmd in
 	runtime) runtime "$@" ;;
 	state-kernel) kernel_state; emit ;;
 	kernel) kernel ;;
-	state-packages) check_pkgs "$@"; packages_state "$@"; emit ;;
+	state-packages) check_debs "$@"; packages_state "$@"; emit ;;
 	install) install_debs "$@" ;;
 	cni) cni ;;
-	report) report "$@" ;;
+	report) check_pkgs "$@"; report "$@" ;;
 	*) die "unknown subcommand '$cmd'" ;;
 esac

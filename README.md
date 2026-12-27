@@ -32,7 +32,7 @@ Rules for humans and agents: [specs/constitution.md](specs/constitution.md) and
 
 | Spec | Scope | Status |
 |---|---|---|
-| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Makefile, guard, doctor and their tests done; on the old cluster, doctor and guard passed and node roles were applied (T6). Amended 2026-12-06 for a dedicated cluster `obs-lab` built from pinned inputs: guard hardening (T9) and VM lifecycle code (T10a) tested with fake tools; 43 pins resolved from the network, written and checked offline (T10b, T10c); the five Kubernetes package files pinned, downloaded and checked as well (T10d). Bootstrap split into prepare (T11a, and T11d for the packages from their files: done with fake tools, review fixes of 2026-12-22 done with fake tools, not run on VMs), init (T11b) and post-init (T11c); provisioning (T13) and monitoring (T7, on `obs-w2`) not done. Details and evidence: [tasks](specs/001-lab-foundation/tasks.md) |
+| [001](specs/001-lab-foundation/) Lab foundation | Tooling checks, safety guard, Makefile, dedicated cluster `obs-lab` | Makefile, guard, doctor and their tests done; on the old cluster, doctor and guard passed and node roles were applied (T6). Amended 2026-12-06 for a dedicated cluster `obs-lab` built from pinned inputs: guard hardening (T9) and VM lifecycle code (T10a) tested with fake tools; 43 pins resolved from the network, written and checked offline (T10b, T10c); the five Kubernetes package files pinned, downloaded and checked as well (T10d). Bootstrap split into prepare (T11a, and T11d for the packages from their files: done with fake tools, fixes from the reviews of 2026-12-22 and 2026-12-24 done with fake tools, not run on VMs), init (T11b) and post-init (T11c); provisioning (T13) and monitoring (T7, on `obs-w2`) not done. Details and evidence: [tasks](specs/001-lab-foundation/tasks.md) |
 | [002](specs/002-incident-workload/) Incident workload | Go service, metrics, tests, benchmarks | Code done; Linux timing check passes in a VM; on-node timing check fails on node01 of the old cluster (cause unconfirmed), to be re-run on `obs-w1`; image and deploy scripts tested with fake tools, not yet run on the lab; on-node calibration pending. Details: [acceptance](specs/002-incident-workload/acceptance.md) |
 | 003 CPU throttling | EP01 scenario | Not started (needs approval) |
 | 004 Experimental evidence | Repetitions, mitigation comparison | Planned (V2) |
@@ -230,18 +230,31 @@ safe:
   comparing it; read in apt 2.8.3's source, not seen on a VM yet);
 - the install runs with downloads disabled (`--no-download`): if apt would
   have to fetch a package, the install fails. This does not make the install
-  equal the simulation; versions and holds are checked afterwards, and a
-  fetch in the install log fails the step and stops every retry;
+  equal the simulation; versions and holds are checked afterwards;
+- apt's output is parsed in the C locale. An acquisition line (`Get:`) is
+  allowed only for one of the submitted files; any other source (http,
+  https, `mirror+`, another local path) counts as a fetch, fails the step and
+  makes every retry refuse the VM. An install log that cannot be read stops
+  the step as unknown. The exact `Get:` text of a local install on real apt
+  is not known yet (T13);
 - a package tool that fails (`dpkg --audit`, `dpkg-query`, `apt-mark`) stops
-  the step: the state is unknown, so nothing is decided from it; a package
-  at its pin counts as this lab's only if an install log of this lab names
-  its file;
+  the step: the state is unknown, so nothing is decided from it;
+- a package at its pin counts as this lab's only if one install log holds
+  both the submission of its exact file (name, version, SHA-256) and, after
+  apt returned, a record that the package, missing before that attempt, was
+  then at its pin. An attempt interrupted before those records were written
+  leaves packages the lab cannot claim: the step then refuses the VM and
+  names the cleanup (rebuild it) instead of resuming;
 - P8 prints each VM's record (kernel, runtime and package versions, holds,
-  cgroup mode, installed packages) in the run's output;
-- the commands checked for disabling signature verification are the ones
-  the tests list (`--allow-unauthenticated`, `trusted=yes`,
-  `AllowUnauthenticated`, `allow-insecure`), in the argument logs and the
-  fake VM roots;
+  cgroup mode, installed packages) in the run's output; a failing package
+  tool fails P8 and the run;
+- two separate checks cover signature verification. The four options the
+  tests search for (`--allow-unauthenticated`, `trusted=yes`,
+  `AllowUnauthenticated`, `allow-insecure`) are searched in the argument logs
+  and in every file of the fake VM roots; separately, the fake roots must
+  hold no `/etc/apt` entries from prepare and no pkgs.k8s.io source. The
+  list is finite: another way of disabling verification would not be
+  detected;
 - each step reads the VM's state first: a healthy step makes no change, a
   partial one resumes, and state this lab did not produce stops the run
   without repair.

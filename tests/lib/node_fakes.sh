@@ -30,6 +30,11 @@
 #   FAKE_DPKG_QUERY_FAIL=name   dpkg-query -W name fails with exit 2 (an error,
 #                               not "unknown package", which is exit 1)
 #   FAKE_SHOWHOLD_FAIL=1        apt-mark showhold exits 1
+#   FAKE_DPKG_LIST_FAIL=1       dpkg-query -W FORMAT (the list of every
+#                               package) fails with exit 2
+#   FAKE_GET_LOCAL=1            apt-get install prints "Get:N FILE ..." for
+#                               each file it installs (a local acquisition)
+#   FAKE_GET_LINE=text          apt-get install prints this line (any source)
 #   FAKE_CNI_MISSING=plugin     kubernetes-cni lacks /opt/cni/bin/plugin
 #   FAKE_CNI_FLANNEL=1          kubernetes-cni ships /opt/cni/bin/flannel
 #   FAKE_CNI_BINDIR=dir         containerd config default names this CNI dir
@@ -37,8 +42,10 @@
 #   FAKE_HOLD_IGNORE=name       apt-mark hold exits 0 but does not hold name
 #
 # apt's archive directory (real apt 2.8.3 behavior, read in its source, not
-# run): Dir::Cache::Archives (-o), default ROOT/var/cache/apt/archives; when
-# given with -o, its partial/ directory must exist. For each file given, an
+# run): Dir::Cache::Archives (-o), default ROOT/var/cache/apt/archives. When
+# given with -o, the fake requires its partial/ directory to exist: that is the
+# setup this lab chose (prepare.sh creates it), not a shown property of real
+# apt, which prepares and locks its own directories. For each file given, an
 # archive of the same file name and the same size in that directory is used
 # in its place. The SHA-256 of the file each package was installed from is
 # recorded in ROOT/fake/dpkg-src/<name>.
@@ -46,8 +53,9 @@
 # Not modeled: dependency order, unpacked but unconfigured packages (an
 # interrupted install leaves whole packages installed or absent), maintainer
 # scripts, the _apt sandbox and its permissions, the exact text of real apt
-# messages. The line formats (Inst, Conf, quoted URIs) follow apt 2.8.3's
-# source; they are not checked against a real apt run.
+# messages. The line formats (Inst, Conf, quoted URIs, Get:) follow apt 2.8.3's
+# source; they are not checked against a real apt run. apt-get exits 2 unless
+# LC_ALL=C, the locale prepare.sh sets for the apt output it parses.
 
 node_fakes() {
 	local d=$1
@@ -138,6 +146,7 @@ if (($# == 3)); then
 	out=${fmt//'${db:Status-Status}'/$st}; out=${out//'${Version}'/$ver}; out=${out//'${Package}'/$3}
 	printf '%b' "$out"
 else
+	[[ -n "${FAKE_DPKG_LIST_FAIL:-}" ]] && { echo "dpkg-query: error: cannot read the status database" >&2; exit 2; }
 	for f in "$D"/*; do
 		[[ -f $f ]] || continue
 		read -r st ver <"$f"; n=$(basename "$f")
@@ -201,6 +210,7 @@ FAKE
 # into ROOT/fake/dpkg. Anything else (update, a package by name) exits 2.
 F=$OBS_NODE_ROOT/fake
 echo "apt-get $*" >>"$FAKE_NODE_LOG"
+[[ ${LC_ALL:-} == C ]] || { echo "E: fake apt-get: LC_ALL is '${LC_ALL:-}', not C"; exit 2; }
 files=() sim="" uris="" nodl="" sub="" cache="$OBS_NODE_ROOT/var/cache/apt/archives" ocache=""
 while (($#)); do
 	case $1 in
@@ -257,7 +267,8 @@ if [[ -n "${FAKE_NEEDS_DOWNLOAD:-}" ]]; then
 	echo "$FAKE_NEEDS_DOWNLOAD" >>"$F/fetched"
 	echo "installed 1.0-1" >"$F/dpkg/$FAKE_NEEDS_DOWNLOAD"
 fi
-i=0
+[[ -n "${FAKE_GET_LINE:-}" ]] && echo "$FAKE_GET_LINE"
+i=0 g=0
 mkdir -p "$F/dpkg-src"
 for f in "${files[@]}"; do
 	s="$(src "$f")"
@@ -265,6 +276,7 @@ for f in "${files[@]}"; do
 	[[ "$(cat "$F/dpkg/$n" 2>/dev/null)" == "installed $v" ]] && continue
 	[[ -n "${FAKE_APT_PARTIAL:-}" ]] && ((i >= FAKE_APT_PARTIAL)) && { echo "E: Sub-process returned an error code"; exit 100; }
 	[[ ${FAKE_INSTALL_DRIFT:-} == "$n="* ]] && v=${FAKE_INSTALL_DRIFT#*=}
+	[[ -n "${FAKE_GET_LOCAL:-}" ]] && { g=$((g + 1)); echo "Get:$g $f $n arm64 $v [1 kB]"; }
 	echo "Unpacking $n ($v) ..."
 	echo "installed $v" >"$F/dpkg/$n"
 	shasum -a 256 "$s" | awk '{print $1}' >"$F/dpkg-src/$n"

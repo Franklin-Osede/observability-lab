@@ -109,7 +109,7 @@ exec)
 			set -a
 			[[ -f $d/env ]] && source "$d/env"
 			set +a
-			OBS_NODE_ROOT="$d/root" OBS_NODE_UID="${OBS_NODE_UID:-$(id -u)}" PATH="$NODEBIN:/usr/bin:/bin" bash -c "$cmd" "$@"
+			LC_ALL= OBS_NODE_ROOT="$d/root" OBS_NODE_UID="${OBS_NODE_UID:-$(id -u)}" PATH="$NODEBIN:/usr/bin:/bin" bash -c "$cmd" "$@"
 		) || rc=$?
 		if [[ -n $sub && -f $d/flip && "$(cat "$d/flip")" == "$sub" ]]; then echo "obs-lab $n someone-else" >"$d/marker"; fi
 		exit "$rc"
@@ -145,6 +145,8 @@ mkvm() {
 	echo "192.168.64.$((20 + ${#n}))" >"$d/ip"; echo 6.8.0-90-generic >"$d/kernel"
 	if [[ ${2:-own} == own ]]; then echo "obs-lab $n $(token)" >"$d/marker"; else echo "obs-lab $n someone-else" >"$d/marker"; fi
 	node_root_init "$d/root"
+	# A package of the base system, outside the five: P8 must list it too.
+	echo "installed 13ubuntu10" >"$d/root/fake/dpkg/base-files"
 }
 other_vms() { local n; for n in controlplane node01 node02; do mkdir -p "$FAKE_MP/$n"; echo Running >"$FAKE_MP/$n/state"; echo 192.168.252.9 >"$FAKE_MP/$n/ip"; done; }
 reset() {
@@ -198,10 +200,15 @@ check "  per VM: one simulation, one download check, one real install with --no-
 	"$([[ "$(grep -cE '^apt-get -o Dir::Cache::Archives=[^ ]+/apt-archives/[^ ]+/ install -s --no-download' "$FAKE_NODE_LOG")" == 3 && "$(grep -cE '^apt-get -o Dir::Cache::Archives=[^ ]+/apt-archives/[^ ]+/ install --print-uris' "$FAKE_NODE_LOG")" == 3 && "$(grep -cE '^apt-get -o DPkg::Lock::Timeout=300 -o Dir::Cache::Archives=[^ ]+/apt-archives/[^ ]+/ install -y' "$FAKE_NODE_LOG")" == 3 && "$(grep -cE '^apt-get .*install -y --no-download --no-install-recommends( /[^ ]+_arm64\.deb){5}$' "$FAKE_NODE_LOG")" == 3 && "$(grep -cE 'install -y' "$FAKE_NODE_LOG")" == 3 ]] && echo yes)"
 check "  no VM gets a Kubernetes repository, key or preferences; apt-cache and apt-get update never run" \
 	"$([[ ! -e $FAKE_MP/cp/root/etc/apt && ! -e $FAKE_MP/w1/root/etc/apt && ! -e $FAKE_MP/w2/root/etc/apt ]] && ! grep -qE '^apt-cache|^apt-get update' "$FAKE_NODE_LOG" && ! grep -rqs 'pkgs.k8s.io' "$FAKE_MP"/*/root/etc && echo yes)"
-check "  signature verification never disabled" "$(! grep -qiE 'allow-unauthenticated|trusted=yes|AllowUnauthenticated|allow-insecure' "$FAKE_NODE_LOG" "$FAKE_LOG" && echo yes)"
+check "  none of the four searched options that disable signature verification, in the argument logs or any file of the fake VM roots" \
+	"$(! grep -qiE 'allow-unauthenticated|trusted=yes|AllowUnauthenticated|allow-insecure' "$FAKE_NODE_LOG" "$FAKE_LOG" && ! grep -rqsiE 'allow-unauthenticated|trusted=yes|AllowUnauthenticated|allow-insecure' "$FAKE_MP"/*/root && echo yes)"
 # F7 (review 2026-12-22): P8's record is in the run's output, per VM.
 check "  P8: each VM's report is printed with its prefix (versions, holds, cgroup, package list)" \
 	"$(for v in cp w1 w2; do [[ $out == *"bootstrap: $v: P8: package kubeadm: installed 1.37.2-1.1"* && $out == *"bootstrap: $v: P8: holds: cri-tools kubeadm kubectl kubelet kubernetes-cni"* && $out == *"bootstrap: $v: P8: cgroup: v2"* && $out == *"bootstrap: $v: P8: installed packages:"* ]] || exit 1; done && echo yes)"
+# SF4 (review 2026-12-24): the inventory rows themselves, after the heading,
+# including a package outside the five.
+check "  P8: each VM's inventory rows are printed after the heading (base-files and the five)" \
+	"$(for v in cp w1 w2; do rows="$(sed -n "/^bootstrap: $v: P8: installed packages:\$/,/^bootstrap: $v: prepared\$/p" <<<"$out")"; for r in "base-files 13ubuntu10" "kubeadm 1.37.2-1.1" "kubernetes-cni 1.7.1-1.1"; do grep -qx "bootstrap: $v: P8: $r" <<<"$rows" || exit 1; done; done && echo yes)"
 check "  no Kubernetes API is contacted (no kubectl call in the host log; the kubectl package file aside)" "$(! grep -iE '(^| )kubectl( |$)' "$FAKE_LOG" && echo yes)"
 
 : >"$FAKE_LOG"; boot prepare
@@ -293,6 +300,10 @@ check "P6: apt fetched a package despite --no-download: FAIL (exit 5), run stops
 rm "$FAKE_MP/cp/env"; : >"$FAKE_LOG"; : >"$FAKE_NODE_LOG"; boot prepare
 check "  rerun: refused (exit 4) as foreign, no install, nothing held, w1 not contacted" \
 	"$([[ $rc -eq 4 && $out == *"cp: REFUSED: P6 packages: an earlier install fetched a package"* && $(real_installs) -eq 0 && ! -s $FAKE_MP/cp/root/fake/holds && $(vm_calls w1) -eq 0 ]] && echo yes)"
+# SF3 (review 2026-12-24): a package tool failing during P8 fails the run.
+reset; echo FAKE_DPKG_LIST_FAIL=1 >"$FAKE_MP/cp/env"; boot prepare
+check "P8: the package list fails on cp: the run stops (P8 report failed), nothing of the report printed, w1 not contacted" \
+	"$([[ $rc -ne 0 && $out == *"cp: P8 report failed"* && $out != *"cp: P8:"* && $out != *"cp: prepared"* && $(vm_calls w1) -eq 0 ]] && echo yes)"
 reset; mkdir -p "$FAKE_MP/w1/root/fake/dpkg"; echo "installed 1.7.0-1.1" >"$FAKE_MP/w1/root/fake/dpkg/kubernetes-cni"; boot prepare
 check "P6: kubernetes-cni installed at another version on w1: refused, not repaired" \
 	"$([[ $rc -eq 4 && $out == *"w1: REFUSED: P6 packages: kubernetes-cni installed at 1.7.0-1.1"* && "$(cat "$FAKE_MP/w1/root/fake/dpkg/kubernetes-cni")" == "installed 1.7.0-1.1" ]] && echo yes)"

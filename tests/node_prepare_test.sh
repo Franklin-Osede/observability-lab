@@ -39,7 +39,7 @@ nrun() {
 	while (($#)) && [[ $1 != -- ]]; do envs+=("$1"); shift; done
 	shift
 	rc=0
-	out="$(env PATH="$NB:/usr/bin:/bin" OBS_NODE_ROOT="$R" OBS_NODE_UID="$(id -u)" ${envs[@]+"${envs[@]}"} "$@" 2>&1)" || rc=$?
+	out="$(env PATH="$NB:/usr/bin:/bin" LC_ALL= OBS_NODE_ROOT="$R" OBS_NODE_UID="$(id -u)" ${envs[@]+"${envs[@]}"} "$@" 2>&1)" || rc=$?
 }
 # node [FAKE_X=value...] SUBCOMMAND ARGS: runs prepare.sh in the node environment.
 node() { local e=(); while (($#)) && [[ $1 =~ ^FAKE_[A-Z0-9_]+= ]]; do e+=("$1"); shift; done; nrun ${e[@]+"${e[@]}"} -- bash "$NODE" "$@"; }
@@ -232,10 +232,27 @@ ready() { fresh; setup_stage; ST="$R/var/lib/obs-lab/stage"; : >"$FAKE_NODE_LOG"
 no_apt() { ! grep -q '^apt-get' "$FAKE_NODE_LOG"; }
 # apt_installs: number of real (not simulated, not --print-uris) apt-get install calls
 apt_installs() { grep -E '^apt-get .*install' "$FAKE_NODE_LOG" | grep -vcE ' -s | --print-uris ' || true; }
-# seed_log: the log of an earlier install attempt of this lab naming the five files.
-seed_log() { mkdir -p "$R/var/lib/obs-lab/log"; echo "obs-lab: files: ${PKGF[*]}" >"$R/var/lib/obs-lab/log/install-20261201T000000Z-1.log"; }
+# seed_log [NAME...]: the complete log of an earlier install attempt of this
+# lab that installed these packages (default: the five): submission, missing
+# packages, apt's exit, one installed record each.
+seed_log() {
+	local names=("$@") p d="$R/var/lib/obs-lab/log"
+	((${#names[@]} > 0)) || names=(kubeadm kubelet kubectl cri-tools kubernetes-cni)
+	mkdir -p "$d"
+	{
+		echo "obs-lab: submitted: ${PKGF[*]}"
+		echo "obs-lab: missing: ${names[*]}"
+		echo "Unpacking (fixture) ..."
+		echo "obs-lab: apt-get exit: 0"
+		for p in "${PKGF[@]}"; do if [[ " ${names[*]} " == *" ${p%%=*} "* ]]; then echo "obs-lab: installed: $p"; fi; done
+	} >"$d/install-20261201T000000Z-1.log"
+}
+# put_log NAME LINE...: an install log with exactly these lines.
+put_log() { local f="$R/var/lib/obs-lab/log/$1"; shift; mkdir -p "$(dirname "$f")"; printf '%s\n' "$@" >"$f"; }
+# all_installed: the five at their pins in the fake dpkg database, no holds.
+all_installed() { local p; for p in "${PKGS[@]}"; do echo "installed ${p#*=}" >"$R/fake/dpkg/${p%%=*}"; done; }
 ready
-node state-packages "${PKGS[@]}"
+node state-packages "${PKGF[@]}"
 check "state-packages on a fresh VM: absent" "$([[ $out == "state: absent:"* ]] && echo yes)"
 node install "${PKGF[@]}"
 check "install: the five at their pins and held" "$([[ $rc -eq 0 && "$(sort "$R/fake/holds" | xargs)" == "cri-tools kubeadm kubectl kubelet kubernetes-cni" && $out == *"installed this run from the checked files: kubeadm kubelet kubectl cri-tools kubernetes-cni; all five at their pins and held"* ]] && echo yes)"
@@ -250,15 +267,17 @@ check "  the archive directory: new under /var/lib/obs-lab/apt-archives, mode 07
 	"$([[ $AD == "$R/var/lib/obs-lab/apt-archives/"*/ && -n "$(find "${AD%/}" -maxdepth 0 -perm 700)" && "$(cd "$AD" && find . | sort | xargs)" == ". ./partial" ]] && echo yes)"
 check "  each package installed from its checked file (SHA-256 of the file apt took)" \
 	"$(for p in "${PKGF[@]}"; do n=${p%%=*}; [[ "$(cat "$R/fake/dpkg-src/$n")" == "${p##*=}" ]] || exit 1; done && echo yes)"
-check "  the install log starts with the files apt was given" "$([[ "$(head -n 1 "$R"/var/lib/obs-lab/log/install-*.log)" == "obs-lab: files: ${PKGF[*]}" ]] && echo yes)"
+LG="$(ls "$R"/var/lib/obs-lab/log/install-*.log)"
+check "  the install log: submission of the five files, the missing packages, apt's exit, one installed record per package" \
+	"$([[ "$(sed -n 1p "$LG")" == "obs-lab: submitted: ${PKGF[*]}" && "$(sed -n 2p "$LG")" == "obs-lab: missing: kubeadm kubelet kubectl cri-tools kubernetes-cni" && "$(grep -c '^obs-lab: apt-get exit: 0$' "$LG")" == 1 && "$(sed -n '/^obs-lab: apt-get exit/,$p' "$LG" | sed 1d)" == "$(printf 'obs-lab: installed: %s\n' "${PKGF[@]}")" ]] && echo yes)"
 check "  order: control fields, simulation, download check, install, hold" \
 	"$(awk '/^dpkg-deb/ && !d {d = NR} / -s / && !s {s = NR} /--print-uris/ && !u {u = NR} /install -y/ && !i {i = NR} /^apt-mark hold/ && !h {h = NR} END { exit !(d && d < s && s < u && u < i && i < h) }' "$FAKE_NODE_LOG" && echo yes)"
 check "  every control field read: package, version, architecture of each file" "$([[ "$(grep -c '^dpkg-deb --field' "$FAKE_NODE_LOG")" == 15 ]] && echo yes)"
 check "  no repository, key or preferences written; apt-cache and apt-get update never called" \
 	"$([[ ! -e $R/etc/apt ]] && ! grep -qE '^apt-cache|^apt-get update' "$FAKE_NODE_LOG" && echo yes)"
-check "  signature verification never disabled (no --allow-unauthenticated, trusted=yes, AllowUnauthenticated)" \
-	"$(! grep -qiE 'allow-unauthenticated|trusted=yes|AllowUnauthenticated|allow-insecure' "$FAKE_NODE_LOG" && echo yes)"
-node state-packages "${PKGS[@]}"
+check "  none of the four searched options that disable signature verification, in the argument log or any file of the fake root" \
+	"$(! grep -qiE 'allow-unauthenticated|trusted=yes|AllowUnauthenticated|allow-insecure' "$FAKE_NODE_LOG" && ! grep -rqsiE 'allow-unauthenticated|trusted=yes|AllowUnauthenticated|allow-insecure' "$R" && echo yes)"
+node state-packages "${PKGF[@]}"
 check "state-packages after it: healthy" "$([[ $out == "state: healthy: nothing to do" ]] && echo yes)"
 
 # F1 (review 2026-12-22): apt takes an archive of the same name and size
@@ -332,7 +351,7 @@ sim_case "is clean, but the install would download a package" "the install would
 # per package installed (so every passing install above had five).
 sim_case "configures a package outside the install" "simulated install configures unrelated, which is not one of the packages to install" FAKE_SIM_CONF=unrelated=1
 sim_case "configures kubelet at another version" "simulated configuration of kubelet is 1.37.3-1.1, pinned 1.37.2-1.1" FAKE_SIM_CONF=kubelet=1.37.3-1.1
-ready; echo "installed 1.37.2-1.1" >"$R/fake/dpkg/kubeadm"; seed_log
+ready; echo "installed 1.37.2-1.1" >"$R/fake/dpkg/kubeadm"; seed_log kubeadm
 node FAKE_SIM_CONF=kubeadm=1.37.2-1.1 install "${PKGF[@]}"
 check "install: simulation configures kubeadm, which is installed already: refused, apt-get install not run" \
 	"$([[ $rc -eq 4 && $out == *"simulated install configures kubeadm, which is not one of the packages to install"* && $(apt_installs) -eq 0 ]] && echo yes)"
@@ -348,7 +367,7 @@ check "install: a package fetched despite --no-download: FAIL (exit 5), not repo
 	"$([[ $rc -eq 5 && $out == *"apt-get fetched a package: Get:1 http://ports.ubuntu.com"* && ! -s $R/fake/holds ]] && echo yes)"
 # F5 (review 2026-12-22): the five are installed now, without holds. A retry
 # must not turn that into success: the fetch stays in the install log.
-node state-packages "${PKGS[@]}"
+node state-packages "${PKGF[@]}"
 check "  state after it: foreign (an earlier install fetched a package), not partial" "$([[ $out == "state: foreign: an earlier install fetched a package from the network (/var/lib/obs-lab/log/install-"* ]] && echo yes)"
 : >"$FAKE_NODE_LOG"; node install "${PKGF[@]}"
 check "  retry: refused (exit 4), no apt-get call, still nothing held" "$([[ $rc -eq 4 && $out == *"an earlier install fetched a package"* && ! -s $R/fake/holds ]] && no_apt && echo yes)"
@@ -358,27 +377,110 @@ check "  retry: refused (exit 4), no apt-get call, still nothing held" "$([[ $rc
 ready
 node FAKE_APT_PARTIAL=2 install "${PKGF[@]}"
 check "install interrupted after two packages: fails" "$([[ $rc -ne 0 && $rc -ne 4 ]] && echo yes)"
-node state-packages "${PKGS[@]}"
+node state-packages "${PKGF[@]}"
 check "  state after it: partial (two installed, not yet held; three missing)" "$([[ $out == "state: partial: missing: hold:kubeadm hold:kubelet kubectl cri-tools kubernetes-cni" ]] && echo yes)"
 : >"$FAKE_NODE_LOG"
 node install "${PKGF[@]}"
 check "install rerun: completes, all five held" "$([[ $rc -eq 0 && "$(wc -l <"$R/fake/holds" | tr -d ' ')" == 5 ]] && echo yes)"
 check "  the rerun accepted a simulation of exactly the three missing ones" "$([[ $out == *"Unpacking kubectl"* && $out != *"Unpacking kubeadm"* ]] && echo yes)"
-ready; echo "installed 1.37.2-1.1" >"$R/fake/dpkg/kubeadm"; seed_log
+LOGS=("$R"/var/lib/obs-lab/log/install-*.log)
+L1=${LOGS[0]} L2=${LOGS[${#LOGS[@]} - 1]}
+check "  the failed attempt's log: apt's exit 100, installed records for the two it installed only" \
+	"$([[ $L1 != "$L2" && "$(grep -c '^obs-lab: apt-get exit: 100$' "$L1")" == 1 && "$(grep '^obs-lab: installed: ' "$L1" | cut -d= -f1 | xargs)" == "obs-lab: installed: kubeadm obs-lab: installed: kubelet" ]] && echo yes)"
+check "  the rerun's log: missing and installed name only the three (no claim on the two installed before)" \
+	"$([[ "$(sed -n 2p "$L2")" == "obs-lab: missing: kubectl cri-tools kubernetes-cni" && "$(grep '^obs-lab: installed: ' "$L2" | sed 's/^obs-lab: installed: //; s/=.*//' | xargs)" == "kubectl cri-tools kubernetes-cni" ]] && echo yes)"
+ready; echo "installed 1.37.2-1.1" >"$R/fake/dpkg/kubeadm"; seed_log kubeadm
 node FAKE_SIM_LIST_INSTALLED=1 install "${PKGF[@]}"
 check "retry: the simulation also lists kubeadm, which is installed: refused, apt-get install not run" \
 	"$([[ $rc -eq 4 && $out == *"is not exactly the packages not installed yet"* && $(apt_installs) -eq 0 ]] && echo yes)"
-ready; for p in "${PKGS[@]}"; do echo "installed ${p#*=}" >"$R/fake/dpkg/${p%%=*}"; done; seed_log
+ready; all_installed; seed_log
 node install "${PKGF[@]}"
 check "retry with the five installed but not held: holds only, no apt-get call" "$([[ $rc -eq 0 && "$(wc -l <"$R/fake/holds" | tr -d ' ')" == 5 ]] && no_apt && echo yes)"
 check "  its message says nothing was installed this run (F2: no claim about the files)" \
 	"$([[ $out == *"nothing installed this run; the five are at their pins, installed by an earlier attempt of this step"* && $out != *"from the checked files"* ]] && echo yes)"
 # F2: the same five at their pins, but no install of this lab recorded.
-ready; for p in "${PKGS[@]}"; do echo "installed ${p#*=}" >"$R/fake/dpkg/${p%%=*}"; done
-node state-packages "${PKGS[@]}"
+ready; all_installed
+node state-packages "${PKGF[@]}"
 check "state-packages: the five at their pins but no install by this lab recorded: foreign" "$([[ $out == "state: foreign: kubeadm is installed at its pin, but no install of it by this lab is recorded"* ]] && echo yes)"
 node install "${PKGF[@]}"
 check "  install refuses it (exit 4): no hold, no apt-get call" "$([[ $rc -eq 4 && ! -s $R/fake/holds ]] && no_apt && echo yes)"
+
+# SF1 (review 2026-12-24): only a complete record makes a package this lab's.
+# The reviewer's case: an attempt that installed nothing, then the five appear.
+ready; node FAKE_NEEDS_DOWNLOAD=libc6 install "${PKGF[@]}"; all_installed
+node state-packages "${PKGF[@]}"
+check "SF1: a failed attempt submitted the files, then the five appear at their pins: foreign (submitted only)" \
+	"$([[ $out == "state: foreign: kubeadm is installed at its pin, but its install by this lab is not recorded (submitted to apt only)"* ]] && echo yes)"
+: >"$FAKE_NODE_LOG"; node install "${PKGF[@]}"
+check "  install refuses it (exit 4): no hold, no apt-get call, no provenance claim" \
+	"$([[ $rc -eq 4 && ! -s $R/fake/holds && $out != *"installed by an earlier attempt"* ]] && no_apt && echo yes)"
+# own_case DESCRIPTION EXPECTED-DETAIL LINE...: the five at their pins, not
+# held, with one install log of these lines: foreign, and install refuses.
+own_case() {
+	local d=$1 want=$2
+	shift 2
+	ready; all_installed; put_log install-20261201T000000Z-1.log "$@"
+	node state-packages "${PKGF[@]}"
+	check "SF1: $d: foreign" "$([[ $out == "state: foreign: "*"$want"* ]] && echo yes)"
+	: >"$FAKE_NODE_LOG"; node install "${PKGF[@]}"
+	check "  install refuses it (exit 4), nothing held, no apt-get call" "$([[ $rc -eq 4 && ! -s $R/fake/holds ]] && no_apt && echo yes)"
+}
+NOSHA=() WRONG=() INST=()
+for p in "${PKGS[@]}"; do NOSHA+=("$p="); WRONG+=("$p=$(printf '%064d' 0)"); done
+for p in "${PKGF[@]}"; do INST+=("obs-lab: installed: $p"); done
+NAMES="kubeadm kubelet kubectl cri-tools kubernetes-cni"
+own_case "a submission with empty SHA-256 values" "malformed submission record" \
+	"obs-lab: submitted: ${NOSHA[*]}" "obs-lab: missing: $NAMES" "obs-lab: apt-get exit: 0" "${NOSHA[@]/#/obs-lab: installed: }"
+own_case "submission and installed records of another SHA-256" "kubeadm is installed at its pin, but no install of it by this lab is recorded" \
+	"obs-lab: submitted: ${WRONG[*]}" "obs-lab: missing: $NAMES" "obs-lab: apt-get exit: 0" "${WRONG[@]/#/obs-lab: installed: }"
+own_case "the submission on the second line" "has no submission record" \
+	"Reading package lists..." "obs-lab: submitted: ${PKGF[*]}" "obs-lab: missing: $NAMES" "obs-lab: apt-get exit: 0" "${INST[@]}"
+own_case "an installed record for a file not in the submission" "installed record 'kubeadm=1.37.2-1.1=$(printf '%064d' 0)' without a matching submission" \
+	"obs-lab: submitted: ${PKGF[*]}" "obs-lab: missing: $NAMES" "obs-lab: apt-get exit: 0" "obs-lab: installed: kubeadm=1.37.2-1.1=$(printf '%064d' 0)"
+own_case "an installed record for a package not missing before the attempt" "without a matching submission" \
+	"obs-lab: submitted: ${PKGF[*]}" "obs-lab: missing: kubelet" "obs-lab: apt-get exit: 0" "obs-lab: installed: ${PKGF[0]}"
+own_case "an installed record before apt-get returned (interrupted attempt)" "before apt-get returned" \
+	"obs-lab: submitted: ${PKGF[*]}" "obs-lab: missing: $NAMES" "${INST[@]}"
+own_case "an attempt cut off before its installed records" "its install by this lab is not recorded (submitted to apt only)" \
+	"obs-lab: submitted: ${PKGF[*]}" "obs-lab: missing: $NAMES" "Unpacking kubeadm (1.37.2-1.1) ..."
+own_case "the old one-line header of 2026-12-23" "has no submission record" "obs-lab: files: ${PKGF[*]}"
+
+# SF2 (review 2026-12-24): one scan for the log just written and every
+# earlier one. A Get: line is allowed only for a submitted file.
+get_case() { # DESCRIPTION LINE: the install prints LINE: FAIL (exit 5), then every retry refuses
+	ready; node FAKE_GET_LINE="$2" install "${PKGF[@]}"
+	check "SF2: install log with $1: FAIL (exit 5), nothing held" "$([[ $rc -eq 5 && $out == *"apt-get fetched a package: $2"* && ! -s $R/fake/holds ]] && echo yes)"
+	: >"$FAKE_NODE_LOG"; node install "${PKGF[@]}"
+	check "  retry: refused (exit 4), no apt-get call" "$([[ $rc -eq 4 && $out == *"an earlier install fetched a package"* ]] && no_apt && echo yes)"
+}
+get_case "an https mirror fetch" "Get:1 mirror+https://mirrors.example.org/ubuntu-ports noble/main arm64 libc6 arm64 2.39 [1 kB]"
+get_case "a local file that is not a submitted one (file:)" "Get:1 file:///srv/other/libc6_2.39_arm64.deb libc6 arm64 2.39 [1 kB]"
+get_case "a local path that is not a submitted one" "Get:1 /srv/other/libc6_2.39_arm64.deb libc6 arm64 2.39 [1 kB]"
+ready; node FAKE_GET_LOCAL=1 install "${PKGF[@]}"
+check "SF2: Get: lines for the five submitted files (local acquisition): no fetch, installed and held" \
+	"$([[ $rc -eq 0 && $out == *"Get:1 $ST/kubeadm_"* && "$(wc -l <"$R/fake/holds" | tr -d ' ')" == 5 ]] && echo yes)"
+node state-packages "${PKGF[@]}"
+check "  state after it: healthy" "$([[ $out == "state: healthy: nothing to do" ]] && echo yes)"
+# An older log with a fetch, a newer complete one: the fetch is not forgotten.
+ready; all_installed; seed_log; printf '%s\n' "${PKGS[@]%%=*}" >"$R/fake/holds"
+put_log install-20261101T000000Z-1.log "obs-lab: submitted: ${PKGF[*]}" "obs-lab: missing: $NAMES" \
+	"Get:1 http://ports.ubuntu.com/ubuntu-ports noble/main arm64 libc6 arm64 2.39 [1 kB]" "obs-lab: apt-get exit: 100"
+node state-packages "${PKGF[@]}"
+check "SF2: an older log with a fetch, a newer clean and complete one, all five held: foreign" \
+	"$([[ $out == "state: foreign: an earlier install fetched a package from the network (/var/lib/obs-lab/log/install-20261101T000000Z-1.log: Get:1 http://"* ]] && echo yes)"
+# The three outcomes of reading the logs: a fetch (above), none (above), unreadable.
+if [[ "$(id -u)" != 0 ]]; then
+	ready; all_installed; seed_log; chmod 000 "$R/var/lib/obs-lab/log/install-20261201T000000Z-1.log"
+	node state-packages "${PKGF[@]}"
+	check "SF2: an install log that cannot be read: exit 1, no state line (unknown, not clean)" \
+		"$([[ $rc -eq 1 && $out == *"cannot read install log /var/lib/obs-lab/log/install-20261201T000000Z-1.log: package state unknown"* && $out != *"state:"* ]] && echo yes)"
+	: >"$FAKE_NODE_LOG"; node install "${PKGF[@]}"
+	check "  install: exit 1, nothing held, no apt-get call" "$([[ $rc -eq 1 && ! -s $R/fake/holds ]] && no_apt && echo yes)"
+	chmod 600 "$R/var/lib/obs-lab/log/install-20261201T000000Z-1.log"
+else no "SF2: unreadable install log (the tests must not run as root)"; fi
+ready; mkdir -p "$R/var/lib/obs-lab/log"; ln -s /nonexistent "$R/var/lib/obs-lab/log/install-20261201T000000Z-1.log"
+node state-packages "${PKGF[@]}"
+check "SF2: an install log that is a link: exit 1, no state line" "$([[ $rc -eq 1 && $out == *"is not a regular file: package state unknown"* && $out != *"state:"* ]] && echo yes)"
 
 # Versions and holds after the install.
 ready
@@ -388,30 +490,30 @@ ready
 node FAKE_HOLD_IGNORE=kubelet install "${PKGF[@]}"
 check "install: a hold that did not take: FAIL (exit 5) in the check after the install" "$([[ $rc -eq 5 && $out == *"packages after the install: partial"*"hold:kubelet"* ]] && echo yes)"
 ready; echo "installed 1.36.0-1.1" >"$R/fake/dpkg/kubelet"
-node state-packages "${PKGS[@]}"
+node state-packages "${PKGF[@]}"
 check "state-packages: kubelet installed at another version is foreign" "$([[ $out == "state: foreign: kubelet installed at 1.36.0-1.1, pinned 1.37.2-1.1" ]] && echo yes)"
 node install "${PKGF[@]}"
 check "install refuses another installed version (exit 4) without calling apt-get" "$([[ $rc -eq 4 && $(nlog) != *"apt-get"* ]] && echo yes)"
-ready; echo "installed 1.7.1-1.1" >"$R/fake/dpkg/kubernetes-cni"; seed_log
-node state-packages "${PKGS[@]}"
+ready; echo "installed 1.7.1-1.1" >"$R/fake/dpkg/kubernetes-cni"; seed_log kubernetes-cni
+node state-packages "${PKGF[@]}"
 check "state-packages: one installed at its pin and not held is partial" "$([[ $out == *"partial"*"hold:kubernetes-cni"* ]] && echo yes)"
 ready
-node FAKE_DPKG_AUDIT=1 state-packages "${PKGS[@]}"
+node FAKE_DPKG_AUDIT=1 state-packages "${PKGF[@]}"
 check "state-packages: unfinished dpkg work is foreign" "$([[ $out == *"foreign: dpkg --audit"* ]] && echo yes)"
-node FAKE_DPKG_AUDIT=1 FAKE_DPKG_AUDIT_EXIT=1 state-packages "${PKGS[@]}"
+node FAKE_DPKG_AUDIT=1 FAKE_DPKG_AUDIT_EXIT=1 state-packages "${PKGF[@]}"
 check "state-packages: unfinished dpkg work reported with a non-zero exit is foreign too" "$([[ $out == *"foreign: dpkg --audit"* ]] && echo yes)"
 # F4 (review 2026-12-22): a package tool that fails leaves the state unknown.
-node FAKE_DPKG_AUDIT_EXIT=2 state-packages "${PKGS[@]}"
+node FAKE_DPKG_AUDIT_EXIT=2 state-packages "${PKGF[@]}"
 check "state-packages: dpkg --audit fails with an empty report: exit 1, no state line" "$([[ $rc -eq 1 && $out == *"dpkg --audit failed (exit 2)"* && $out != *"state:"* ]] && echo yes)"
 node FAKE_DPKG_AUDIT_EXIT=2 install "${PKGF[@]}"
 check "  install: exit 1 before apt runs" "$([[ $rc -eq 1 && $out == *"dpkg --audit failed"* ]] && no_apt && echo yes)"
-node FAKE_DPKG_QUERY_FAIL=kubelet state-packages "${PKGS[@]}"
+node FAKE_DPKG_QUERY_FAIL=kubelet state-packages "${PKGF[@]}"
 check "state-packages: dpkg-query fails (exit 2) for kubelet: exit 1, not taken as absent" "$([[ $rc -eq 1 && $out == *"dpkg-query failed for kubelet (exit 2)"* && $out != *"state:"* ]] && echo yes)"
 node FAKE_DPKG_QUERY_FAIL=kubelet install "${PKGF[@]}"
 check "  install: exit 1 before apt runs" "$([[ $rc -eq 1 ]] && no_apt && echo yes)"
-node FAKE_SHOWHOLD_FAIL=1 state-packages "${PKGS[@]}"
+node FAKE_SHOWHOLD_FAIL=1 state-packages "${PKGF[@]}"
 check "state-packages: apt-mark showhold fails: exit 1, no state line" "$([[ $rc -eq 1 && $out == *"apt-mark showhold failed"* && $out != *"state:"* ]] && echo yes)"
-node state-packages "${PKGS[@]}"
+node state-packages "${PKGF[@]}"
 check "state-packages: a package dpkg-query does not know (exit 1) is absent" "$([[ $rc -eq 0 && $out == "state: absent:"* ]] && echo yes)"
 node install 'kubeadm=1.37.2-1.1'
 check "install: an argument without a SHA-256 is refused" "$([[ $rc -ne 0 && $out == *"not PKG=VERSION=SHA256"* ]] && echo yes)"
@@ -432,7 +534,16 @@ check "cni: containerd with another CNI directory is refused" "$([[ $rc -eq 4 &&
 full
 node report "${PKGS[@]}"
 check "report: kernel, versions, holds, cgroup v2, package list (read-only)" \
-	"$([[ $rc -eq 0 && $out == *"containerd: v2.2.1"* && $out == *"runc: 1.3.0"* && $out == *"package kubeadm: installed 1.37.2-1.1"* && $out == *"cgroup: v2"* && $out == *"installed packages:"* && -z "$(nlog)" ]] && echo yes)"
+	"$([[ $rc -eq 0 && $out == *"containerd: v2.2.1"* && $out == *"runc: 1.3.0"* && $out == *"package kubeadm: installed 1.37.2-1.1"* && $out == *"cgroup: v2"* && $out == *$'installed packages:\n'*$'\nkubelet 1.37.2-1.1'* && -z "$(nlog)" ]] && echo yes)"
+# SF3 (review 2026-12-24): a failing package tool fails the report.
+node FAKE_DPKG_QUERY_FAIL=kubelet report "${PKGS[@]}"
+check "report: dpkg-query fails for kubelet: exit 1, kubelet never reported absent" "$([[ $rc -eq 1 && $out == *"report: dpkg-query failed for kubelet (exit 2)"* && $out != *"package kubelet: absent"* ]] && echo yes)"
+node FAKE_SHOWHOLD_FAIL=1 report "${PKGS[@]}"
+check "report: apt-mark showhold fails: exit 1, no empty holds line" "$([[ $rc -eq 1 && $out == *"report: apt-mark showhold failed"* && $out != *"holds:"* ]] && echo yes)"
+node FAKE_DPKG_LIST_FAIL=1 report "${PKGS[@]}"
+check "report: the package list fails: exit 1" "$([[ $rc -eq 1 && $out == *"report: dpkg-query failed to list the installed packages"* ]] && echo yes)"
+ready; node report "${PKGS[@]}"
+check "report: a package dpkg-query does not know (exit 1) is reported absent, exit 0" "$([[ $rc -eq 0 && $out == *"package kubelet: absent"* ]] && echo yes)"
 
 node bogus
 check "unknown subcommand: refused" "$([[ $rc -ne 0 && $out == *"unknown subcommand"* ]] && echo yes)"

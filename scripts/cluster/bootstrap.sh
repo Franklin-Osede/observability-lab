@@ -38,7 +38,8 @@ trap 'obs_lock_release || true' EXIT
 pkgs() {
 	PKGS=("kubeadm=$OBS_PKG_KUBEADM" "kubelet=$OBS_PKG_KUBELET" "kubectl=$OBS_PKG_KUBECTL"
 		"cri-tools=$OBS_PKG_CRI_TOOLS" "kubernetes-cni=$OBS_PKG_KUBERNETES_CNI")
-	# The same five with the SHA-256 of their files, for the install (A4).
+	# The same five with the SHA-256 of their files, for the state and the
+	# install (A4): ownership is decided on the exact file (review SF1).
 	PKGF=("${PKGS[0]}=$OBS_PKG_KUBEADM_SHA256" "${PKGS[1]}=$OBS_PKG_KUBELET_SHA256" "${PKGS[2]}=$OBS_PKG_KUBECTL_SHA256"
 		"${PKGS[3]}=$OBS_PKG_CRI_TOOLS_SHA256" "${PKGS[4]}=$OBS_PKG_KUBERNETES_CNI_SHA256")
 }
@@ -149,7 +150,7 @@ generic_step() {
 step_packages() {
 	local vm=$1 rc=0
 	barrier "$vm" "P6 packages"
-	node_state "$vm" state-packages "${PKGS[@]}"
+	node_state "$vm" state-packages "${PKGF[@]}"
 	case $ST_CLASS in
 		healthy) say "$vm: P6 packages: healthy, no change"; return 0 ;;
 		foreign) stop_foreign "$vm" "P6 packages: $ST_DETAIL" ;;
