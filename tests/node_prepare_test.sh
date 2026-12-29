@@ -482,6 +482,48 @@ ready; mkdir -p "$R/var/lib/obs-lab/log"; ln -s /nonexistent "$R/var/lib/obs-lab
 node state-packages "${PKGF[@]}"
 check "SF2: an install log that is a link: exit 1, no state line" "$([[ $rc -eq 1 && $out == *"is not a regular file: package state unknown"* && $out != *"state:"* ]] && echo yes)"
 
+# Third review (2026-12-29): a later attempt that found a package missing ends
+# the earlier ownership of it; only that attempt's own record restores it.
+SUB="obs-lab: submitted: ${PKGF[*]}"
+ready; all_installed; seed_log
+put_log install-20261202T000000Z-1.log "$SUB" "obs-lab: missing: kubeadm" "Unpacking kubeadm (1.37.2-1.1) ..."
+node state-packages "${PKGF[@]}"
+check "R3-1: installed, removed, then a reinstall cut off before its record: foreign, for kubeadm only" \
+	"$([[ $out == "state: foreign: kubeadm is installed at its pin, but its install by this lab is not recorded"* && $out != *"kubelet is"* ]] && echo yes)"
+: >"$FAKE_NODE_LOG"; node install "${PKGF[@]}"
+check "  install refuses it (exit 4), nothing held, no apt-get call" "$([[ $rc -eq 4 && ! -s $R/fake/holds ]] && no_apt && echo yes)"
+ready; all_installed; seed_log
+put_log install-20261202T000000Z-1.log "$SUB" "obs-lab: missing: kubeadm" "obs-lab: apt-get exit: 0" "obs-lab: installed: ${PKGF[0]}"
+node state-packages "${PKGF[@]}"
+check "R3-1: the same with the reinstall recorded: this lab's (partial, holds missing)" "$([[ $out == "state: partial: missing: hold:kubeadm hold:kubelet hold:kubectl hold:cri-tools hold:kubernetes-cni" ]] && echo yes)"
+# The newest log decides, whatever order the directory lists them in.
+ready; all_installed
+put_log install-20261202T000000Z-1.log "$SUB" "obs-lab: missing: $NAMES" "obs-lab: apt-get exit: 0" "${INST[@]}"
+put_log install-20261201T000000Z-9.log "$SUB" "obs-lab: missing: $NAMES" "Unpacking kubeadm (1.37.2-1.1) ..."
+node state-packages "${PKGF[@]}"
+check "R3-1: cut-off attempt first, complete one later (created in the other order): this lab's" "$([[ $out == "state: partial: missing: hold:kubeadm "* ]] && echo yes)"
+ready; put_log install-29990101T000000Z-1.log "$SUB" "obs-lab: missing: $NAMES" "obs-lab: apt-get exit: 100"
+node install "${PKGF[@]}"
+check "R3-1: the newest log is later than the clock: exit 1, no real install, no new log" \
+	"$([[ $rc -eq 1 && $out == *"is not after the newest install log"* && $(apt_installs) -eq 0 && "$(find "$R/var/lib/obs-lab/log" -name 'install-*.log' | wc -l | tr -d ' ')" == 1 ]] && echo yes)"
+ready; put_log install-old.log "$SUB" "obs-lab: missing: $NAMES"
+node state-packages "${PKGF[@]}"
+check "R3-1: an install log whose name gives no time: exit 1, no state line" "$([[ $rc -eq 1 && $out == *"gives no time: package state unknown"* && $out != *"state:"* ]] && echo yes)"
+# "No logs" is never concluded from a directory that could not be read.
+if [[ "$(id -u)" != 0 ]]; then
+	for d in obs-lab/log obs-lab; do
+		ready; put_log install-20261101T000000Z-1.log "$SUB" "obs-lab: missing: $NAMES" "Get:1 http://ports.ubuntu.com/x noble/main arm64 libc6 arm64 2.39 [1 kB]"
+		chmod 000 "$R/var/lib/$d"
+		node state-packages "${PKGF[@]}"
+		chmod 700 "$R/var/lib/$d"
+		check "R3-4: log directory not accessible (/var/lib/$d): exit 1, no state line (unknown, not absent)" \
+			"$([[ $rc -eq 1 && $out == *"package state unknown"* && $out != *"state: "* ]] && echo yes)"
+	done
+else no "R3-4: inaccessible log directory (the tests must not run as root)"; fi
+ready; ln -s /nonexistent "$R/var/lib/obs-lab/log"
+node state-packages "${PKGF[@]}"
+check "R3-4: the log directory is a link: exit 1, no state line" "$([[ $rc -eq 1 && $out == *"is not a directory: package state unknown"* && $out != *"state: "* ]] && echo yes)"
+
 # Versions and holds after the install.
 ready
 node FAKE_INSTALL_DRIFT=kubelet=1.37.3-1.1 install "${PKGF[@]}"

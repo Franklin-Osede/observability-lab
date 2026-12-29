@@ -234,17 +234,19 @@ safe:
 - apt's output is parsed in the C locale. An acquisition line (`Get:`) is
   allowed only for one of the submitted files; any other source (http,
   https, `mirror+`, another local path) counts as a fetch, fails the step and
-  makes every retry refuse the VM. An install log that cannot be read stops
-  the step as unknown. The exact `Get:` text of a local install on real apt
+  makes every retry refuse the VM. An install log that cannot be read, or a
+  log directory that cannot be listed, stops the step as unknown. The exact `Get:` text of a local install on real apt
   is not known yet (T13);
 - a package tool that fails (`dpkg --audit`, `dpkg-query`, `apt-mark`) stops
   the step: the state is unknown, so nothing is decided from it;
 - a package at its pin counts as this lab's only if one install log holds
   both the submission of its exact file (name, version, SHA-256) and, after
   apt returned, a record that the package, missing before that attempt, was
-  then at its pin. An attempt interrupted before those records were written
-  leaves packages the lab cannot claim: the step then refuses the VM and
-  names the cleanup (rebuild it) instead of resuming;
+  then at its pin. Only the latest log that found the package missing counts:
+  an older install record does not cover a later reinstall. An attempt
+  interrupted before those records were written leaves packages the lab cannot
+  claim: the step then refuses the VM and names the cleanup (rebuild it)
+  instead of resuming;
 - P8 prints each VM's record (kernel, runtime and package versions, holds,
   cgroup mode, installed packages) in the run's output; a failing package
   tool fails P8 and the run;

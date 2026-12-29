@@ -9,17 +9,27 @@
 # pattern does not match is reported as NOT APPLIED and counts as a failure.
 # Prints a table: id | mutation | result | failing tests. Exit 0 only if every
 # mutation is applied and killed. MUT_DRY=1 only checks that each one applies.
+# MUT_SHARD=I/N (I from 1 to N) runs every N-th mutation, starting at the I-th:
+# the N shards together are the whole suite and may run at the same time.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-total=0 killed=0 bad=0
+total=0 killed=0 bad=0 seen=0
+SHARD=${MUT_SHARD:-1/1}
+if ! [[ $SHARD =~ ^([1-9][0-9]?)/([1-9][0-9]?)$ ]] || ((BASH_REMATCH[1] > BASH_REMATCH[2])); then
+	echo "MUT_SHARD must be I/N with I from 1 to N" >&2
+	exit 2
+fi
+shard_i=${BASH_REMATCH[1]} shard_n=${BASH_REMATCH[2]}
 
 # mut ID FILE PERL-SUBSTITUTION "TESTS" DESCRIPTION
 mut() {
 	local id="$1" file="$2" expr="$3" tests="$4" desc="$5" copy="$WORK/$1" t failed=""
+	seen=$((seen + 1))
+	(((seen - 1) % shard_n == shard_i - 1)) || return 0
 	total=$((total + 1))
 	mkdir -p "$copy"
 	cp -R "$ROOT/scripts" "$ROOT/tests" "$ROOT/cluster" "$ROOT/deploy" "$copy/"
@@ -127,8 +137,8 @@ mut S16 $BS 's/\twhile IFS= read -r line; do say "\$vm: P8: \$line"; done <<<"\$
 mut D34 $NS 's/\t\t\tif \[\[ \$owned == \*" \$p "\* \]\]; then/\t\t\tif [[ \$owned == *" \${p%=*}="* ]]; then/' "$N" "node: an installed record with another SHA-256 accepted (prefix match) (SF1)"
 mut D35 $NS 's/\[\[ \$tok =~ \$LOG_TOKEN_RE \]\] \|\|/true ||/' "$N" "node: a malformed submission record (empty SHA-256) accepted as such (SF1)"
 mut D36 $NS 's/\t\t\tif \[\[ \$owned == \*" \$p "\* \]\]; then/\t\t\tif [[ "\$owned \$submitted" == *" \$p "* ]]; then/' "$N" "node: a submission alone (failed attempt) taken as an install by this lab (SF1)"
-mut D37 $NS 's/\tdone < <\(install_logs\)\n/\tdone < <(install_logs | tail -n 1)\n/' "$N" "node: only the newest install log read (SF2)"
-mut D38 $NS 's/mapfile -t lines 2>\/dev\/null <"\$log" \|\| die/mapfile -t lines 2>\/dev\/null <"\$log" || return 0; die/' "$N" "node: an unreadable install log read as clean (SF2)"
+mut D37 $NS 's/\tfor log in \$\{LOGS\[@\]\+"\$\{LOGS\[@\]\}"\}; do\n/\tfor log in \${LOGS[@]+"\${LOGS[\${#LOGS[@]} - 1]}"}; do\n/' "$N" "node: only the newest install log read (SF2)"
+mut D38 $NS 's/(mapfile -t lines 2>\/dev\/null <"\$log" \|\| )die "cannot read install log [^\n]*\n/${1}return 0\n/' "$N" "node: an unreadable install log read as clean (SF2)"
 mut D39 $NS 's/\[\[ -n \$ok \|\| -n \$LOG_FETCH \]\] \|\| LOG_FETCH=\$line/[[ -n \$LOG_FETCH ]] || LOG_FETCH=\$line/' "$N" "node: acquisition of a submitted local file taken as a fetch (SF2)"
 mut D40 $NS 's/\t\t\telif \[\[ \$line == Get:\* \]\]; then/\t\t\telif [[ \$line =~ ^Get:[0-9]+\\ [a-z]+:\/\/ ]]; then/' "$N" "node: only plain scheme://  Get: lines taken as a fetch (SF2)"
 mut D41 $NS 's/\t\t\t\[\[ " \$\{missing\[\*\]\} " == \*" \$n "\* \]\] \|\| continue\n/\t\t\ttrue || continue\n/' "$N $B" "node: installed records for packages installed before the attempt (SF1)"
@@ -137,10 +147,18 @@ mut D43 $NS 's/\[\[ \$st != "installed \$\(cut -d= -f2 <<<"\$p"\)" \]\] \|\| ech
 mut D44 $NS 's/\t\t\telif \[\[ \$line == "obs-lab: "\* \]\]; then\n\t\t\t\tLOG_BAD=[^\n]*\n//' "$N" "node: records before apt-get returned not refused (SF1)"
 mut D45 $NS 's/\t\tLC_ALL=C DEBIAN_FRONTEND/\t\tDEBIAN_FRONTEND/' "$N $B" "node: real install without LC_ALL=C (SF2)"
 mut D46 $NS 's/sim="\$\(LC_ALL=C apt-get/sim="\$(apt-get/' "$N $B" "node: simulation without LC_ALL=C (SF2)"
+# ---- third review (2026-12-29)
+mut D47 $NS 's/\[\[ \$LOG_MISSING == \*" \$\{tok%%=\*\} "\* \]\] \|\| kept/true; kept/' "$N" "node: an earlier install still counts after a later log found the package missing (R3-1)"
+mut D48 $NS 's/LC_ALL=C sort <<<"\$list"/LC_ALL=C sort -r <<<"\$list"/' "$N" "node: install logs read newest first (R3-1)"
+mut D49 $NS 's/\[\[ -z \$last \|\| \$now > \$last \]\] \|\|/true ||/' "$N" "node: a new log older than the newest one accepted (R3-1)"
+mut D50 $NS 's/ \|\| die "cannot list the install logs in [^\n]*\n/ || true\n/' "$N" "node: a log directory that cannot be listed read as no logs (R3-4)"
+mut D51 $NS 's/\[\[ -d \$d && -x \$d \]\] \|\| die/true || die/' "$N" "node: a log directory hidden by its parent read as no logs (R3-4)"
+mut D52 $NS 's/\[\[ \$\{log##\*\/\} =~ \$LOG_NAME_RE \]\] \|\| die/true || die/' "$N" "node: a log name without a time accepted (R3-1)"
 mut P27 $NS 's/\t\t\t\*\) die "report: dpkg-query failed for/\t\t\t*) echo "package \${p%%=*}: absent" ;; x) die "report: dpkg-query failed for/' "$N" "node: P8 reports a dpkg-query error as absent (SF3)"
 mut P28 $NS 's/holds="\$\(apt-mark showhold 2>\/dev\/null\)" \|\| die "report: apt-mark showhold failed"/holds="\$(apt-mark showhold 2>\/dev\/null)" || true/' "$N" "node: P8 ignores a failing apt-mark showhold (SF3)"
 mut P29 $NS 's/ \|\| die "report: dpkg-query failed to list the installed packages"/ || true/' "$N $B" "node: P8 ignores a failing package list (SF3)"
 mut S17 $BS 's/\twhile IFS= read -r line; do say "\$vm: P8: \$line"; done <<<"\$report"\n/\twhile IFS= read -r line; do\n\t\tsay "\$vm: P8: \$line"\n\t\t[[ \$line != "installed packages:" ]] || break\n\tdone <<<"\$report"\n/' "$B" "bootstrap: P8 inventory rows discarded after the heading (SF4)"
+mut S18 $BS 's/\twhile IFS= read -r line; do say "\$vm: P8: \$line"; done <<<"\$report"\n/\twhile IFS= read -r line; do [[ \$line == "kubectl "* || \$line == "cri-tools "* ]] || say "\$vm: P8: \$line"; done <<<"\$report"\n/' "$B" "bootstrap: P8 inventory rows of kubectl and cri-tools dropped (R3-3)"
 # ---- node script (prepare.sh)
 mut P11 $NS 's/BAD\+=\("\$name installed at \$\{st#installed \}, pinned \$ver"\)/TODO+=("\$name")/' "$N $B" "node: package at another version treated as missing"
 mut P12 $NS 's/if \[\[ -n \$audit \]\]; then BAD\+=/if false; then BAD+=/' "$N" "node: unfinished dpkg work ignored"

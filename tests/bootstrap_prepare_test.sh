@@ -208,7 +208,7 @@ check "  P8: each VM's report is printed with its prefix (versions, holds, cgrou
 # SF4 (review 2026-12-24): the inventory rows themselves, after the heading,
 # including a package outside the five.
 check "  P8: each VM's inventory rows are printed after the heading (base-files and the five)" \
-	"$(for v in cp w1 w2; do rows="$(sed -n "/^bootstrap: $v: P8: installed packages:\$/,/^bootstrap: $v: prepared\$/p" <<<"$out")"; for r in "base-files 13ubuntu10" "kubeadm 1.37.2-1.1" "kubernetes-cni 1.7.1-1.1"; do grep -qx "bootstrap: $v: P8: $r" <<<"$rows" || exit 1; done; done && echo yes)"
+	"$(for v in cp w1 w2; do rows="$(sed -n "/^bootstrap: $v: P8: installed packages:\$/,/^bootstrap: $v: prepared\$/p" <<<"$out")"; for r in "base-files 13ubuntu10" "kubeadm 1.37.2-1.1" "kubelet 1.37.2-1.1" "kubectl 1.37.2-1.1" "cri-tools 1.37.0-1.1" "kubernetes-cni 1.7.1-1.1"; do grep -qx "bootstrap: $v: P8: $r" <<<"$rows" || exit 1; done; done && echo yes)"
 check "  no Kubernetes API is contacted (no kubectl call in the host log; the kubectl package file aside)" "$(! grep -iE '(^| )kubectl( |$)' "$FAKE_LOG" && echo yes)"
 
 : >"$FAKE_LOG"; boot prepare

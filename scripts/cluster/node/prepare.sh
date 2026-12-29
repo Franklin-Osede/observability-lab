@@ -179,11 +179,51 @@ kernel() {
 # PKG=VER=SHA256 equals its pin and appears in the same log's submission. A
 # log cut off before its "installed" records proves nothing: the package is
 # then foreign (constitution II, VIII), and the VM is rebuilt, not repaired.
-install_logs() { compgen -G "$LOGDIR/install-*.log" || true; }
+# The logs are read oldest first: a later log that records a package as missing
+# ends any earlier ownership of it, so that attempt has to record its own
+# install (third review, 2026-12-29). A package removed and reinstalled
+# outside this step leaves no log and is not detected.
+LOG_NAME_RE='^install-([0-9]{8}T[0-9]{6}Z)-[0-9]+[.]log$'
+
+# install_logs: sets LOGS, the install logs, oldest first (by the UTC time in
+# their names). Exits 1 when they cannot be listed, or when a name gives no
+# time: "no logs" is concluded only from a directory that was listed, or that
+# is known not to exist.
+install_logs() {
+	local d=$LOGDIR list log
+	LOGS=()
+	if ! exists "$d"; then
+		# A directory that cannot be searched also hides its entries.
+		while ! exists "$d"; do d="$(dirname "$d")"; done
+		[[ -d $d && -x $d ]] || die "cannot search ${d#"$R"} for install logs: package state unknown"
+		return 0
+	fi
+	[[ -d $d && ! -L $d ]] || die "${d#"$R"} is not a directory: package state unknown"
+	list="$(find "$d" -mindepth 1 -maxdepth 1 -name 'install-*.log' 2>/dev/null)" || die "cannot list the install logs in ${d#"$R"}: package state unknown"
+	[[ -n $list ]] || return 0
+	list="$(LC_ALL=C sort <<<"$list")" || die "cannot sort the install logs: package state unknown"
+	mapfile -t LOGS <<<"$list"
+	for log in "${LOGS[@]}"; do
+		[[ ${log##*/} =~ $LOG_NAME_RE ]] || die "install log name ${log##*/} gives no time: package state unknown"
+	done
+}
+
+# new_log: sets LOG, the path of this attempt's log, which sorts after every
+# earlier one. A clock behind the newest log would break that order: exit 1.
+new_log() {
+	local last="" now
+	install_logs
+	if ((${#LOGS[@]} > 0)) && [[ ${LOGS[${#LOGS[@]} - 1]##*/} =~ $LOG_NAME_RE ]]; then last=${BASH_REMATCH[1]}; fi
+	now="$(date -u +%Y%m%dT%H%M%SZ)"
+	[[ $now != "$last" ]] || { sleep 1; now="$(date -u +%Y%m%dT%H%M%SZ)"; }
+	[[ -z $last || $now > $last ]] || die "the clock ($now) is not after the newest install log ($last): not installing"
+	LOG="$LOGDIR/install-$now-$$.log"
+}
 LOG_TOKEN_RE='^[a-z0-9][a-z0-9.+-]*=[0-9][A-Za-z0-9.+~-]*=[0-9a-f]{64}$'
 
 # scan_log LOG: reads one install log. Sets LOG_OWNED (" PKG=VER=SHA256 ..."
-# with an installed record), LOG_SUBMITTED (the same, submitted), LOG_FETCH
+# with an installed record), LOG_SUBMITTED (the same, submitted), LOG_MISSING
+# (" NAME ..." not installed before the attempt), LOG_FETCH
 # (the first prohibited acquisition line, or empty) and LOG_BAD (why the log
 # is not one this lab wrote, or empty). A log that cannot be read exits 1:
 # its content is unknown, so nothing is decided from it.
@@ -194,7 +234,7 @@ LOG_TOKEN_RE='^[a-z0-9][a-z0-9.+-]*=[0-9][A-Za-z0-9.+~-]*=[0-9a-f]{64}$'
 scan_log() {
 	local log=$1 lines=() line tok after="" i src t ok
 	local -a sub=() miss=() srcs=()
-	LOG_OWNED=" " LOG_SUBMITTED=" " LOG_FETCH="" LOG_BAD=""
+	LOG_OWNED=" " LOG_SUBMITTED=" " LOG_MISSING=" " LOG_FETCH="" LOG_BAD=""
 	[[ -f $log && ! -L $log ]] || die "install log ${log#"$R"} is not a regular file: package state unknown"
 	mapfile -t lines 2>/dev/null <"$log" || die "cannot read install log ${log#"$R"}: package state unknown"
 	if [[ ${lines[0]-} != "obs-lab: submitted: "* || ${lines[1]-} != "obs-lab: missing: "* ]]; then
@@ -202,6 +242,7 @@ scan_log() {
 	fi
 	read -ra sub <<<"${lines[0]#obs-lab: submitted: }"
 	read -ra miss <<<"${lines[1]#obs-lab: missing: }"
+	LOG_MISSING=" ${miss[*]-} "
 	for tok in ${sub[@]+"${sub[@]}"}; do
 		[[ $tok =~ $LOG_TOKEN_RE ]] || { LOG_BAD="install log ${log#"$R"}: malformed submission record"; return 0; }
 		LOG_SUBMITTED+="$tok " t="$(deb_file "$tok")"
@@ -238,20 +279,25 @@ scan_log() {
 # unknown, so nothing is decided from it.
 packages_state() { # PKG=VER=SHA256...
 	TODO=() BAD=()
-	local p nv name ver st holds audit arc=0 qrc log owned=" " submitted=" " fetched=""
+	local p nv name ver st holds audit arc=0 qrc log tok kept owned=" " submitted=" " fetched=""
 	audit="$(dpkg --audit 2>/dev/null)" || arc=$?
 	if [[ -n $audit ]]; then BAD+=("dpkg --audit reports unfinished packages")
 	elif ((arc != 0)); then die "dpkg --audit failed (exit $arc) and reported nothing: package state unknown"; fi
 	holds="$(apt-mark showhold 2>/dev/null)" || die "apt-mark showhold failed: holds unknown"
 	holds=" $(xargs <<<"$holds") "
 	# Every log, oldest first: a fetch seen by any attempt is never forgotten.
-	while IFS= read -r log; do
-		[[ -n $log ]] || continue
+	install_logs
+	for log in ${LOGS[@]+"${LOGS[@]}"}; do
 		scan_log "$log"
 		[[ -z $LOG_BAD ]] || BAD+=("$LOG_BAD")
 		[[ -z $LOG_FETCH || -n $fetched ]] || fetched="${log#"$R"}: $LOG_FETCH"
-		owned+="${LOG_OWNED# }" submitted+="${LOG_SUBMITTED# }"
-	done < <(install_logs)
+		# Missing before this attempt: an earlier install of it no longer counts.
+		kept=" "
+		for tok in $owned; do
+			[[ $LOG_MISSING == *" ${tok%%=*} "* ]] || kept+="$tok "
+		done
+		owned="$kept${LOG_OWNED# }" submitted+="${LOG_SUBMITTED# }"
+	done
 	[[ -z $fetched ]] || BAD+=("an earlier install fetched a package from the network ($fetched)")
 	for p in "$@"; do
 		nv=${p%=*} qrc=0
@@ -298,7 +344,8 @@ check_files() {
 }
 
 # new_archives: a new, empty, root-owned directory for apt's package archives
-# (with the partial/ directory apt requires), used by the simulation, the
+# (with an empty partial/ directory: this lab's choice, not a shown requirement
+# of apt), used by the simulation, the
 # download check and the install of one attempt. apt reuses an archive already
 # in its archive directory when name, version, architecture and size match,
 # without comparing it with the file it was given (apt 2.8.3 source,
@@ -363,7 +410,7 @@ check_plan() {
 }
 
 install_debs() { # PKG=VER=SHA256...
-	local p n missing=() files=() log rc=0 st qrc
+	local p n missing=() files=() log LOG="" rc=0 st qrc
 	check_debs "$@"
 	packages_state "$@"
 	[[ $CLASS == foreign ]] && refuse "packages: $DETAIL"
@@ -375,7 +422,8 @@ install_debs() { # PKG=VER=SHA256...
 		check_plan "${missing[@]}" -- "$@"
 		for p in "$@"; do files+=("$(deb_file "$p")"); done
 		mkdir -p "$LOGDIR"
-		log="$LOGDIR/install-$(date -u +%Y%m%dT%H%M%SZ)-$$.log"
+		new_log
+		log=$LOG
 		[[ ! -e $log ]] || die "install log ${log#"$R"} exists already"
 		printf 'obs-lab: submitted: %s\nobs-lab: missing: %s\n' "$*" "${missing[*]}" >"$log"
 		# Downloads disabled: a package apt would have to fetch makes the
