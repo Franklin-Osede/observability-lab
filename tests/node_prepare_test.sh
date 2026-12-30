@@ -347,6 +347,17 @@ sim_case "upgrades another package" "simulated install upgrades util-linux" FAKE
 sim_case "removes a package" "simulated install removes mount" FAKE_SIM_REMOVE=mount
 sim_case "fails" "simulated install failed" FAKE_SIM_FAIL=1
 sim_case "is clean, but the install would download a package" "the install would download: 'http://ports.ubuntu.com" FAKE_URIS=libc6
+# Final review of T11d (2026-12-30), F2: a local file that is not one of the
+# five is refused here too, before the install, whatever form its URI has.
+OTHER="the install would take a local file that was not submitted: "
+sim_case "is clean, but another local file would be taken (file:)" "$OTHER'file:/srv/other/libc6_2.39_arm64.deb'" FAKE_URI_LOCAL=file:/srv/other/libc6_2.39_arm64.deb
+sim_case "is clean, but another local file would be taken (file://)" "$OTHER'file:///srv/other/libc6_2.39_arm64.deb'" FAKE_URI_LOCAL=file:///srv/other/libc6_2.39_arm64.deb
+sim_case "is clean, but another local file would be taken (path)" "$OTHER'/srv/other/libc6_2.39_arm64.deb'" FAKE_URI_LOCAL=/srv/other/libc6_2.39_arm64.deb
+sim_case "is clean, but a file of the same name from another directory would be taken" "$OTHER'file:/srv/other/kubeadm_1.37.2-1.1_arm64.deb'" FAKE_URI_LOCAL=file:/srv/other/kubeadm_1.37.2-1.1_arm64.deb
+for u in file:// ""; do
+	ready; node FAKE_URI_PREFIX="$u" install "${PKGF[@]}"
+	check "install: the download check lists the five files as '${u}PATH': accepted, installed" "$([[ $rc -eq 0 && $(apt_installs) -eq 1 ]] && echo yes)"
+done
 # F3 (review 2026-12-22): configuration lines. The fake lists one Conf line
 # per package installed (so every passing install above had five).
 sim_case "configures a package outside the install" "simulated install configures unrelated, which is not one of the packages to install" FAKE_SIM_CONF=unrelated=1
@@ -577,6 +588,13 @@ full
 node report "${PKGS[@]}"
 check "report: kernel, versions, holds, cgroup v2, package list (read-only)" \
 	"$([[ $rc -eq 0 && $out == *"containerd: v2.2.1"* && $out == *"runc: 1.3.0"* && $out == *"package kubeadm: installed 1.37.2-1.1"* && $out == *"cgroup: v2"* && $out == *$'installed packages:\n'*$'\nkubelet 1.37.2-1.1'* && -z "$(nlog)" ]] && echo yes)"
+# Final review of T11d (2026-12-30), F3: dpkg still knows a removed package
+# whose configuration files remain; it is not installed.
+echo "config-files 2.0" >"$R/fake/dpkg/removed-example"
+node report "${PKGS[@]}"
+check "report: a removed package with configuration files left is not in the inventory; exactly the five are" \
+	"$([[ $rc -eq 0 && $out != *removed-example* && "$(sed '1,/^installed packages:$/d' <<<"$out")" == "$(printf '%s\n' "${PKGS[@]/=/ }" | LC_ALL=C sort)" ]] && echo yes)"
+rm "$R/fake/dpkg/removed-example"
 # SF3 (review 2026-12-24): a failing package tool fails the report.
 node FAKE_DPKG_QUERY_FAIL=kubelet report "${PKGS[@]}"
 check "report: dpkg-query fails for kubelet: exit 1, kubelet never reported absent" "$([[ $rc -eq 1 && $out == *"report: dpkg-query failed for kubelet (exit 2)"* && $out != *"package kubelet: absent"* ]] && echo yes)"

@@ -223,7 +223,8 @@ safe:
   root-owned copy, and its package name, version and architecture must equal
   the pins; a simulated install must show exactly the packages not installed
   yet, at their pins, configuring only those, with nothing else added,
-  upgraded, removed or configured, and no download listed;
+  upgraded, removed or configured; the download check may list only the five
+  submitted files, so neither a download nor another local file is accepted;
 - each install attempt gives apt a new, empty archive directory of its own,
   so apt cannot take an older archive of the same name and size from its
   cache in place of the checked file (apt reuses such an archive without

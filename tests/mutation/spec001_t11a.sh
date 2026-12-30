@@ -108,7 +108,7 @@ mut D7 $NS 's/\[\[ -n \$want \]\] \|\| refuse "simulated install adds/true || re
 mut D8 $NS 's/\[\[ "\$ver" == "\$want" \]\] \|\| refuse/true || refuse/' "$N $B" "node: version in the simulation not compared"
 mut D9 $NS 's/Purg\\ \*\) refuse "simulated install removes/Purg\\ *) : "simulated install removes/' "$N" "node: a removal in the simulation accepted"
 mut D10 $NS 's/ \|\|\n\t\trefuse "simulated install \[/ || true ||\n\t\trefuse "simulated install [/' "$N $B" "node: the simulated set not compared with the missing packages"
-mut D11 $NS 's/\[\[ -z \$line \]\] \|\| refuse "the install would download/true || refuse "the install would download/' "$N $B" "node: a download in the plan accepted"
+mut D11 $NS 's/\t\t\t\*\) refuse "the install would download: \$line" ;;\n/\t\t\t*) : ;;\n/' "$N $B" "node: a download in the plan accepted"
 mut D12 $NS 's/install -y --no-download --no-install-recommends "\$\{files\[@\]\}"/install -y --no-install-recommends "\${files[@]}"/' "$N $B" "node: real install without --no-download"
 mut D13 $NS 's/\[\[ \$p == hold:\* \]\] \|\| missing\+=\("\$p"\)/missing+=("\${p#hold:}")/' "$N" "node: on a retry the installed packages expected in the plan"
 mut D14 $NS 's/\(\(rc == 0\)\) \|\| die "apt-get install exit/true || die "apt-get install exit/' "$N $B" "node: a failed install not fatal"
@@ -131,7 +131,7 @@ mut D29 $NS 's/\[\[ -z \$fetched \]\] \|\| BAD/true || BAD/' "$N $B" "node: a fe
 mut D30 $NS 's/\t\t\tif \[\[ \$owned == \*" \$p "\* \]\]; then/\t\t\tif true; then/' "$N" "node: a package at its pin accepted without an install by this lab (F2)"
 mut D31 $NS 's/\t\tprintf \x27obs-lab: submitted: %s\\nobs-lab: missing: %s\\n\x27 "\$\*" "\$\{missing\[\*\]\}" >"\$log"\n/\t\t: >"\$log"\n/' "$N $B" "node: install log without the submission record (F2, SF1)"
 mut D32 $NS 's/packages: nothing installed this run; the five are at their pins, installed by an earlier attempt of this step \(its log records the install\), and now held/packages: the five installed from the checked files and held/' "$N" "node: hold-only retry claims an install from the files (F2)"
-mut D33 $NS 's/ \| grep -vE "\^\x27file:"//' "$N $B" "node: a local file: URI taken as a download (F6)"
+mut D33 $NS 's/ \|\| \$uri == "file:\$p" \|\| \$uri == "file:\/\/\$p" \]\] && ok=1/ ]] \&\& ok=1/' "$N $B" "node: a submitted file listed as a file: URI refused (F6)"
 mut S16 $BS 's/\twhile IFS= read -r line; do say "\$vm: P8: \$line"; done <<<"\$report"\n/\t:\n/' "$B" "bootstrap: P8 report discarded (F7)"
 # ---- node script and bootstrap: second review (2026-12-24, SF1-SF4)
 mut D34 $NS 's/\t\t\tif \[\[ \$owned == \*" \$p "\* \]\]; then/\t\t\tif [[ \$owned == *" \${p%=*}="* ]]; then/' "$N" "node: an installed record with another SHA-256 accepted (prefix match) (SF1)"
@@ -159,6 +159,11 @@ mut P28 $NS 's/holds="\$\(apt-mark showhold 2>\/dev\/null\)" \|\| die "report: a
 mut P29 $NS 's/ \|\| die "report: dpkg-query failed to list the installed packages"/ || true/' "$N $B" "node: P8 ignores a failing package list (SF3)"
 mut S17 $BS 's/\twhile IFS= read -r line; do say "\$vm: P8: \$line"; done <<<"\$report"\n/\twhile IFS= read -r line; do\n\t\tsay "\$vm: P8: \$line"\n\t\t[[ \$line != "installed packages:" ]] || break\n\tdone <<<"\$report"\n/' "$B" "bootstrap: P8 inventory rows discarded after the heading (SF4)"
 mut S18 $BS 's/\twhile IFS= read -r line; do say "\$vm: P8: \$line"; done <<<"\$report"\n/\twhile IFS= read -r line; do [[ \$line == "kubectl "* || \$line == "cri-tools "* ]] || say "\$vm: P8: \$line"; done <<<"\$report"\n/' "$B" "bootstrap: P8 inventory rows of kubectl and cri-tools dropped (R3-3)"
+# ---- final review of T11d (2026-12-30)
+mut D53 $NS 's/\$uri == "file:\$p" \|\|/\$uri == file:* ||/' "$N" "node: any file: URI accepted by the download check (F2)"
+mut D54 $NS 's/\$uri == "\$p" \|\|/\$uri == \/* ||/' "$N" "node: any local path accepted by the download check (F2)"
+mut D55 $NS 's/\$uri == "\$p" \|\|/\${uri##*\/} == "\${p##*\/}" ||/' "$N" "node: a file of the same name in another directory accepted by the download check (F2)"
+mut P30 $NS 's/awk \x27\$1 == "installed" \{print/awk \x27{print/' "$N" "node: P8 inventory lists removed packages (F3)"
 # ---- node script (prepare.sh)
 mut P11 $NS 's/BAD\+=\("\$name installed at \$\{st#installed \}, pinned \$ver"\)/TODO+=("\$name")/' "$N $B" "node: package at another version treated as missing"
 mut P12 $NS 's/if \[\[ -n \$audit \]\]; then BAD\+=/if false; then BAD+=/' "$N" "node: unfinished dpkg work ignored"

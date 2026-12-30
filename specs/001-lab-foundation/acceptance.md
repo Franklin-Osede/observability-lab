@@ -59,6 +59,7 @@ closure) do not change.
 | Package, version or architecture in a file's control fields differs from the pin | Refused before the simulated install |
 | The simulated install omits one of the five that is not installed yet, shows another version, or adds, upgrades or removes any other package | Refused before the install |
 | The simulated install would download a package | Refused before the install |
+| The download check lists a local file that is not one of the five submitted files, including one of the same name in another directory (added 2026-12-30, final review F2) | Refused before the install; the real install is not run |
 | The simulated install configures a package outside the install, or one at another version (added 2026-12-22, review F3) | Refused before the install |
 | apt's archive directory holds an archive of the same name and size as a checked file, with other content (added 2026-12-22, review F1) | The checked file is the one installed: each attempt uses a new, empty archive directory for the simulation, the download check and the install |
 | `dpkg --audit`, `dpkg-query` or `apt-mark showhold` fails (added 2026-12-22, review F4) | The step stops with an error before any install; the failure is never read as "nothing unfinished" or "not installed" |
@@ -69,6 +70,7 @@ closure) do not change.
 | A package at its pin whose log holds only the submission (the attempt failed or was interrupted before apt returned), a submission or installed record with a missing or other SHA-256, an installed record without a matching submission, or one for a package installed before that attempt (added 2026-12-24, review SF1) | Refused as foreign, nothing held |
 | A package installed by this lab, then removed, then missing in a later attempt that was cut off before its installed record (added 2026-12-29, third review) | Refused as foreign, nothing held: the latest log that found the package missing decides, not an older installed record. If that later attempt recorded the install, the package is this lab's |
 | The clock is behind the newest install log (added 2026-12-29, third review) | The step stops before the install: the order of the logs would no longer be known |
+| P8: dpkg still knows a removed package whose configuration files remain (added 2026-12-30, final review F3) | Not listed under installed packages |
 | P8: `dpkg-query` or `apt-mark showhold` fails (added 2026-12-24, review SF3) | P8 fails and the run stops; a package is reported absent only when `dpkg-query` does not know it |
 | The simulation is clean but the real install needs a download | The install runs with downloads disabled and fails; nothing is fetched, the step is not reported as done |
 | The option that disables downloads is missing from the real install | Test fails (checked in the argument log; recorded as a mutation) |
