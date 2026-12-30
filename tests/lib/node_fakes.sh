@@ -18,6 +18,9 @@
 #   FAKE_SIM_LIST_INSTALLED=1   the simulation also lists installed packages
 #   FAKE_SIM_CONF=name=ver      the simulation also configures name at ver
 #   FAKE_URIS=name              --print-uris lists a download of name
+#   FAKE_URI_LOCAL=uri          --print-uris also lists this URI (a local file)
+#   FAKE_URI_PREFIX=text        --print-uris lists the given files as textPATH
+#                               (default "file:")
 #   FAKE_NEEDS_DOWNLOAD=name    the real install needs name from the network:
 #                               with --no-download it stops before any change
 #                               (exit 100); without it, it fetches name
@@ -150,7 +153,7 @@ else
 	for f in "$D"/*; do
 		[[ -f $f ]] || continue
 		read -r st ver <"$f"; n=$(basename "$f")
-		out=${fmt//'${Package}'/$n}; out=${out//'${Version}'/$ver}
+		out=${fmt//'${Package}'/$n}; out=${out//'${Version}'/$ver}; out=${out//'${db:Status-Status}'/$st}
 		printf '%b' "$out"
 	done
 fi
@@ -234,8 +237,9 @@ src() {
 	if [[ -f $c && "$(wc -c <"$c")" == "$(wc -c <"$1")" ]]; then echo "$c"; else echo "$1"; fi
 }
 if [[ -n $uris ]]; then
-	for f in "${files[@]}"; do echo "'file:$f' $(basename "$f") $(wc -c <"$f" | tr -d ' ') SHA256:$(shasum -a 256 "$f" | awk '{print $1}')"; done
+	for f in "${files[@]}"; do echo "'${FAKE_URI_PREFIX-file:}$f' $(basename "$f") $(wc -c <"$f" | tr -d ' ') SHA256:$(shasum -a 256 "$f" | awk '{print $1}')"; done
 	[[ -n "${FAKE_URIS:-}" ]] && echo "'http://ports.ubuntu.com/ubuntu-ports/pool/main/x/$FAKE_URIS/${FAKE_URIS}_1.0_arm64.deb' ${FAKE_URIS}_1.0_arm64.deb 1000 SHA256:00"
+	[[ -n "${FAKE_URI_LOCAL:-}" ]] && echo "'$FAKE_URI_LOCAL' $(basename "$FAKE_URI_LOCAL") 1000 SHA256:00"
 	exit 0
 fi
 if [[ -n $sim ]]; then

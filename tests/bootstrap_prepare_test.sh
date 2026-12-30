@@ -128,7 +128,8 @@ export FAKE_LOG="$WORK/calls.log" FAKE_MP="$WORK/mp" OBS_LAB_STATE_DIR="$WORK/st
 
 pass=0 failc=0
 ok() { echo "PASS  $1"; pass=$((pass + 1)); }
-no() { echo "FAIL  $1"; failc=$((failc + 1)); }
+# TEST_FAIL_FAST=1 (set by the mutation suite): stop, exit 1, at the first failure.
+no() { echo "FAIL  $1"; failc=$((failc + 1)); [[ -z "${TEST_FAIL_FAST:-}" ]] || exit 1; }
 check() { if [[ "$2" == yes ]]; then ok "$1"; else no "$1 (rc=$rc): $(tail -n 5 <<<"$out")"; fi; }
 
 if [[ "$(PATH="$SAFE_PATH" command -v multipass)" == "$WORK/bin/multipass" ]]; then ok "closed PATH: only the fake multipass is reachable"

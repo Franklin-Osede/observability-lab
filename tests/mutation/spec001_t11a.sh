@@ -5,9 +5,16 @@
 #
 # Each mutation disables or weakens one check in a copy of the tree (never in
 # the working tree), then runs the listed tests from that copy. A mutation is
-# KILLED when at least one of them fails, SURVIVED otherwise. A mutation whose
-# pattern does not match is reported as NOT APPLIED and counts as a failure.
-# Prints a table: id | mutation | result | failing tests. Exit 0 only if every
+# KILLED when at least one of them reports a failing check (a FAIL line and a
+# nonzero exit), SURVIVED when all pass. A suite that stops without a FAIL line
+# (crash, missing tool) proves nothing: the result is ERROR. ERROR, SURVIVED and
+# NOT APPLIED (the pattern does not match) all count as a failure of this run.
+# One failing check is enough for KILLED, so each run stops there: the suite
+# stops at its first failing check (TEST_FAIL_FAST) and the suites after it are
+# not run. A mutation that SURVIVED went through every check of every listed
+# suite. MUT_FULL=1 runs every suite to its end instead.
+# Prints a table: id | mutation | result | first failing check, per failing
+# suite (does it fail for the reason the mutation is about?). Exit 0 only if every
 # mutation is applied and killed. MUT_DRY=1 only checks that each one applies.
 # MUT_SHARD=I/N (I from 1 to N) runs every N-th mutation, starting at the I-th:
 # the N shards together are the whole suite and may run at the same time.
@@ -27,7 +34,8 @@ shard_i=${BASH_REMATCH[1]} shard_n=${BASH_REMATCH[2]}
 
 # mut ID FILE PERL-SUBSTITUTION "TESTS" DESCRIPTION
 mut() {
-	local id="$1" file="$2" expr="$3" tests="$4" desc="$5" copy="$WORK/$1" t failed=""
+	local id="$1" file="$2" expr="$3" tests="$4" desc="$5" copy="$WORK/$1" t failed="" fast=1 why error=""
+	[[ -z "${MUT_FULL:-}" ]] || fast=""
 	seen=$((seen + 1))
 	(((seen - 1) % shard_n == shard_i - 1)) || return 0
 	total=$((total + 1))
@@ -40,9 +48,16 @@ mut() {
 	fi
 	if [[ -n "${MUT_DRY:-}" ]]; then printf '| %s | %s | applied (dry run) | - |\n' "$id" "$desc"; rm -rf "$copy"; return; fi
 	for t in $tests; do
-		bash "$copy/tests/$t" >"$copy/$t.out" 2>&1 || failed+="$t "
+		TEST_FAIL_FAST=$fast bash "$copy/tests/$t" >"$copy/$t.out" 2>&1 && continue
+		why="$(sed -nE '/^FAIL  /{s/^FAIL +//;s/ \(rc=[0-9]+\):.*//;s/[|]/\//g;p;q;}' "$copy/$t.out")"
+		[[ -n $why ]] || error=1
+		failed+="$t: ${why:-stopped without a FAIL line}; "
+		[[ -z $fast ]] || break
 	done
-	if [[ -n "$failed" ]]; then
+	if [[ -n $error ]]; then
+		printf '| %s | %s | ERROR | %s|\n' "$id" "$desc" "$failed"
+		bad=$((bad + 1))
+	elif [[ -n "$failed" ]]; then
 		printf '| %s | %s | KILLED | %s|\n' "$id" "$desc" "$failed"
 		killed=$((killed + 1))
 	else
@@ -55,7 +70,7 @@ mut() {
 N=node_prepare_test.sh B=bootstrap_prepare_test.sh
 OV=scripts/lib/obsvm.sh GD=scripts/lib/guard.sh BS=scripts/cluster/bootstrap.sh NS=scripts/cluster/node/prepare.sh
 
-echo "| ID | Mutation | Result | Failing tests |"
+echo "| ID | Mutation | Result | First failing check |"
 echo "|---|---|---|---|"
 
 # ---- fixed in-VM commands (obsvm.sh)
@@ -108,7 +123,7 @@ mut D7 $NS 's/\[\[ -n \$want \]\] \|\| refuse "simulated install adds/true || re
 mut D8 $NS 's/\[\[ "\$ver" == "\$want" \]\] \|\| refuse/true || refuse/' "$N $B" "node: version in the simulation not compared"
 mut D9 $NS 's/Purg\\ \*\) refuse "simulated install removes/Purg\\ *) : "simulated install removes/' "$N" "node: a removal in the simulation accepted"
 mut D10 $NS 's/ \|\|\n\t\trefuse "simulated install \[/ || true ||\n\t\trefuse "simulated install [/' "$N $B" "node: the simulated set not compared with the missing packages"
-mut D11 $NS 's/\[\[ -z \$line \]\] \|\| refuse "the install would download/true || refuse "the install would download/' "$N $B" "node: a download in the plan accepted"
+mut D11 $NS 's/\t\t\t\*\) refuse "the install would download: \$line" ;;\n/\t\t\t*) : ;;\n/' "$N $B" "node: a download in the plan accepted"
 mut D12 $NS 's/install -y --no-download --no-install-recommends "\$\{files\[@\]\}"/install -y --no-install-recommends "\${files[@]}"/' "$N $B" "node: real install without --no-download"
 mut D13 $NS 's/\[\[ \$p == hold:\* \]\] \|\| missing\+=\("\$p"\)/missing+=("\${p#hold:}")/' "$N" "node: on a retry the installed packages expected in the plan"
 mut D14 $NS 's/\(\(rc == 0\)\) \|\| die "apt-get install exit/true || die "apt-get install exit/' "$N $B" "node: a failed install not fatal"
@@ -131,7 +146,7 @@ mut D29 $NS 's/\[\[ -z \$fetched \]\] \|\| BAD/true || BAD/' "$N $B" "node: a fe
 mut D30 $NS 's/\t\t\tif \[\[ \$owned == \*" \$p "\* \]\]; then/\t\t\tif true; then/' "$N" "node: a package at its pin accepted without an install by this lab (F2)"
 mut D31 $NS 's/\t\tprintf \x27obs-lab: submitted: %s\\nobs-lab: missing: %s\\n\x27 "\$\*" "\$\{missing\[\*\]\}" >"\$log"\n/\t\t: >"\$log"\n/' "$N $B" "node: install log without the submission record (F2, SF1)"
 mut D32 $NS 's/packages: nothing installed this run; the five are at their pins, installed by an earlier attempt of this step \(its log records the install\), and now held/packages: the five installed from the checked files and held/' "$N" "node: hold-only retry claims an install from the files (F2)"
-mut D33 $NS 's/ \| grep -vE "\^\x27file:"//' "$N $B" "node: a local file: URI taken as a download (F6)"
+mut D33 $NS 's/ \|\| \$uri == "file:\$p" \|\| \$uri == "file:\/\/\$p" \]\] && ok=1/ ]] \&\& ok=1/' "$N $B" "node: a submitted file listed as a file: URI refused (F6)"
 mut S16 $BS 's/\twhile IFS= read -r line; do say "\$vm: P8: \$line"; done <<<"\$report"\n/\t:\n/' "$B" "bootstrap: P8 report discarded (F7)"
 # ---- node script and bootstrap: second review (2026-12-24, SF1-SF4)
 mut D34 $NS 's/\t\t\tif \[\[ \$owned == \*" \$p "\* \]\]; then/\t\t\tif [[ \$owned == *" \${p%=*}="* ]]; then/' "$N" "node: an installed record with another SHA-256 accepted (prefix match) (SF1)"
@@ -159,6 +174,11 @@ mut P28 $NS 's/holds="\$\(apt-mark showhold 2>\/dev\/null\)" \|\| die "report: a
 mut P29 $NS 's/ \|\| die "report: dpkg-query failed to list the installed packages"/ || true/' "$N $B" "node: P8 ignores a failing package list (SF3)"
 mut S17 $BS 's/\twhile IFS= read -r line; do say "\$vm: P8: \$line"; done <<<"\$report"\n/\twhile IFS= read -r line; do\n\t\tsay "\$vm: P8: \$line"\n\t\t[[ \$line != "installed packages:" ]] || break\n\tdone <<<"\$report"\n/' "$B" "bootstrap: P8 inventory rows discarded after the heading (SF4)"
 mut S18 $BS 's/\twhile IFS= read -r line; do say "\$vm: P8: \$line"; done <<<"\$report"\n/\twhile IFS= read -r line; do [[ \$line == "kubectl "* || \$line == "cri-tools "* ]] || say "\$vm: P8: \$line"; done <<<"\$report"\n/' "$B" "bootstrap: P8 inventory rows of kubectl and cri-tools dropped (R3-3)"
+# ---- final review of T11d (2026-12-30)
+mut D53 $NS 's/\$uri == "file:\$p" \|\|/\$uri == file:* ||/' "$N" "node: any file: URI accepted by the download check (F2)"
+mut D54 $NS 's/\$uri == "\$p" \|\|/\$uri == \/* ||/' "$N" "node: any local path accepted by the download check (F2)"
+mut D55 $NS 's/\$uri == "\$p" \|\|/\${uri##*\/} == "\${p##*\/}" ||/' "$N" "node: a file of the same name in another directory accepted by the download check (F2)"
+mut P30 $NS 's/awk \x27\$1 == "installed" \{print/awk \x27{print/' "$N" "node: P8 inventory lists removed packages (F3)"
 # ---- node script (prepare.sh)
 mut P11 $NS 's/BAD\+=\("\$name installed at \$\{st#installed \}, pinned \$ver"\)/TODO+=("\$name")/' "$N $B" "node: package at another version treated as missing"
 mut P12 $NS 's/if \[\[ -n \$audit \]\]; then BAD\+=/if false; then BAD+=/' "$N" "node: unfinished dpkg work ignored"
@@ -175,5 +195,5 @@ mut P25 $NS 's/\[\[ \$CLASS == foreign \]\] && refuse "kernel: \$DETAIL"/:/' "$N
 mut P26 $NS 's/\[\[ \$CLASS == healthy \]\] \|\| fail "packages after the install/true || fail "packages after the install/' "$N" "node: versions and holds not verified after the install"
 
 echo
-echo "mutations: $total, killed: $killed, survived or not applied: $bad"
+echo "mutations: $total, killed: $killed, survived, error or not applied: $bad"
 [[ $bad -eq 0 ]]

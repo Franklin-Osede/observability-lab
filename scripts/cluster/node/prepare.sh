@@ -374,7 +374,7 @@ pin_of() {
 # no upgrade, no removal, no other configuration, no download. Read-only
 # (apt-get -s and --print-uris), with the archive directory of the attempt.
 check_plan() {
-	local missing=() files=() p want line name ver planned=() sim uris
+	local missing=() files=() p want line name ver planned=() sim uris uri ok
 	while [[ $1 != -- ]]; do missing+=("$1"); shift; done
 	shift
 	for p in "$@"; do files+=("$(deb_file "$p")"); done
@@ -402,11 +402,22 @@ check_plan() {
 	done <<<"$sim"
 	[[ "$(printf '%s\n' ${planned[@]+"${planned[@]}"} | sort | xargs)" == "$(printf '%s\n' "${missing[@]}" | sort | xargs)" ]] ||
 		refuse "simulated install [${planned[*]-}] is not exactly the packages not installed yet [${missing[*]}]"
-	# Nothing may be fetched: every URI apt would download is refused. apt
-	# lists a local file with a quoted file: URI; those are allowed.
+	# Nothing may be fetched, and no other file taken: each quoted URI apt
+	# lists must be one of the submitted files, given as PATH, file:PATH or
+	# file://PATH (as in scan_log). The form real apt prints is not checked
+	# yet (T13); any other form is refused.
 	uris="$(LC_ALL=C apt-get "${APT_ARCHIVES[@]}" install --print-uris -qq --no-install-recommends "${files[@]}" 2>&1)" || refuse "download check failed: $(tail -n 1 <<<"$uris")"
-	line="$(grep -E "^'" <<<"$uris" | grep -vE "^'file:" | head -n 1 || true)"
-	[[ -z $line ]] || refuse "the install would download: $line"
+	while IFS= read -r line; do
+		[[ $line == "'"* ]] || continue
+		uri=${line#"'"} ok=""
+		uri=${uri%%"'"*}
+		for p in "${files[@]}"; do [[ $uri == "$p" || $uri == "file:$p" || $uri == "file://$p" ]] && ok=1; done
+		[[ -z $ok ]] || continue
+		case $uri in
+			/* | file:*) refuse "the install would take a local file that was not submitted: $line" ;;
+			*) refuse "the install would download: $line" ;;
+		esac
+	done <<<"$uris"
 }
 
 install_debs() { # PKG=VER=SHA256...
@@ -491,9 +502,11 @@ report() { # PKG=VER...
 	holds="$(apt-mark showhold 2>/dev/null)" || die "report: apt-mark showhold failed"
 	echo "holds: $(xargs <<<"$holds")"
 	if [[ -f "$R/sys/fs/cgroup/cgroup.controllers" ]]; then echo "cgroup: v2"; else echo "cgroup: not v2"; fi
-	list="$(dpkg-query -W -f='${Package} ${Version}\n' 2>/dev/null)" || die "report: dpkg-query failed to list the installed packages"
+	# dpkg also knows removed packages whose configuration files remain
+	# (config-files): only those with status "installed" are listed.
+	list="$(dpkg-query -W -f='${db:Status-Status} ${Package} ${Version}\n' 2>/dev/null)" || die "report: dpkg-query failed to list the installed packages"
 	echo "installed packages:"
-	printf '%s\n' "$list"
+	awk '$1 == "installed" {print $2, $3}' <<<"$list"
 }
 
 cmd="${1:-}"
