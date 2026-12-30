@@ -58,12 +58,13 @@ cache_file() { # PREFIX: path of the cached file for PREFIX
 }
 # The list is compared with the fixture's own: the loop below cannot notice
 # an input missing from LAB_CLUSTER_DEF_FILE_INPUTS.
-if [[ "${LAB_CLUSTER_DEF_FILE_INPUTS[*]}" == "${PIN_INPUTS[*]}" ]]; then ok "file inputs: the five of T10a and the five Kubernetes packages (A4)"; else no "file inputs: ${LAB_CLUSTER_DEF_FILE_INPUTS[*]}"; fi
+if [[ "${LAB_CLUSTER_DEF_FILE_INPUTS[*]}" == "${PIN_INPUTS[*]}" ]]; then ok "file inputs: the four of T10a without the apt key, and the five Kubernetes packages (A4, T11d)"; else no "file inputs: ${LAB_CLUSTER_DEF_FILE_INPUTS[*]}"; fi
 # Same for the pins: the generated cases cannot notice a hash left out of the list.
 missing=""
 for p in "${PIN_INPUTS[@]}"; do [[ " ${LAB_CLUSTER_DEF_PINS[*]} " == *" ${p}_SHA256 "* ]] || missing+="${p}_SHA256 "; done
 if [[ -z "$missing" ]]; then ok "file inputs: the SHA-256 of each one is a required pin"; else no "hashes that are not pins: $missing"; fi
-# Until T11d, every file bootstrap.sh copies to a VM is a file input (A4).
+# Every file bootstrap.sh copies to a VM is a file input (A4; since T11d the
+# five package files, and no apt key).
 used="$(sed -n 's/^\tfor p in \(OBS_[A-Z0-9_ ]*\); do$/\1/p' "$ROOT/scripts/cluster/bootstrap.sh")"
 missing=""
 for p in $used; do [[ " ${LAB_CLUSTER_DEF_FILE_INPUTS[*]} " == *" $p "* ]] || missing+="$p "; done

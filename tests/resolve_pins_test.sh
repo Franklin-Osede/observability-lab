@@ -1290,8 +1290,8 @@ b_success() {
 	g3b
 	local pins="$RD/proposed-pins.env"
 	check "G3b: artefacts downloaded and published, run.ok published" "$(succeeded && echo yes)"
-	check "  cache difference is exactly the ten file inputs" \
-		"$([[ $(listing "$LAB_ROOT/bin/cache" | wc -l | tr -d ' ') == 10 ]] && grep -q 'cache difference: added: \[.*Release.key.*containerd-2.2.1-linux-arm64.tar.gz.*containerd.service.*runc.arm64.*ubuntu-24.04-server-cloudimg-arm64.img\] changed: \[\] removed: \[\]' "$EV" && echo yes)"
+	check "  cache difference is exactly the nine file inputs (no apt key since T11d)" \
+		"$([[ $(listing "$LAB_ROOT/bin/cache" | wc -l | tr -d ' ') == 9 ]] && grep -q 'cache difference: added: \[.*containerd-2.2.1-linux-arm64.tar.gz.*containerd.service.*runc.arm64.*ubuntu-24.04-server-cloudimg-arm64.img\] changed: \[\] removed: \[\]' "$EV" && ! grep -q 'cache difference: added: \[[^]]*Release.key' "$EV" && echo yes)"
 	check "  proposed-pins.env passes the pins parser (48 keys)" \
 		"$(env LAB_ROOT="$LAB_ROOT" bash -c 'source "$1/scripts/lib/cluster-def.sh"; lab_read_cluster_def "$2" pins' _ "$ROOT" "$pins" 2>/dev/null && [[ $(grep -c '^OBS_' "$pins") == 48 ]] && echo yes)"
 	check "  flannel manifest rewritten with the two pinned digests; its hash is the pin" \
@@ -1305,7 +1305,7 @@ b_success() {
 	listing "$LAB_ROOT/bin/cache" >"$C/cache.mid"
 	g3b
 	check "  second G3b: every entry already present, cache unchanged, new evidence file" \
-		"$(succeeded && [[ $(grep -c 'already present' "$EV") == 10 && "$(listing "$LAB_ROOT/bin/cache")" == "$(cat "$C/cache.mid")" && $EV == *-artifacts-2.txt ]] && echo yes)"
+		"$(succeeded && [[ $(grep -c 'already present' "$EV") == 9 && "$(listing "$LAB_ROOT/bin/cache")" == "$(cat "$C/cache.mid")" && $EV == *-artifacts-2.txt ]] && echo yes)"
 }
 # H5: G3a reads a quoted image reference, but the G3b rewrite replaces only
 # unquoted references at the end of the line; the check after the rewrite
@@ -1438,9 +1438,9 @@ b_nocache_success() {
 	rm -rf "$LAB_ROOT/bin/cache"
 	cp "$LAB_ROOT/cluster/obs-cluster.env" "$C/def.before"
 	g3b
-	check "G3b without bin/cache: cache created, the ten file inputs published, run.ok and proposed-pins.env written" \
-		"$(succeeded && [[ -f $RD/proposed-pins.env && $(listing "$LAB_ROOT/bin/cache" | wc -l | tr -d ' ') == 10 ]] &&
-			grep -q 'cache difference: added: \[.*Release.key.*containerd-2.2.1-linux-arm64.tar.gz.*containerd.service.*runc.arm64.*ubuntu-24.04-server-cloudimg-arm64.img\] changed: \[\] removed: \[\]' "$EV" && echo yes)"
+	check "G3b without bin/cache: cache created, the nine file inputs published, run.ok and proposed-pins.env written" \
+		"$(succeeded && [[ -f $RD/proposed-pins.env && $(listing "$LAB_ROOT/bin/cache" | wc -l | tr -d ' ') == 9 ]] &&
+			grep -q 'cache difference: added: \[.*containerd-2.2.1-linux-arm64.tar.gz.*containerd.service.*runc.arm64.*ubuntu-24.04-server-cloudimg-arm64.img\] changed: \[\] removed: \[\]' "$EV" && ! grep -q 'cache difference: added: \[[^]]*Release.key' "$EV" && echo yes)"
 	check "  cluster/obs-cluster.env unchanged" "$(cmp -s "$C/def.before" "$LAB_ROOT/cluster/obs-cluster.env" && echo yes)"
 }
 b_nocache_fail_first() {

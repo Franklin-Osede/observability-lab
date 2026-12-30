@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/cluster/bootstrap.sh prepare and lab_guard_bootstrap
-# prepare (SPEC-001 T11a: FR-009, FR-010, FR-012; AC-001-12 phase closure for
-# apt, AC-001-13 prepare, AC-001-15 prepare). Fake multipass on a closed PATH.
+# prepare (SPEC-001 T11a, T11d: FR-009, FR-010, FR-012; AC-001-12 phase
+# closure for the packages, amendment A4; AC-001-13 prepare, AC-001-15 prepare). Fake multipass on a closed PATH.
 # Each VM has a fake root; `exec ... sudo bash -c CMD` runs the real fixed
 # command (only the three constants of scripts/lib/obsvm.sh are accepted) and
 # the real node script there, with the fake node tools of
@@ -35,6 +35,22 @@ pin_file() { # PREFIX FILE
 }
 pin_file OBS_CONTAINERD "$NODE_TARBALL"
 pin_file OBS_RUNC "$NODE_RUNC"
+# The five package files become fixture .deb files (control fields), re-pinned.
+pin_deb() { # PREFIX NAME
+	local url="PIN_URL_$1" ver f sha
+	ver="$(sed -n "s/^${1}=//p" "$PIN_DEF")"
+	f="$WORK/debs/$(basename "${!url}")"
+	node_deb "$f" "$2" "$ver"
+	sha="$(shasum -a 256 "$f" | awk '{print $1}')"
+	mkdir -p "$LAB_ROOT/bin/cache/$sha"
+	cp "$f" "$LAB_ROOT/bin/cache/$sha/"
+	pins_set "${1}_SHA256" "$sha"
+}
+pin_deb OBS_PKG_KUBEADM kubeadm
+pin_deb OBS_PKG_KUBELET kubelet
+pin_deb OBS_PKG_KUBECTL kubectl
+pin_deb OBS_PKG_CRI_TOOLS cri-tools
+pin_deb OBS_PKG_KUBERNETES_CNI kubernetes-cni
 # shellcheck source=scripts/lib/obsvm.sh
 source "$ROOT/scripts/lib/obsvm.sh"
 export EXP_CHECK="$OBS_NODE_CHECK" EXP_INSTALL="$OBS_NODE_INSTALL" EXP_RUN="$OBS_NODE_RUN" NODEBIN="$NB"
@@ -93,7 +109,7 @@ exec)
 			set -a
 			[[ -f $d/env ]] && source "$d/env"
 			set +a
-			OBS_NODE_ROOT="$d/root" OBS_NODE_UID="${OBS_NODE_UID:-$(id -u)}" PATH="$NODEBIN:/usr/bin:/bin" bash -c "$cmd" "$@"
+			LC_ALL= OBS_NODE_ROOT="$d/root" OBS_NODE_UID="${OBS_NODE_UID:-$(id -u)}" PATH="$NODEBIN:/usr/bin:/bin" bash -c "$cmd" "$@"
 		) || rc=$?
 		if [[ -n $sub && -f $d/flip && "$(cat "$d/flip")" == "$sub" ]]; then echo "obs-lab $n someone-else" >"$d/marker"; fi
 		exit "$rc"
@@ -129,6 +145,8 @@ mkvm() {
 	echo "192.168.64.$((20 + ${#n}))" >"$d/ip"; echo 6.8.0-90-generic >"$d/kernel"
 	if [[ ${2:-own} == own ]]; then echo "obs-lab $n $(token)" >"$d/marker"; else echo "obs-lab $n someone-else" >"$d/marker"; fi
 	node_root_init "$d/root"
+	# A package of the base system, outside the five: P8 must list it too.
+	echo "installed 13ubuntu10" >"$d/root/fake/dpkg/base-files"
 }
 other_vms() { local n; for n in controlplane node01 node02; do mkdir -p "$FAKE_MP/$n"; echo Running >"$FAKE_MP/$n/state"; echo 192.168.252.9 >"$FAKE_MP/$n/ip"; done; }
 reset() {
@@ -143,7 +161,7 @@ run() {
 }
 boot() { run bash "$ROOT/scripts/cluster/bootstrap.sh" "$@"; }
 # A mutating call: a transfer, a node-install, or a node-run of a changing subcommand.
-MUT='^multipass (transfer [^ ]+ |exec [^ ]+ bash-c (node-install|node-run (runtime|kernel|apt-repo|install))$)'
+MUT='^multipass (transfer [^ ]+ |exec [^ ]+ bash-c (node-install|node-run (runtime|kernel|install))$)'
 mutating() { grep -E "$MUT" "$FAKE_LOG" | grep -E "${1:+ $1 }" || true; }
 nmut() { mutating "${1:-}" | grep -c . || true; }
 vm_calls() { grep -cE "^multipass [a-z]+ $1( |$)" "$FAKE_LOG" || true; }
@@ -175,13 +193,27 @@ barrier_order() {
 		END { exit bad }' "$FAKE_LOG"
 }
 check "  every mutating step is preceded by the prepare barrier for its VM" "$(barrier_order >/dev/null && echo yes)"
-check "  P5 candidates runs right before each install, for each VM" \
-	"$(awk '/bash-c node-run/ { split($0, f, " "); vm = f[3]; if ($NF == "install" && prev[vm] != "candidates") bad = 1; prev[vm] = $NF } END { exit bad }' "$FAKE_LOG" && echo yes)"
-check "  no Kubernetes API is contacted (no kubectl anywhere)" "$(! grep -i kubectl "$FAKE_LOG" | grep -qv 'kubectl=' && echo yes)"
+# Amendment A4 (T11d): the packages come from the five files, never from a repository.
+check "  each VM: the five .deb files transferred, no apt key" \
+	"$(for v in cp w1 w2; do [[ "$(grep -cE "^multipass transfer $v [a-z-]+_[0-9.-]+_arm64\.deb$" "$FAKE_LOG")" == 5 ]] || exit 1; done; ! grep -q 'Release.key' "$FAKE_LOG" && echo yes)"
+check "  per VM: one simulation, one download check, one real install with --no-download, each with its attempt's archive directory" \
+	"$([[ "$(grep -cE '^apt-get -o Dir::Cache::Archives=[^ ]+/apt-archives/[^ ]+/ install -s --no-download' "$FAKE_NODE_LOG")" == 3 && "$(grep -cE '^apt-get -o Dir::Cache::Archives=[^ ]+/apt-archives/[^ ]+/ install --print-uris' "$FAKE_NODE_LOG")" == 3 && "$(grep -cE '^apt-get -o DPkg::Lock::Timeout=300 -o Dir::Cache::Archives=[^ ]+/apt-archives/[^ ]+/ install -y' "$FAKE_NODE_LOG")" == 3 && "$(grep -cE '^apt-get .*install -y --no-download --no-install-recommends( /[^ ]+_arm64\.deb){5}$' "$FAKE_NODE_LOG")" == 3 && "$(grep -cE 'install -y' "$FAKE_NODE_LOG")" == 3 ]] && echo yes)"
+check "  no VM gets a Kubernetes repository, key or preferences; apt-cache and apt-get update never run" \
+	"$([[ ! -e $FAKE_MP/cp/root/etc/apt && ! -e $FAKE_MP/w1/root/etc/apt && ! -e $FAKE_MP/w2/root/etc/apt ]] && ! grep -qE '^apt-cache|^apt-get update' "$FAKE_NODE_LOG" && ! grep -rqs 'pkgs.k8s.io' "$FAKE_MP"/*/root/etc && echo yes)"
+check "  none of the four searched options that disable signature verification, in the argument logs or any file of the fake VM roots" \
+	"$(! grep -qiE 'allow-unauthenticated|trusted=yes|AllowUnauthenticated|allow-insecure' "$FAKE_NODE_LOG" "$FAKE_LOG" && ! grep -rqsiE 'allow-unauthenticated|trusted=yes|AllowUnauthenticated|allow-insecure' "$FAKE_MP"/*/root && echo yes)"
+# F7 (review 2026-12-22): P8's record is in the run's output, per VM.
+check "  P8: each VM's report is printed with its prefix (versions, holds, cgroup, package list)" \
+	"$(for v in cp w1 w2; do [[ $out == *"bootstrap: $v: P8: package kubeadm: installed 1.37.2-1.1"* && $out == *"bootstrap: $v: P8: holds: cri-tools kubeadm kubectl kubelet kubernetes-cni"* && $out == *"bootstrap: $v: P8: cgroup: v2"* && $out == *"bootstrap: $v: P8: installed packages:"* ]] || exit 1; done && echo yes)"
+# SF4 (review 2026-12-24): the inventory rows themselves, after the heading,
+# including a package outside the five.
+check "  P8: each VM's inventory rows are printed after the heading (base-files and the five)" \
+	"$(for v in cp w1 w2; do rows="$(sed -n "/^bootstrap: $v: P8: installed packages:\$/,/^bootstrap: $v: prepared\$/p" <<<"$out")"; for r in "base-files 13ubuntu10" "kubeadm 1.37.2-1.1" "kubelet 1.37.2-1.1" "kubectl 1.37.2-1.1" "cri-tools 1.37.0-1.1" "kubernetes-cni 1.7.1-1.1"; do grep -qx "bootstrap: $v: P8: $r" <<<"$rows" || exit 1; done; done && echo yes)"
+check "  no Kubernetes API is contacted (no kubectl call in the host log; the kubectl package file aside)" "$(! grep -iE '(^| )kubectl( |$)' "$FAKE_LOG" && echo yes)"
 
 : >"$FAKE_LOG"; boot prepare
 check "repeat on prepared VMs: OK and zero mutating calls" "$([[ $rc -eq 0 && $(nmut) -eq 0 ]] && echo yes)"
-check "  every step reports healthy, no change" "$([[ "$(grep -c 'healthy, no change' <<<"$out")" == 15 ]] && echo yes)"
+check "  every step reports healthy, no change (P1, P2, P3, P6 on each VM)" "$([[ "$(grep -c 'healthy, no change' <<<"$out")" == 12 ]] && echo yes)"
 
 reset; boot prepare w2 cp
 check "prepare of named VMs keeps the canonical order and skips the others" \
@@ -234,7 +266,7 @@ reset; echo FAKE_INSTALL_CORRUPT=containerd.service >"$FAKE_MP/cp/env"; boot pre
 check "P1: a corrupted root copy fails; what the attempt created is removed" \
 	"$([[ $rc -ne 0 && ! -e $FAKE_MP/cp/root/var/lib/obs-lab && $out == *"P1: install of the files failed"* ]] && echo yes)"
 rm "$FAKE_MP/cp/env"; : >"$FAKE_LOG"; boot prepare
-check "  rerun: P1 installs again and the run completes" "$([[ $rc -eq 0 && $(mutating cp | grep -c transfer) -eq 5 ]] && echo yes)"
+check "  rerun: P1 installs again (script, three runtime files, five packages) and the run completes" "$([[ $rc -eq 0 && $(mutating cp | grep -c transfer) -eq 9 ]] && echo yes)"
 # Ownership and mode (review 2026-12-18), also on the path where P1 is skipped
 # because every hash matches.
 reset; boot prepare; chmod 0757 "$FAKE_MP/cp/root/var/lib/obs-lab/bin"; : >"$FAKE_LOG"; boot prepare
@@ -244,19 +276,39 @@ reset; chmod 0777 "$FAKE_MP/cp/root/var/lib"; boot prepare
 check "P1 on a fresh VM with /var/lib writable by others: refused before any transfer or copy" \
 	"$([[ $rc -eq 4 && $(nmut cp) -eq 0 && ! -e $FAKE_MP/cp/root/var/lib/obs-lab && ! -e $FAKE_MP/cp/root/home/ubuntu/obs-lab-stage ]] && echo yes)"
 
-# ------------------------------------------- P5 and P6 (AC-001-12 apt)
-reset; echo FAKE_CANDIDATE=kubeadm=1.37.3-1.1 >"$FAKE_MP/cp/env"; boot prepare
-check "P5: a kubeadm candidate other than the pin: refused, apt-get install never called" \
-	"$([[ $rc -ne 0 && $out == *"P5 candidates refused: apt-get install not run"* && $(grep -cE '^apt-get .*install -y' "$FAKE_NODE_LOG") -eq 0 && $(vm_calls w1) -eq 0 ]] && echo yes)"
-reset; echo FAKE_CANDIDATE=cri-tools=1.36.0-1.1 >"$FAKE_MP/cp/env"; boot prepare
-check "P5: a cri-tools candidate other than the pin: refused before any install" "$([[ $rc -ne 0 && $(grep -cE '^apt-get .*install -y' "$FAKE_NODE_LOG") -eq 0 ]] && echo yes)"
-reset; echo FAKE_CANDIDATE=kubernetes-cni=1.8.0-1.1 >"$FAKE_MP/cp/env"; boot prepare
-check "P5: a kubernetes-cni candidate other than the pin: refused before any install" "$([[ $rc -ne 0 && $(grep -cE '^apt-get .*install -y' "$FAKE_NODE_LOG") -eq 0 ]] && echo yes)"
+# ------------------------------------ P6 packages (AC-001-12, amendment A4)
+real_installs() { grep -cE '^apt-get .*install -y' "$FAKE_NODE_LOG" || true; }
+p6_refused() { # NAME FAKE_X=value EXPECTED-TEXT
+	reset; echo "$2" >"$FAKE_MP/cp/env"; boot prepare
+	check "P6: $1: refused, apt-get install never run, w1 not contacted" \
+		"$([[ $rc -ne 0 && $out == *"P6 packages refused before the install: apt-get install not run"* && $out == *"$3"* && $(real_installs) -eq 0 && $(vm_calls w1) -eq 0 ]] && echo yes)"
+}
+p6_refused "the simulation adds a package" FAKE_SIM_EXTRA=conntrack "simulated install adds conntrack"
+p6_refused "the simulation shows another kubeadm version" FAKE_SIM_VERSION=kubeadm=1.37.3-1.1 "simulated install of kubeadm is 1.37.3-1.1"
+p6_refused "the simulation omits kubernetes-cni" FAKE_SIM_OMIT=kubernetes-cni "not exactly the packages not installed yet"
+p6_refused "the install would download a package" FAKE_URIS=libc6 "the install would download"
+reset; echo FAKE_NEEDS_DOWNLOAD=libc6 >"$FAKE_MP/cp/env"; boot prepare
+check "P6: simulation clean, the install needs a download: fails, nothing fetched, run stops" \
+	"$([[ $rc -ne 0 && $out == *"cp: P6 packages failed (exit 1)"* && ! -e $FAKE_MP/cp/root/fake/fetched && $(vm_calls w1) -eq 0 && $out != *"OK: prepared"* ]] && echo yes)"
+# F4: a package tool that fails stops the run; nothing is decided from it.
+reset; echo FAKE_DPKG_AUDIT_EXIT=2 >"$FAKE_MP/cp/env"; boot prepare
+check "P6: dpkg --audit fails on cp: the run stops before any install, w1 not contacted" \
+	"$([[ $rc -ne 0 && $out == *"cp: state-packages failed (exit 1)"* && $(real_installs) -eq 0 && $(vm_calls w1) -eq 0 ]] && echo yes)"
+# F5: a fetch despite --no-download (FAIL), then a rerun: refused, not held.
+reset; printf 'FAKE_NEEDS_DOWNLOAD=libc6\nFAKE_APT_IGNORES_NO_DOWNLOAD=1\n' >"$FAKE_MP/cp/env"; boot prepare
+check "P6: apt fetched a package despite --no-download: FAIL (exit 5), run stops" "$([[ $rc -ne 0 && $out == *"cp: P6 packages failed (exit 5)"* && $(vm_calls w1) -eq 0 ]] && echo yes)"
+rm "$FAKE_MP/cp/env"; : >"$FAKE_LOG"; : >"$FAKE_NODE_LOG"; boot prepare
+check "  rerun: refused (exit 4) as foreign, no install, nothing held, w1 not contacted" \
+	"$([[ $rc -eq 4 && $out == *"cp: REFUSED: P6 packages: an earlier install fetched a package"* && $(real_installs) -eq 0 && ! -s $FAKE_MP/cp/root/fake/holds && $(vm_calls w1) -eq 0 ]] && echo yes)"
+# SF3 (review 2026-12-24): a package tool failing during P8 fails the run.
+reset; echo FAKE_DPKG_LIST_FAIL=1 >"$FAKE_MP/cp/env"; boot prepare
+check "P8: the package list fails on cp: the run stops (P8 report failed), nothing of the report printed, w1 not contacted" \
+	"$([[ $rc -ne 0 && $out == *"cp: P8 report failed"* && $out != *"cp: P8:"* && $out != *"cp: prepared"* && $(vm_calls w1) -eq 0 ]] && echo yes)"
 reset; mkdir -p "$FAKE_MP/w1/root/fake/dpkg"; echo "installed 1.7.0-1.1" >"$FAKE_MP/w1/root/fake/dpkg/kubernetes-cni"; boot prepare
 check "P6: kubernetes-cni installed at another version on w1: refused, not repaired" \
 	"$([[ $rc -eq 4 && $out == *"w1: REFUSED: P6 packages: kubernetes-cni installed at 1.7.0-1.1"* && "$(cat "$FAKE_MP/w1/root/fake/dpkg/kubernetes-cni")" == "installed 1.7.0-1.1" ]] && echo yes)"
 reset; echo FAKE_INSTALL_DRIFT=kubelet=1.37.3-1.1 >"$FAKE_MP/cp/env"; boot prepare
-check "P6: apt installed another kubelet (index moved after P5): FAIL, run stops" "$([[ $rc -ne 0 && $out == *"P6 packages failed (exit 5)"* && $(vm_calls w1) -eq 0 ]] && echo yes)"
+check "P6: kubelet at another version after the install: FAIL, run stops" "$([[ $rc -ne 0 && $out == *"P6 packages failed (exit 5)"* && $(vm_calls w1) -eq 0 ]] && echo yes)"
 
 # ------------------------------------- sequence and retry (AC-001-15)
 reset; echo FAKE_APT_PARTIAL=2 >"$FAKE_MP/w1/env"; boot prepare
@@ -266,10 +318,10 @@ rm "$FAKE_MP/w1/env"; : >"$FAKE_LOG"; boot prepare
 check "run 2: zero mutating calls on cp" "$([[ $rc -eq 0 && $(nmut cp) -eq 0 ]] && echo yes)"
 check "  w1 resumes at P6 only (no transfer, runtime, kernel or repo change)" "$([[ "$(mutating w1 | awk '{print $NF}' | xargs)" == "install" ]] && echo yes)"
 check "  w2 is prepared; all three healthy" "$(healthy_root w1 && healthy_root w2 && [[ $out == *"OK: prepared cp w1 w2"* ]] && echo yes)"
-reset; echo FAKE_APT_UPDATE_FAIL=1 >"$FAKE_MP/cp/env"; boot prepare
-rm "$FAKE_MP/cp/env"; : >"$FAKE_LOG"; boot prepare
-check "P4 update failed, rerun: only apt-repo runs again on cp, then the rest" \
-	"$([[ $rc -eq 0 && "$(mutating cp | awk '{print $NF}' | xargs)" == "apt-repo install" ]] && echo yes)"
+reset; echo FAKE_NEEDS_DOWNLOAD=libc6 >"$FAKE_MP/cp/env"; boot prepare
+rm "$FAKE_MP/cp/env"; : >"$FAKE_LOG"; : >"$FAKE_NODE_LOG"; boot prepare
+check "P6 failed for want of a download, rerun: only the install runs again on cp, then the rest" \
+	"$([[ $rc -eq 0 && "$(mutating cp | awk '{print $NF}' | xargs)" == "install" && ! -e $FAKE_MP/cp/root/fake/fetched ]] && healthy_root cp && echo yes)"
 
 # ---------------------------------------- foreign state, cleanup naming
 reset; mkdir -p "$FAKE_MP/w1/root/usr/local/bin"; printf '#!/bin/sh\necho "containerd x v2.1.0 y"\n' >"$FAKE_MP/w1/root/usr/local/bin/containerd"; chmod +x "$FAKE_MP/w1/root/usr/local/bin/containerd"

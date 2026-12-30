@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016 # perl substitutions are single-quoted on purpose: "$" must reach perl literally
-# Mutation tests for SPEC-001 T11a (phase prepare: fixed in-VM commands,
+# Mutation tests for SPEC-001 T11a and T11d (phase prepare: fixed in-VM commands,
 # prepare barrier, bootstrap.sh, node script). Not part of `make check`.
 #
 # Each mutation disables or weakens one check in a copy of the tree (never in
@@ -9,17 +9,27 @@
 # pattern does not match is reported as NOT APPLIED and counts as a failure.
 # Prints a table: id | mutation | result | failing tests. Exit 0 only if every
 # mutation is applied and killed. MUT_DRY=1 only checks that each one applies.
+# MUT_SHARD=I/N (I from 1 to N) runs every N-th mutation, starting at the I-th:
+# the N shards together are the whole suite and may run at the same time.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-total=0 killed=0 bad=0
+total=0 killed=0 bad=0 seen=0
+SHARD=${MUT_SHARD:-1/1}
+if ! [[ $SHARD =~ ^([1-9][0-9]?)/([1-9][0-9]?)$ ]] || ((BASH_REMATCH[1] > BASH_REMATCH[2])); then
+	echo "MUT_SHARD must be I/N with I from 1 to N" >&2
+	exit 2
+fi
+shard_i=${BASH_REMATCH[1]} shard_n=${BASH_REMATCH[2]}
 
 # mut ID FILE PERL-SUBSTITUTION "TESTS" DESCRIPTION
 mut() {
 	local id="$1" file="$2" expr="$3" tests="$4" desc="$5" copy="$WORK/$1" t failed=""
+	seen=$((seen + 1))
+	(((seen - 1) % shard_n == shard_i - 1)) || return 0
 	total=$((total + 1))
 	mkdir -p "$copy"
 	cp -R "$ROOT/scripts" "$ROOT/tests" "$ROOT/cluster" "$ROOT/deploy" "$copy/"
@@ -74,11 +84,9 @@ mut G4 $GD 's/\t\t\tlab_check_obs_names "\$vm" \|\| return 1\n\t\t\tlab_check_ho
 mut G5 $GD 's/\t\t\tvm=\$1\n\t\t\tlab_check_target_identity \|\| return 1\n/\t\t\tvm=\$1\n/' "$B" "barrier prepare: target identity skipped"
 mut G6 $GD 's/\t\t\t\(\(\$# == 1\)\) \|\| \{ lab_bootstrap_die "prepare takes one VM"; return 1; \}\n//' "$B" "barrier prepare: more than one VM accepted"
 # ---- bootstrap.sh
-mut S1 $BS 's/\tbarrier "\$vm" "\$step"\n\tnode_state/\tnode_state/' "$B" "bootstrap: no barrier before P2, P3, P4"
+mut S1 $BS 's/\tbarrier "\$vm" "\$step"\n\tnode_state/\tnode_state/' "$B" "bootstrap: no barrier before P2, P3"
 mut S2 $BS 's/\tbarrier "\$vm" "P6 packages"\n/\t:\n/' "$B" "bootstrap: no barrier before P6"
 mut S3 $BS 's/\tbarrier "\$vm" "P1 files"\n/\t:\n/' "$B" "bootstrap: no barrier before P1"
-mut S4 $BS 's/\tobs_exec "\$vm" prepare\.sh candidates "\$OBS_K8S_APT_REPO" "\$\{PKGS\[@\]\}" \|\| rc=\$\?\n/\trc=0\n/' "$B" "bootstrap: P5 candidates not run before the install"
-mut S5 $BS 's/\t\(\(rc == 0\)\) \|\| \{\n\t\t\(\(rc == 4\)\) && die "\$vm: P5/\ttrue || {\n\t\t((rc == 4)) \&\& die "\$vm: P5/' "$B" "bootstrap: a failed P5 does not stop the install"
 mut S6 $BS 's/if lab_guard_bootstrap delete "\$vm" 2>\/dev\/null; then/if true; then/' "$B" "bootstrap: cleanup named without the delete barrier"
 mut S7 $BS 's/\t\t\tmismatch\) stop_foreign/\t\t\tmismatch) missing+=("\$i") ;;\n\t\t\tnever) stop_foreign/' "$B" "bootstrap: unexpected root content in P1 treated as missing"
 mut S8 $BS 's/\t\tforeign\) stop_foreign "\$vm" "\$step: \$ST_DETAIL" ;;\n/\t\tforeign) ;;\n/' "$B" "bootstrap: foreign state in P2-P4 not stopped by the host"
@@ -86,34 +94,85 @@ mut S9 $BS 's/\t\thealthy\) say "\$vm: \$step: healthy, no change"; return 0 ;;\
 mut S10 $BS 's/for vm in \$\(obs_names\); do \[\[ " \$\* " == \*" \$vm "\* \]\] && targets\+=\("\$vm"\); done/targets=("\$@")/' "$B" "bootstrap: named VMs not put in the canonical order"
 mut S11 $BS 's/\t\thealthy\) say "\$vm: P6 packages: healthy, no change"; return 0 ;;\n/\t\thealthy) ;;\n/' "$B" "bootstrap: healthy packages installed again"
 mut S12 $BS 's/\t\t\tunsafe\) stop_foreign/\t\t\tunsafe) ;;\n\t\t\tnever) stop_foreign/' "$B" "bootstrap: an unsafe root copy in P1 treated as ok"
+mut S13 $BS 's/ OBS_RUNC OBS_PKG_KUBEADM OBS_PKG_KUBELET OBS_PKG_KUBECTL OBS_PKG_CRI_TOOLS OBS_PKG_KUBERNETES_CNI; do/ OBS_RUNC; do/' "$B" "bootstrap: the five package files not copied in P1 (A4)"
+mut S14 $BS 's/obs_exec "\$vm" prepare\.sh install "\$\{PKGF\[@\]\}"/obs_exec "\$vm" prepare.sh install "\${PKGS[@]}"/' "$B" "bootstrap: install given no file hashes (A4)"
+mut S15 $BS 's/\(\(rc == 4\)\) && die "\$vm: P6 packages refused before the install/((rc == 4)) \&\& return 0; die "\$vm: P6 packages refused before the install/' "$B" "bootstrap: a refused install treated as done (A4)"
+# ---- node script: packages from files (amendment A4, T11d)
+mut D1 $NS 's/\[\[ "\$\(sha "\$f"\)" == "\$\{p##\*=\}" \]\] \|\| refuse/true || refuse/' "$N" "node: SHA-256 of the root-owned package copy not checked"
+mut D2 $NS 's/\[\[ -f \$f && ! -L \$f \]\] \|\| refuse "\$name:/[[ -f \$f ]] || refuse "\$name:/' "$N" "node: a link in place of a package copy accepted"
+mut D3 $NS 's/\[\[ "\$got" == "\$\{field#\*=\}" \]\] \|\| refuse/true || refuse/' "$N" "node: control fields not compared"
+mut D4 $NS 's/ "Version=\$ver" "Architecture=\$ARCH"; do/ "Version=\$ver"; do/' "$N" "node: architecture of the package file not checked"
+mut D5 $NS 's/\t\tcheck_plan "\$\{missing\[@\]\}" -- "\$@"\n/\t\t:\n/' "$N $B" "node: no simulated install before the install"
+mut D6 $NS 's/\[\[ \$line =~ \^Inst\\ \[\^\\ \]\+\\ \\\[ \]\] && refuse/false \&\& refuse/' "$N" "node: an upgrade in the simulation accepted"
+mut D7 $NS 's/\[\[ -n \$want \]\] \|\| refuse "simulated install adds/true || refuse "simulated install adds/' "$N $B" "node: another package in the simulation not refused as such"
+mut D8 $NS 's/\[\[ "\$ver" == "\$want" \]\] \|\| refuse/true || refuse/' "$N $B" "node: version in the simulation not compared"
+mut D9 $NS 's/Purg\\ \*\) refuse "simulated install removes/Purg\\ *) : "simulated install removes/' "$N" "node: a removal in the simulation accepted"
+mut D10 $NS 's/ \|\|\n\t\trefuse "simulated install \[/ || true ||\n\t\trefuse "simulated install [/' "$N $B" "node: the simulated set not compared with the missing packages"
+mut D11 $NS 's/\[\[ -z \$line \]\] \|\| refuse "the install would download/true || refuse "the install would download/' "$N $B" "node: a download in the plan accepted"
+mut D12 $NS 's/install -y --no-download --no-install-recommends "\$\{files\[@\]\}"/install -y --no-install-recommends "\${files[@]}"/' "$N $B" "node: real install without --no-download"
+mut D13 $NS 's/\[\[ \$p == hold:\* \]\] \|\| missing\+=\("\$p"\)/missing+=("\${p#hold:}")/' "$N" "node: on a retry the installed packages expected in the plan"
+mut D14 $NS 's/\(\(rc == 0\)\) \|\| die "apt-get install exit/true || die "apt-get install exit/' "$N $B" "node: a failed install not fatal"
+mut D15 $NS 's/\[\[ -z \$LOG_FETCH \]\] \|\| fail/true || fail/' "$N $B" "node: a package fetched despite --no-download accepted"
+mut D16 $NS 's/install -y --no-download --no-install-recommends "\$\{files\[@\]\}" >>"\$log"/install -y --no-download "\${files[@]}" >>"\$log"/' "$N $B" "node: real install without --no-install-recommends"
+mut D17 $NS 's/\tapt-mark hold "\$\{@%%=\*\}" >\/dev\/null\n/\t:\n/' "$N $B" "node: packages not held"
+mut D18 $NS 's/\t\tcheck_files "\$@"\n/\t\t:\n/' "$N" "node: package copies and control fields not checked"
+mut D19 $NS 's/install -s --no-download --no-install-recommends "\$\{files\[@\]\}"/install -s --no-download --no-install-recommends "\${files[@]:1}"/' "$N $B" "node: simulation of four files only"
+# ---- node script: review findings F1-F7 (2026-12-22)
+mut D20 $NS 's/apt-get -o DPkg::Lock::Timeout=300 "\$\{APT_ARCHIVES\[@\]\}" install/apt-get -o DPkg::Lock::Timeout=300 install/' "$N $B" "node: real install with apt's default archive directory (F1)"
+mut D21 $NS 's/\t\tnew_archives\n/\t\tAPT_ARCHIVES=()\n/' "$N $B" "node: no archive directory of its own for the attempt (F1)"
+mut D22 $NS 's/\tmkdir -m 0700 "\$d\/partial"\n//' "$N $B" "node: archive directory without partial/ (F1; the fake requires it as this lab's chosen setup, not as a shown property of real apt)"
+mut D23 $NS 's/\td="\$base\/\$\(date -u \+%Y%m%dT%H%M%SZ\)-\$\$"\n\tmkdir -m 0700 "\$d" \|\|(.*)\n\tmkdir -m 0700 "\$d\/partial"/\td="\$base\/fixed"\n\tmkdir -p -m 0700 "\$d" ||$1\n\tmkdir -p -m 0700 "\$d\/partial"/' "$N" "node: one archive directory reused by every attempt (F1)"
+mut D24 $NS 's/\t\t\tConf\\ \*\)\n/\t\t\tNoConf\\ *)\n/' "$N" "node: configuration lines of the simulation ignored (F3)"
+mut D25 $NS 's/\[\[ "\$ver" == "\$want" \]\] \|\| refuse "simulated configuration/true || refuse "simulated configuration/' "$N" "node: version in a configuration line not compared (F3)"
+mut D26 $NS 's/\telif \(\(arc != 0\)\); then die/\telif false; then die/' "$N $B" "node: dpkg --audit exit status ignored (F4)"
+mut D27 $NS 's/\(\(qrc <= 1\)\) \|\| die/true || die/' "$N" "node: a dpkg-query error taken as not installed (F4)"
+mut D28 $NS 's/holds="\$\(apt-mark showhold 2>\/dev\/null\)" \|\| die "apt-mark showhold failed: holds unknown"/holds="\$(apt-mark showhold 2>\/dev\/null || true)"/' "$N" "node: apt-mark showhold failure ignored (F4)"
+mut D29 $NS 's/\[\[ -z \$fetched \]\] \|\| BAD/true || BAD/' "$N $B" "node: a fetch seen by an earlier attempt forgotten on retry (F5)"
+mut D30 $NS 's/\t\t\tif \[\[ \$owned == \*" \$p "\* \]\]; then/\t\t\tif true; then/' "$N" "node: a package at its pin accepted without an install by this lab (F2)"
+mut D31 $NS 's/\t\tprintf \x27obs-lab: submitted: %s\\nobs-lab: missing: %s\\n\x27 "\$\*" "\$\{missing\[\*\]\}" >"\$log"\n/\t\t: >"\$log"\n/' "$N $B" "node: install log without the submission record (F2, SF1)"
+mut D32 $NS 's/packages: nothing installed this run; the five are at their pins, installed by an earlier attempt of this step \(its log records the install\), and now held/packages: the five installed from the checked files and held/' "$N" "node: hold-only retry claims an install from the files (F2)"
+mut D33 $NS 's/ \| grep -vE "\^\x27file:"//' "$N $B" "node: a local file: URI taken as a download (F6)"
+mut S16 $BS 's/\twhile IFS= read -r line; do say "\$vm: P8: \$line"; done <<<"\$report"\n/\t:\n/' "$B" "bootstrap: P8 report discarded (F7)"
+# ---- node script and bootstrap: second review (2026-12-24, SF1-SF4)
+mut D34 $NS 's/\t\t\tif \[\[ \$owned == \*" \$p "\* \]\]; then/\t\t\tif [[ \$owned == *" \${p%=*}="* ]]; then/' "$N" "node: an installed record with another SHA-256 accepted (prefix match) (SF1)"
+mut D35 $NS 's/\[\[ \$tok =~ \$LOG_TOKEN_RE \]\] \|\|/true ||/' "$N" "node: a malformed submission record (empty SHA-256) accepted as such (SF1)"
+mut D36 $NS 's/\t\t\tif \[\[ \$owned == \*" \$p "\* \]\]; then/\t\t\tif [[ "\$owned \$submitted" == *" \$p "* ]]; then/' "$N" "node: a submission alone (failed attempt) taken as an install by this lab (SF1)"
+mut D37 $NS 's/\tfor log in \$\{LOGS\[@\]\+"\$\{LOGS\[@\]\}"\}; do\n/\tfor log in \${LOGS[@]+"\${LOGS[\${#LOGS[@]} - 1]}"}; do\n/' "$N" "node: only the newest install log read (SF2)"
+mut D38 $NS 's/(mapfile -t lines 2>\/dev\/null <"\$log" \|\| )die "cannot read install log [^\n]*\n/${1}return 0\n/' "$N" "node: an unreadable install log read as clean (SF2)"
+mut D39 $NS 's/\[\[ -n \$ok \|\| -n \$LOG_FETCH \]\] \|\| LOG_FETCH=\$line/[[ -n \$LOG_FETCH ]] || LOG_FETCH=\$line/' "$N" "node: acquisition of a submitted local file taken as a fetch (SF2)"
+mut D40 $NS 's/\t\t\telif \[\[ \$line == Get:\* \]\]; then/\t\t\telif [[ \$line =~ ^Get:[0-9]+\\ [a-z]+:\/\/ ]]; then/' "$N" "node: only plain scheme://  Get: lines taken as a fetch (SF2)"
+mut D41 $NS 's/\t\t\t\[\[ " \$\{missing\[\*\]\} " == \*" \$n "\* \]\] \|\| continue\n/\t\t\ttrue || continue\n/' "$N $B" "node: installed records for packages installed before the attempt (SF1)"
+mut D42 $NS 's/\t\t\t\[\[ " \$\{missing\[\*\]\} " == \*" \$n "\* \]\] \|\| continue\n/\t\t\t[[ " \${missing[*]} " == *" \$n "* \&\& \$rc == 0 ]] || continue\n/' "$N $B" "node: no installed records after a partial apt failure (SF1)"
+mut D43 $NS 's/\[\[ \$st != "installed \$\(cut -d= -f2 <<<"\$p"\)" \]\] \|\| echo "obs-lab: installed:/echo "obs-lab: installed:/' "$N" "node: installed record written without checking the package is at its pin (SF1)"
+mut D44 $NS 's/\t\t\telif \[\[ \$line == "obs-lab: "\* \]\]; then\n\t\t\t\tLOG_BAD=[^\n]*\n//' "$N" "node: records before apt-get returned not refused (SF1)"
+mut D45 $NS 's/\t\tLC_ALL=C DEBIAN_FRONTEND/\t\tDEBIAN_FRONTEND/' "$N $B" "node: real install without LC_ALL=C (SF2)"
+mut D46 $NS 's/sim="\$\(LC_ALL=C apt-get/sim="\$(apt-get/' "$N $B" "node: simulation without LC_ALL=C (SF2)"
+# ---- third review (2026-12-29)
+mut D47 $NS 's/\[\[ \$LOG_MISSING == \*" \$\{tok%%=\*\} "\* \]\] \|\| kept/true; kept/' "$N" "node: an earlier install still counts after a later log found the package missing (R3-1)"
+mut D48 $NS 's/LC_ALL=C sort <<<"\$list"/LC_ALL=C sort -r <<<"\$list"/' "$N" "node: install logs read newest first (R3-1)"
+mut D49 $NS 's/\[\[ -z \$last \|\| \$now > \$last \]\] \|\|/true ||/' "$N" "node: a new log older than the newest one accepted (R3-1)"
+mut D50 $NS 's/ \|\| die "cannot list the install logs in [^\n]*\n/ || true\n/' "$N" "node: a log directory that cannot be listed read as no logs (R3-4)"
+mut D51 $NS 's/\[\[ -d \$d && -x \$d \]\] \|\| die/true || die/' "$N" "node: a log directory hidden by its parent read as no logs (R3-4)"
+mut D52 $NS 's/\[\[ \$\{log##\*\/\} =~ \$LOG_NAME_RE \]\] \|\| die/true || die/' "$N" "node: a log name without a time accepted (R3-1)"
+mut P27 $NS 's/\t\t\t\*\) die "report: dpkg-query failed for/\t\t\t*) echo "package \${p%%=*}: absent" ;; x) die "report: dpkg-query failed for/' "$N" "node: P8 reports a dpkg-query error as absent (SF3)"
+mut P28 $NS 's/holds="\$\(apt-mark showhold 2>\/dev\/null\)" \|\| die "report: apt-mark showhold failed"/holds="\$(apt-mark showhold 2>\/dev\/null)" || true/' "$N" "node: P8 ignores a failing apt-mark showhold (SF3)"
+mut P29 $NS 's/ \|\| die "report: dpkg-query failed to list the installed packages"/ || true/' "$N $B" "node: P8 ignores a failing package list (SF3)"
+mut S17 $BS 's/\twhile IFS= read -r line; do say "\$vm: P8: \$line"; done <<<"\$report"\n/\twhile IFS= read -r line; do\n\t\tsay "\$vm: P8: \$line"\n\t\t[[ \$line != "installed packages:" ]] || break\n\tdone <<<"\$report"\n/' "$B" "bootstrap: P8 inventory rows discarded after the heading (SF4)"
+mut S18 $BS 's/\twhile IFS= read -r line; do say "\$vm: P8: \$line"; done <<<"\$report"\n/\twhile IFS= read -r line; do [[ \$line == "kubectl "* || \$line == "cri-tools "* ]] || say "\$vm: P8: \$line"; done <<<"\$report"\n/' "$B" "bootstrap: P8 inventory rows of kubectl and cri-tools dropped (R3-3)"
 # ---- node script (prepare.sh)
-mut P1 $NS 's/\[\[ "\$cand" == "\$ver" \]\] \|\| refuse/true || refuse/' "$N $B" "node: apt candidate not compared with the pin"
-mut P2 $NS 's/listed_from "\$name" "\$ver" "\$repo" \|\| refuse/true || refuse/' "$N" "node: pinned version not required from the pinned repository"
-mut P3 $NS 's/\[\[ "\$ver" == "\$pinned" \]\] \|\| refuse "simulated/true || refuse "simulated/' "$N" "node: simulated install version not compared"
-mut P4 $NS 's/\t\telif \[\[ \$line == \*"\$host"\* \]\]; then/\t\telif false; then/' "$N" "node: unpinned package from the repository accepted in the plan"
-mut P5 $NS 's/Pin-Priority: 1001/Pin-Priority: 500/' "$N" "node: preferences priority lowered"
-mut P6 $NS 's/\tfor p in "\$@"; do\n\t\t\[\[ \$first == yes \]\]/\tfor p in "\${@:2}"; do\n\t\t[[ \$first == yes ]]/' "$N $B" "node: one package missing from the preferences"
-mut P7 $NS 's/install -y --no-install-recommends "\$@" >"\$log"/install -y "\$@" >"\$log"/' "$N" "node: install without --no-install-recommends"
-mut P8 $NS 's/\tapt-mark hold "\$\{@%%=\*\}" >\/dev\/null\n/\t:\n/' "$N $B" "node: packages not held"
-mut P9 $NS 's/\[\[ " \$line " == \*" \$\{p#\*=\} "\* \]\] \|\| fail/true || fail/' "$N" "node: version of a fetched package not compared"
-mut P10 $NS 's/\[\[ -n \$found \]\] \|\| fail "fetched a package/true || fail "fetched a package/' "$N" "node: unpinned package fetched from the repository accepted"
 mut P11 $NS 's/BAD\+=\("\$name installed at \$\{st#installed \}, pinned \$ver"\)/TODO+=("\$name")/' "$N $B" "node: package at another version treated as missing"
-mut P12 $NS 's/\[\[ -z "\$\(dpkg --audit 2>\/dev\/null\)" \]\] \|\|/true ||/' "$N" "node: unfinished dpkg work ignored"
+mut P12 $NS 's/if \[\[ -n \$audit \]\]; then BAD\+=/if false; then BAD+=/' "$N" "node: unfinished dpkg work ignored"
 mut P13 $NS 's/\[\[ "\$v" == "v\$1" \]\] \|\| BAD/true || BAD/' "$N $B" "node: containerd version not compared"
 mut P14 $NS 's/\[\[ \$CLASS == foreign \]\] && refuse "runtime: \$DETAIL"/:/' "$N" "node: runtime does not refuse foreign state"
 mut P15 $NS 's/\[\[ -z "\$\(swapon --show --noheadings 2>\/dev\/null\)" \]\] \|\|/true ||/' "$N" "node: active swap accepted"
 mut P16 $NS 's/\$\{def\/SystemdCgroup = false\/SystemdCgroup = true\}/\${def}/' "$N" "node: SystemdCgroup not set"
-mut P17 $NS 's/"\$\(sha "\$KEYRING"\)" == "\$ksha" \]\] \|\| BAD/"\$(sha "\$KEYRING")" == "\$(sha "\$KEYRING")" ]] || BAD/' "$N" "node: apt keyring not compared with the pinned key"
-mut P18 $NS 's/echo "deb \[signed-by=\$KEYRING_VM\] \$1 \/"/echo "deb \$1 \/"/' "$N" "node: repository source without signed-by"
 mut P19 $NS 's/CNI_REQUIRED="bridge host-local loopback portmap"/CNI_REQUIRED="bridge host-local loopback"/' "$N" "node: portmap dropped from the required CNI plugins"
 mut P20 $NS 's/! grep -qx \/opt\/cni\/bin\/flannel <<<"\$files" \|\| refuse/true || refuse/' "$N" "node: flannel binary from the package accepted"
 mut P21 $NS 's/<<<"\$dump" \|\|\n\t\trefuse "containerd.s effective CNI/<<<"\$dump" || true ||\n\t\trefuse "containerd effective CNI/' "$N" "node: containerd CNI directory not checked"
-mut P22 $NS 's/apt-get update --error-on=any/apt-get update/' "$N" "node: apt update errors not fatal"
-mut P23 $NS 's/apt-get -o DPkg::Lock::Timeout=300 install/apt-get install/' "$N" "node: no apt lock timeout"
+mut P23 $NS 's/apt-get -o DPkg::Lock::Timeout=300 /apt-get /' "$N" "node: no apt lock timeout"
 mut P24 $NS 's/\[\[ \$CLASS == foreign \]\] && refuse "packages: \$DETAIL"/:/' "$N" "node: install does not refuse foreign package state"
 mut P25 $NS 's/\[\[ \$CLASS == foreign \]\] && refuse "kernel: \$DETAIL"/:/' "$N" "node: kernel does not refuse foreign state"
 mut P26 $NS 's/\[\[ \$CLASS == healthy \]\] \|\| fail "packages after the install/true || fail "packages after the install/' "$N" "node: versions and holds not verified after the install"
-mut P27 $NS 's/awk \x27\/\^  Candidate:\/ && !n\+\+ \{print \$2\}\x27/awk \x27\/^  Candidate:\/ {print \$2; exit}\x27/' "$N" "node: candidate read stops at the first match (SIGPIPE under pipefail)"
 
 echo
 echo "mutations: $total, killed: $killed, survived or not applied: $bad"

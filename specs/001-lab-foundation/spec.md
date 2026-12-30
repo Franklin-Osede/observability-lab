@@ -128,7 +128,7 @@ availability, no additional components.
      input fetched on the host (cloud image, the five Kubernetes package
      files, containerd tarball, containerd systemd unit, runc binary, the
      flannel manifest) is present and its SHA-256 matches (amendment A4;
-     until T11d the Kubernetes apt key is also one of these files).
+     until T11d the Kubernetes apt key was also one of these files).
      One check covers the whole list, so a pin cannot be skipped by omission.
      Container image pins can only be checked for format here; their content
      is checked when pulled by digest (point 2) and at runtime (point 3).
@@ -139,8 +139,9 @@ availability, no additional components.
      packages of the five that are not installed yet, at their pinned
      versions, no other change and no download; the install itself runs with
      downloads disabled; after the install, the installed versions equal the
-     pins and the five packages are held (amendment A4; until T11d, the exact
-     package versions are the apt candidates before the install). Every
+     pins and the five packages are held (amendment A4, implemented by T11d;
+     before T11d the exact package versions were the apt candidates before
+     the install). Every
      container image is pulled by
      digest and its digest compared before use: kubeadm images before
      `kubeadm init`, flannel images before the manifest is applied, the

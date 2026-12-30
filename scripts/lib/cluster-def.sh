@@ -40,10 +40,11 @@ LAB_CLUSTER_DEF_PINS=(
 	OBS_IMG_NETTEST OBS_IMG_NETTEST_ARM64
 )
 # File inputs fetched on the host: PREFIX -> its URL (lab_input_url) and
-# <PREFIX>_SHA256. OBS_K8S_APT_KEY stays one until T11d removes the step of
-# bootstrap.sh that uses it (amendment A4).
+# <PREFIX>_SHA256. The Kubernetes apt key is not one since T11d: the VMs
+# install the five package files and get no repository (amendment A4). Its
+# pins stay, for the provenance of the package hashes and for G3a.
 # shellcheck disable=SC2034 # used by scripts/lib/pins.sh and fetch-inputs.sh
-LAB_CLUSTER_DEF_FILE_INPUTS=(OBS_IMAGE OBS_K8S_APT_KEY OBS_CONTAINERD OBS_CONTAINERD_UNIT OBS_RUNC
+LAB_CLUSTER_DEF_FILE_INPUTS=(OBS_IMAGE OBS_CONTAINERD OBS_CONTAINERD_UNIT OBS_RUNC
 	OBS_PKG_KUBEADM OBS_PKG_KUBELET OBS_PKG_KUBECTL OBS_PKG_CRI_TOOLS OBS_PKG_KUBERNETES_CNI)
 
 # Characters allowed in any value: no quotes, spaces, "$", backticks,

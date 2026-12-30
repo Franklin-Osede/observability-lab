@@ -79,12 +79,12 @@ mut F7 $FE 's/if \[\[ -f "\$dest" && ! -L "\$dest" && /if false \&\& [[ -f "\$de
 mut F8 $FE 's/\[\[ " \$\{LAB_CLUSTER_DEF_FILE_INPUTS\[\*\]\} " == \*" \$p "\* \]\] \|\| die/true || die/' "$F" "fetch: unknown input names accepted"
 # ---- Kubernetes package files (amendment A4)
 mut A1 $CD 's/\n\tOBS_PKG_KUBEADM OBS_PKG_KUBELET OBS_PKG_KUBECTL OBS_PKG_CRI_TOOLS OBS_PKG_KUBERNETES_CNI\)\n/)\n/' "$P" "file inputs: the package files left out"
-mut A2 $CD 's/OBS_IMAGE OBS_K8S_APT_KEY OBS_CONTAINERD OBS_CONTAINERD_UNIT/OBS_IMAGE OBS_CONTAINERD OBS_CONTAINERD_UNIT/' "$P" "file inputs: the apt key removed while bootstrap.sh still copies it"
+mut A2 $CD 's/OBS_IMAGE OBS_CONTAINERD OBS_CONTAINERD_UNIT/OBS_IMAGE OBS_K8S_APT_KEY OBS_CONTAINERD OBS_CONTAINERD_UNIT/' "$P $F" "file inputs: the apt key back as one after T11d"
 mut A3 $CD 's/\n\tOBS_PKG_KUBEADM_SHA256 OBS_PKG_KUBELET_SHA256 OBS_PKG_KUBECTL_SHA256\n/\n/' "$P" "pins: package hashes not required"
 mut A4 $CD 's/name=cri-tools/name=cri_tools/' "$P" "package URL: wrong package name"
 mut A5 $CD 's/\$\{!1\}_arm64\.deb"/\$\{!1\}_amd64.deb"/' "$P" "package URL: another architecture"
 mut A6 $CD 's/OBS_PKG_\*\) lab_def_url_host OBS_K8S_APT_REPO/OBS_PKG_*) lab_def_url_host OBS_RUNC_URL/' "$F" "fetch: package initial host taken from another input"
-mut A7 $FE 's/OBS_K8S_APT_KEY \| OBS_PKG_\*\) echo/OBS_K8S_APT_KEY) echo/' "$F" "fetch: no redirect host for the packages"
+mut A7 $FE 's/\tOBS_PKG_\*\) echo "prod-cdn/\tOBS_PKG_NONE) echo "prod-cdn/' "$F" "fetch: no redirect host for the packages"
 mut A8 $FE 's/OBS_CONTAINERD \| OBS_RUNC\) echo/OBS_CONTAINERD | OBS_RUNC | OBS_PKG_*) echo/' "$F" "fetch: GitHub redirect hosts accepted for the packages"
 # ---- bootstrap barrier (guard.sh)
 mut B1 $GD 's/\t\tcreate\)\n\t\t\tlab_check_target_identity \|\| return 1\n/\t\tcreate)\n/' "$V" "barrier create: target identity skipped"
