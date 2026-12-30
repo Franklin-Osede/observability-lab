@@ -214,7 +214,9 @@ obs-w2 in that order, containerd, runc and the containerd unit, the kernel
 modules and sysctls Kubernetes needs, and the five pinned packages
 (kubeadm, kubelet, kubectl, cri-tools, kubernetes-cni) from their cached
 `.deb` files, held. It has been run only against fake tools;
-the first run on real VMs is part of T13 and needs approval. How it is kept
+the first run on real VMs is part of T13 and needs approval. An earlier run
+on one VM only is proposed, not approved
+([plan](specs/001-lab-foundation/single-vm-prepare.md)). How it is kept
 safe:
 
 - the prepare barrier runs before every step that changes a VM: owned,
