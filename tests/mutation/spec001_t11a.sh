@@ -7,7 +7,12 @@
 # the working tree), then runs the listed tests from that copy. A mutation is
 # KILLED when at least one of them fails, SURVIVED otherwise. A mutation whose
 # pattern does not match is reported as NOT APPLIED and counts as a failure.
-# Prints a table: id | mutation | result | failing tests. Exit 0 only if every
+# One failing check is enough for KILLED, so each run stops there: the suite
+# stops at its first failing check (TEST_FAIL_FAST) and the suites after it are
+# not run. A mutation that SURVIVED went through every check of every listed
+# suite. MUT_FULL=1 runs every suite to its end instead.
+# Prints a table: id | mutation | result | first failing check, per failing
+# suite (does it fail for the reason the mutation is about?). Exit 0 only if every
 # mutation is applied and killed. MUT_DRY=1 only checks that each one applies.
 # MUT_SHARD=I/N (I from 1 to N) runs every N-th mutation, starting at the I-th:
 # the N shards together are the whole suite and may run at the same time.
@@ -27,7 +32,8 @@ shard_i=${BASH_REMATCH[1]} shard_n=${BASH_REMATCH[2]}
 
 # mut ID FILE PERL-SUBSTITUTION "TESTS" DESCRIPTION
 mut() {
-	local id="$1" file="$2" expr="$3" tests="$4" desc="$5" copy="$WORK/$1" t failed=""
+	local id="$1" file="$2" expr="$3" tests="$4" desc="$5" copy="$WORK/$1" t failed="" fast=1 why
+	[[ -z "${MUT_FULL:-}" ]] || fast=""
 	seen=$((seen + 1))
 	(((seen - 1) % shard_n == shard_i - 1)) || return 0
 	total=$((total + 1))
@@ -40,7 +46,10 @@ mut() {
 	fi
 	if [[ -n "${MUT_DRY:-}" ]]; then printf '| %s | %s | applied (dry run) | - |\n' "$id" "$desc"; rm -rf "$copy"; return; fi
 	for t in $tests; do
-		bash "$copy/tests/$t" >"$copy/$t.out" 2>&1 || failed+="$t "
+		TEST_FAIL_FAST=$fast bash "$copy/tests/$t" >"$copy/$t.out" 2>&1 && continue
+		why="$(sed -nE '/^FAIL  /{s/^FAIL +//;s/ \(rc=[0-9]+\):.*//;s/[|]/\//g;p;q;}' "$copy/$t.out")"
+		failed+="$t: ${why:-stopped without a FAIL line}; "
+		[[ -z $fast ]] || break
 	done
 	if [[ -n "$failed" ]]; then
 		printf '| %s | %s | KILLED | %s|\n' "$id" "$desc" "$failed"
@@ -55,7 +64,7 @@ mut() {
 N=node_prepare_test.sh B=bootstrap_prepare_test.sh
 OV=scripts/lib/obsvm.sh GD=scripts/lib/guard.sh BS=scripts/cluster/bootstrap.sh NS=scripts/cluster/node/prepare.sh
 
-echo "| ID | Mutation | Result | Failing tests |"
+echo "| ID | Mutation | Result | First failing check |"
 echo "|---|---|---|---|"
 
 # ---- fixed in-VM commands (obsvm.sh)

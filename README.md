@@ -203,6 +203,10 @@ make test-bootstrap-prepare   # bootstrap.sh prepare and its barrier, fake multi
 make test-mutation-t11a       # mutation tests (slow, not in make check)
 ```
 
+The mutation suite stops each mutated run at its first failing check and
+prints that check. `MUT_SHARD=1/4 make test-mutation-t11a` runs one of four
+parts, which can run at the same time; `MUT_FULL=1` runs every test to its end.
+
 `scripts/cluster/bootstrap.sh prepare` installs, on obs-cp, obs-w1 and
 obs-w2 in that order, containerd, runc and the containerd unit, the kernel
 modules and sysctls Kubernetes needs, and the five pinned packages
