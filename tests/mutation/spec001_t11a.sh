@@ -5,8 +5,10 @@
 #
 # Each mutation disables or weakens one check in a copy of the tree (never in
 # the working tree), then runs the listed tests from that copy. A mutation is
-# KILLED when at least one of them fails, SURVIVED otherwise. A mutation whose
-# pattern does not match is reported as NOT APPLIED and counts as a failure.
+# KILLED when at least one of them reports a failing check (a FAIL line and a
+# nonzero exit), SURVIVED when all pass. A suite that stops without a FAIL line
+# (crash, missing tool) proves nothing: the result is ERROR. ERROR, SURVIVED and
+# NOT APPLIED (the pattern does not match) all count as a failure of this run.
 # One failing check is enough for KILLED, so each run stops there: the suite
 # stops at its first failing check (TEST_FAIL_FAST) and the suites after it are
 # not run. A mutation that SURVIVED went through every check of every listed
@@ -32,7 +34,7 @@ shard_i=${BASH_REMATCH[1]} shard_n=${BASH_REMATCH[2]}
 
 # mut ID FILE PERL-SUBSTITUTION "TESTS" DESCRIPTION
 mut() {
-	local id="$1" file="$2" expr="$3" tests="$4" desc="$5" copy="$WORK/$1" t failed="" fast=1 why
+	local id="$1" file="$2" expr="$3" tests="$4" desc="$5" copy="$WORK/$1" t failed="" fast=1 why error=""
 	[[ -z "${MUT_FULL:-}" ]] || fast=""
 	seen=$((seen + 1))
 	(((seen - 1) % shard_n == shard_i - 1)) || return 0
@@ -48,10 +50,14 @@ mut() {
 	for t in $tests; do
 		TEST_FAIL_FAST=$fast bash "$copy/tests/$t" >"$copy/$t.out" 2>&1 && continue
 		why="$(sed -nE '/^FAIL  /{s/^FAIL +//;s/ \(rc=[0-9]+\):.*//;s/[|]/\//g;p;q;}' "$copy/$t.out")"
+		[[ -n $why ]] || error=1
 		failed+="$t: ${why:-stopped without a FAIL line}; "
 		[[ -z $fast ]] || break
 	done
-	if [[ -n "$failed" ]]; then
+	if [[ -n $error ]]; then
+		printf '| %s | %s | ERROR | %s|\n' "$id" "$desc" "$failed"
+		bad=$((bad + 1))
+	elif [[ -n "$failed" ]]; then
 		printf '| %s | %s | KILLED | %s|\n' "$id" "$desc" "$failed"
 		killed=$((killed + 1))
 	else
@@ -189,5 +195,5 @@ mut P25 $NS 's/\[\[ \$CLASS == foreign \]\] && refuse "kernel: \$DETAIL"/:/' "$N
 mut P26 $NS 's/\[\[ \$CLASS == healthy \]\] \|\| fail "packages after the install/true || fail "packages after the install/' "$N" "node: versions and holds not verified after the install"
 
 echo
-echo "mutations: $total, killed: $killed, survived or not applied: $bad"
+echo "mutations: $total, killed: $killed, survived, error or not applied: $bad"
 [[ $bad -eq 0 ]]
