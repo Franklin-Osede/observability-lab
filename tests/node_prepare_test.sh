@@ -359,6 +359,28 @@ for u in file:// ""; do
 	ready; node FAKE_URI_PREFIX="$u" install "${PKGF[@]}"
 	check "install: the download check lists the five files as '${u}PATH': accepted, installed" "$([[ $rc -eq 0 && $(apt_installs) -eq 1 ]] && echo yes)"
 done
+# Review of 2bf5bb0 (2026-12-30), F1: the download check fails closed. Every
+# line on stdout must be a URI record of a submitted file. The fake prints the
+# five valid records first, so each case also shows that the lines after them
+# are checked before the install.
+NOREC="the download check printed a line that is not a URI record: "
+sim_case "is clean, but an indented record of another local file follows the five" "$NOREC'  'file:/srv/other/x.deb' x.deb 1000 SHA256:00'" FAKE_URIS_LINE="  'file:/srv/other/x.deb' x.deb 1000 SHA256:00"
+sim_case "is clean, but an indented download follows the five" "$NOREC'	'http://ports.ubuntu.com/x.deb' x.deb 1000 SHA256:00'" FAKE_URIS_LINE="	'http://ports.ubuntu.com/x.deb' x.deb 1000 SHA256:00"
+sim_case "is clean, but a record of a submitted file has no name and size" "$NOREC''file:" FAKE_URIS_LINE="'file:@FILE@'"
+sim_case "is clean, but a record of a submitted file has no closing quote" "$NOREC''file:" FAKE_URIS_LINE="'file:@FILE@ kubeadm.deb 1000 SHA256:00"
+sim_case "is clean, but a record of a submitted file has more text after it" "$NOREC''file:" FAKE_URIS_LINE="'file:@FILE@' kubeadm.deb 1000 SHA256:00 'http://ports.ubuntu.com/x.deb'"
+sim_case "is clean, but the download check prints some other line" "$NOREC'Need to get 5 MB of archives.'" FAKE_URIS_LINE="Need to get 5 MB of archives."
+sim_case "is clean, but a valid record of another local file follows the five" "$OTHER'file:/srv/other/x.deb' x.deb 1000 SHA256:00" FAKE_URIS_LINE="'file:/srv/other/x.deb' x.deb 1000 SHA256:00"
+sim_case "is clean, but the download check exits 100 after five valid records" "download check failed: " FAKE_URIS_EXIT=100
+sim_case "is clean, but the download check fails with a message on stderr" "download check failed: E: broken" FAKE_URIS_EXIT=100 FAKE_URIS_STDERR="E: broken"
+check "  its output is kept: simulation, records, stderr" \
+	"$([[ "$(cat "$R"/var/lib/obs-lab/log/plan-*.uris-stderr.txt)" == "E: broken" && "$(grep -c '^Inst ' "$R"/var/lib/obs-lab/log/plan-*.simulate.txt)" == 5 && "$(grep -c "^'file:" "$R"/var/lib/obs-lab/log/plan-*.uris.txt)" == 5 ]] && echo yes)"
+ready; node FAKE_URIS_EMPTY=1 install "${PKGF[@]}"
+check "install: the download check lists nothing (nothing to fetch): accepted, installed" "$([[ $rc -eq 0 && $(apt_installs) -eq 1 ]] && echo yes)"
+ready; node FAKE_URIS_LINE="'file:@FILE@' kubeadm.deb 1000 " install "${PKGF[@]}"
+check "install: a record without a hash, for a submitted file: accepted, installed" "$([[ $rc -eq 0 && $(apt_installs) -eq 1 ]] && echo yes)"
+ready; node FAKE_URIS_STDERR="W: some warning" install "${PKGF[@]}"
+check "install: a warning on stderr only: shown, not judged, installed" "$([[ $rc -eq 0 && $(apt_installs) -eq 1 && $out == *"packages: download check, apt stderr: W: some warning"* ]] && echo yes)"
 # F3 (review 2026-12-22): configuration lines. The fake lists one Conf line
 # per package installed (so every passing install above had five).
 sim_case "configures a package outside the install" "simulated install configures unrelated, which is not one of the packages to install" FAKE_SIM_CONF=unrelated=1

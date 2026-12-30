@@ -60,6 +60,7 @@ closure) do not change.
 | The simulated install omits one of the five that is not installed yet, shows another version, or adds, upgrades or removes any other package | Refused before the install |
 | The simulated install would download a package | Refused before the install |
 | The download check lists a local file that is not one of the five submitted files, including one of the same name in another directory (added 2026-12-30, final review F2) | Refused before the install; the real install is not run |
+| The download check prints a line that is not a well-formed record of a submitted file (indented, malformed, any other text), also after five valid records, or exits nonzero after valid output (added 2026-12-30, review of 2bf5bb0) | Refused before the install; the real install is not run. Empty output, or a warning on stderr only, is accepted; the warning is shown |
 | The simulated install configures a package outside the install, or one at another version (added 2026-12-22, review F3) | Refused before the install |
 | apt's archive directory holds an archive of the same name and size as a checked file, with other content (added 2026-12-22, review F1) | The checked file is the one installed: each attempt uses a new, empty archive directory for the simulation, the download check and the install |
 | `dpkg --audit`, `dpkg-query` or `apt-mark showhold` fails (added 2026-12-22, review F4) | The step stops with an error before any install; the failure is never read as "nothing unfinished" or "not installed" |
