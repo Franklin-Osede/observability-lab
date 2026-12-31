@@ -98,7 +98,7 @@ mut B8 $GD 's/obs_check_ip "\$vm" "\$info" \|\| \{ lab_bootstrap_die/true || { l
 mut B9 $GD 's/\[\[ "\$seen" != \*" \$n "\* \]\] \|\|/true ||/' "$V" "names: a VM named twice accepted"
 # ---- VM helpers (obsvm.sh)
 mut O1 $OV 's/if ! out="\$\(multipass list --format json 2>\/dev\/null\)"; then/out="\$(multipass list --format json 2>\/dev\/null)"; if false; then/' "$V" "inventory: multipass list failure ignored"
-mut O2 $OV 's/if ! jq -e .\(\.list \| type\) == "array"/if ! jq -e '"'"'true or (.list | type) == "array"/' "$V" "inventory: structure not validated"
+mut O2 $OV 's/! jq -e .\(\.list \| type\) == "array"/! jq -e '"'"'true or (.list | type) == "array"/' "$V" "inventory: structure not validated"
 mut O3 $OV 's/\n\t\tand \(\(\.list \| map\(\.name\) \| length\) == \(\.list \| map\(\.name\) \| unique \| length\)\)//' "$V" "inventory: duplicate names accepted"
 mut O4 $OV 's/if \(\(rc != 0\)\); then OBS_CLASS=unverifiable/if ((rc != 0)); then OBS_CLASS=unmarked/' "$V" "classify: read failure reported as unmarked"
 mut O5 $OV 's/if \[\[ "\$state" != Running \]\]; then/if false; then/' "$V" "classify: stopped VMs not distinguished"

@@ -267,7 +267,7 @@ check "leftover lock blocks delete-own too" "$([[ $rc -ne 0 && $(calls) -eq 0 &&
 # ---- inventory
 reset; FAKE_LIST_FAIL=1 vms create
 check "inventory fails: failure, not 'absent'; zero mutating calls" "$([[ $rc -ne 0 && $(mutating) -eq 0 && $out == *"treated as a failure, not as absent"* ]] && echo yes)"
-for raw in '{"list":null}' '{"list":{}}' '{"list":[{"state":"Running"}]}' '{"list":[{"name":"cp","state":"Running"},{"name":"cp","state":"Stopped"}]}' 'not json' \
+for raw in '{"list":[{"name":"w1","state":"Running"}]} {"list":[]}' '{"list":null}' '{"list":{}}' '{"list":[{"state":"Running"}]}' '{"list":[{"name":"cp","state":"Running"},{"name":"cp","state":"Stopped"}]}' 'not json' \
 	'{"list":[{"name":"w1","state":""}]}' '{"list":[{"name":"","state":"Running"}]}'; do
 	reset; FAKE_LIST_RAW="$raw" vms create
 	check "inventory $raw: failure, zero mutating calls" "$([[ $rc -ne 0 && $(mutating) -eq 0 && $out == *"not a valid list"* ]] && echo yes)"
@@ -304,6 +304,8 @@ check "create w1: only w1 launched and verified; cp and w2 stay absent" \
 check "  one intent entry, for w1" "$([[ "$(awk '{print $3, $4}' "$OBS_LAB_STATE_DIR/intents.log")" == "launch w1" ]] && echo yes)"
 : >"$FAKE_LOG"; vms create w1
 check "  repeated: zero mutating calls, says w1 is owned and healthy" "$([[ $rc -eq 0 && $(mutating) -eq 0 && $out == *"owned and healthy: w1: nothing to do"* ]] && echo yes)"
+reset; vms create "cp w1"
+check "create: two names in one argument refused before calls or state creation" 	"$([[ $rc -ne 0 && $(calls) -eq 0 && ! -e "$OBS_LAB_STATE_DIR" ]] && echo yes)"
 reset; vms create w2 cp
 check "create w2 cp: those two, in the fixed order" "$([[ $rc -eq 0 && "$(launched)" == "cp w2" && ! -e $FAKE_MP/w1 ]] && echo yes)"
 for c in "node01|'node01' is not one of" "w1 node01|'node01' is not one of" "w1 w1|named twice" "|'' is not one of"; do

@@ -107,7 +107,8 @@ obs_inventory() {
 		obs_err "cannot read the multipass inventory (multipass list failed): treated as a failure, not as absent"
 		return 1
 	fi
-	if ! jq -e '(.list | type) == "array"
+	if ! jq -es 'length == 1' <<<"$out" >/dev/null 2>&1 ||
+		! jq -e '(.list | type) == "array"
 		and all(.list[]; type == "object" and (.name | type) == "string" and (.state | type) == "string")
 		and all(.list[]; (.name | length) > 0 and (.state | length) > 0)
 		and ((.list | map(.name) | length) == (.list | map(.name) | unique | length))' <<<"$out" >/dev/null 2>&1; then
