@@ -280,7 +280,7 @@ c_unreadable() { stops "a path of the snapshot cannot be read" 60-lab-a "expecte
 c_write() {
 	SVR_TREE="$C/tree"; cp -R "$TREE" "$SVR_TREE"
 	svr 'FAKE_HOOK=single-vm idle@@chmod 500 '"$SVR_TREE"'/bin/single-vm/*'
-	check "the evidence directory becomes unwritable: stopped, not a pass" "$([[ $rc -eq 1 && $out == *"STOPPED at 30-idle: "* && $out == *"cannot write RESULT.txt"* && $out != *PASSED* ]] && echo yes)"
+	check "the evidence directory becomes unwritable: stop on the failed exit-file write" "$([[ $rc -eq 1 && $out == *"STOPPED at 30-idle: cannot write the evidence file 30-idle.exit"* && $out == *"cannot write RESULT.txt"* && $out != *PASSED* ]] && echo yes)"
 	check "  prepare not run, w1 kept" "$(! grep -q '^transfer' "$FAKE_LOG" && [[ -d $FAKE_MP/w1 ]] && echo yes)"
 	chmod 700 "$SVR_TREE"/bin/single-vm/*; unset SVR_TREE
 }
