@@ -132,9 +132,11 @@ their difference is recorded in file 68 and read in the review.
   same ownership rule. Keep the VM and report. A fix changes the code, the
   fakes and the tests on a branch with its own review; a new run needs a new
   approval and a newly created VM.
-- **Interruption** (Ctrl-C, TERM, HUP): nothing more is read in the VM, because
+- **Interruption** (Ctrl-C, TERM, HUP) sends TERM to the host workflow and
+  its Multipass client as a separate process group. Do not retry or inspect
+  the guest automatically. Even if the client exits,
   a launch, apt or dpkg may still be running there. `kill -9` or a power loss
-  leaves no `RESULT.txt`: a run without one did not pass.
+  can leave no `RESULT.txt`. A run without one did not pass.
 - **Lock:** a lock left in `~/.local/state/obs-lab` does not show whether a
   command still runs. Remove it by hand only after checking for lab commands on
   the Mac and package tools in the VM.

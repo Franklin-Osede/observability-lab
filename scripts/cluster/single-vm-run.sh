@@ -55,16 +55,26 @@ stop() {
 	result "STOPPED at $STEP: $*"
 	# What can still be read safely; each part on its own, failures recorded.
 	if [[ $TOUCHED == yes ]]; then
-		(IN_STOP=yes; inventory 90-after-stop-inventory) || true
-		(IN_STOP=yes; vm_read 91-after-stop-idle 0 "$G_IDLE") || true
-		(IN_STOP=yes; vm_read 92-after-stop-logs 0 "$G_LOGS") || true
+		IN_STOP=yes
+		(inventory 90-after-stop-inventory) || true
+		(vm_read 91-after-stop-idle 0 "$G_IDLE") || true
+		(vm_read 92-after-stop-logs 0 "$G_LOGS") || true
 	fi
 	kept
 	exit 1
 }
 # After a signal nothing is read in the VM: work there may still be running.
+worker="" starting=no pending=no
 interrupted() {
+	if [[ $starting == yes ]]; then pending=yes; return; fi
 	trap '' INT TERM HUP
+	if [[ -n $worker ]]; then
+		# Only our own job group, including any foreground Multipass client.
+		kill -TERM -- "-$worker" 2>/dev/null || true
+		STEP=unknown
+		[[ ! -f $EV/step.txt ]] || STEP="$(<"$EV/step.txt")"
+		[[ ! -e $EV/20-create.cmd ]] || TOUCHED=yes
+	fi
 	ENDED=yes
 	echo "single-vm: INTERRUPTED at $STEP" >&2
 	result "INTERRUPTED at $STEP"
@@ -83,11 +93,15 @@ seal() {
 	rows="$(cd "$EV" && shasum -a 256 -- "$@")" || stop "cannot hash $*"
 	manifest+="$rows"$'\n'
 }
+step() {
+	STEP=$1
+	[[ $IN_STOP == yes ]] || printf '%s\n' "$STEP" >|"$EV/step.txt" || stop "cannot record current step"
+}
 # observe NAME EXPECTED-EXIT COMMAND...: sets OUT to its standard output.
 observe() {
 	local n=$1 want=$2 rc=0
 	shift 2
-	STEP=$n
+	step "$n"
 	say "$n"
 	put "$n.cmd" "$*"
 	"$@" </dev/null >"$EV/$n.out" 2>"$EV/$n.err" || rc=$?
@@ -101,7 +115,7 @@ has_line() { grep -qxF -- "$1" <<<"$OUT" || stop "no line '$1'"; }
 
 # inventory NAME: sets OTHERS, "name state" of every VM except obs-w1.
 inventory() {
-	STEP=$1
+	step "$1"
 	obs_inventory || stop "the VM inventory cannot be read"
 	put "$1.json" "$OBS_INVENTORY"
 	seal "$1.json"
@@ -117,7 +131,7 @@ owned() {
 vm_read() {
 	local n=$1 want=$2 script=$3
 	shift 3
-	STEP=$n
+	step "$n"
 	owned || stop "ownership of $VM is not proven now ($OBS_CLASS): nothing read in it"
 	observe "$n" "$want" multipass exec "$VM" -- sudo bash -c "$script" obs-lab "$@"
 	[[ $script == "$G_AUDIT" || -n $OUT ]] || stop "empty guest observation"
@@ -215,6 +229,14 @@ state: $(obs_state_display)"
 
 seal run.txt
 
+# Wait on a dedicated process group. Bash defers signal traps while a
+# foreground command runs, but interrupts wait immediately. Keep descendants
+# in this group, including inventory reads and the stop diagnostics.
+set -m
+starting=yes
+(
+set +m
+trap - EXIT INT TERM HUP
 # 1. Host, read-only
 observe 10-multipass-version 0 multipass version
 observe 11-disk 0 df -Pk "$ROOT"
@@ -310,12 +332,26 @@ seal 68-system-changes.txt
 # 7. The other VMs
 others_unchanged 70-inventory-after
 if ! obs_inv_has "$VM" || ! owned; then stop "$VM missing or ownership not proven at finish"; fi
-STEP=result
+step result
+seal step.txt
 printf '%s' "$manifest" >"$EV.sha256" || stop "cannot write the checksums of the evidence"
 saved="$(cat "$EV.sha256")" || stop "cannot read the checksums"
 [[ $saved == "${manifest%$'\n'}" ]] || stop "incomplete checksum file"
 (cd "$EV" && shasum -a 256 -c "$EV.sha256" >/dev/null) ||
 	stop "evidence missing or changed"
+) &
+worker=$!
+starting=no
+set +m
+[[ $pending == no ]] || interrupted
+rc=0
+wait "$worker" || rc=$?
+worker=""
+STEP=result
+if ((rc != 0)); then
+	[[ ! -e $EV/RESULT.txt ]] || ENDED=yes
+	exit "$rc"
+fi
 # The last write, and checked: a pass exists only when RESULT.txt says so.
 put RESULT.txt "PASSED: every check of this script held on $VM at $rev"
 ENDED=yes

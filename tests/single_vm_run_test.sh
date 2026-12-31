@@ -149,7 +149,7 @@ svr() { # [VAR=value...] [-- ARGS]: default argument: the committed revision
 	while (($#)) && [[ $1 != -- ]]; do e+=("$1"); shift; done
 	(($# == 0)) || { shift; a=("$@"); }
 	rc=0
-	out="$(env HOME="$C/home" PATH="$SAFE_PATH" TMPDIR="$WORK/tmp" ${e[@]+"${e[@]}"} bash "${SVR_TREE:-$TREE}/scripts/cluster/single-vm-run.sh" ${a[@]+"${a[@]}"} 2>&1)" || rc=$?
+	out="$(env HOME="$C/home" PATH="$SAFE_PATH" TMPDIR="$WORK/tmp" ${e[@]+"${e[@]}"} bash -c 'export FAKE_RUNNER_PID=$$; exec bash "$@"' _ "${SVR_TREE:-$TREE}/scripts/cluster/single-vm-run.sh" ${a[@]+"${a[@]}"} 2>&1)" || rc=$?
 	EVD="$(sed -nE 's/^single-vm: .*Evidence: (.*)$/\1/p' <<<"$out" | head -n 1)"
 	[[ -z $EVD ]] || EVD="${SVR_TREE:-$TREE}/$EVD"
 }
@@ -223,10 +223,10 @@ c_lost() {
 	stops "w1 disappears at final inventory" 70-inventory-after "missing or ownership" FAKE_HOOK_AT=2 'FAKE_HOOK=single-vm snapshot\] 0@@touch "$M/lose-next"'
 }
 c_missing() {
-	stops "an earlier observation disappears" result "evidence missing or changed" 'FAKE_HOOK=single-vm tools@@rm "$PWD/bin/single-vm/"*"-$PPID/11-disk.out"'
+	stops "an earlier observation disappears" result "evidence missing or changed" 'FAKE_HOOK=single-vm tools@@rm "$PWD/bin/single-vm/"*"-$FAKE_RUNNER_PID/11-disk.out"'
 }
 c_altered() {
-	stops "an earlier observation changes" result "evidence missing or changed" 'FAKE_HOOK=single-vm tools@@echo x >>"$PWD/bin/single-vm/"*"-$PPID/11-disk.out"'
+	stops "an earlier observation changes" result "evidence missing or changed" 'FAKE_HOOK=single-vm tools@@echo x >>"$PWD/bin/single-vm/"*"-$FAKE_RUNNER_PID/11-disk.out"'
 }
 c_empty() { stops "empty snapshot with exit zero" 32-lists-before "empty guest" 'FAKE_HOOK=single-vm snapshot@@exit 0'; }
 c_pid() { stops "missing containerd start time" 53-state "missing containerd" FAKE_NODE_ENV=FAKE_CONTAINERD_START=0; }
@@ -295,12 +295,14 @@ c_result() {
 }
 c_signal() {
 	local pid i
-	env HOME="$C/home" PATH="$SAFE_PATH" TMPDIR="$WORK/tmp" FAKE_HOOK='node-run\] install@@: >$M.at; sleep 3' bash "$TREE/scripts/cluster/single-vm-run.sh" "$REV" >"$C/out" 2>&1 &
+	env HOME="$C/home" PATH="$SAFE_PATH" TMPDIR="$WORK/tmp" FAKE_HOOK='node-run\] runtime@@trap "touch $M.terminated; exit 143" TERM; : >$M.at; sleep 3; : >$M.continued' bash "$TREE/scripts/cluster/single-vm-run.sh" "$REV" >"$C/out" 2>&1 &
 	pid=$!
 	for ((i = 0; i < 600; i++)); do [[ -e $FAKE_MP.at ]] && break; sleep 0.1; done
 	kill -TERM "$pid"; rc=0; wait "$pid" || rc=$?
+	for ((i = 0; i < 50; i++)); do [[ -e $FAKE_MP.terminated ]] && break; sleep 0.1; done
 	out="$(cat "$C/out")"; EVD="$TREE/$(sed -nE 's/^single-vm: .*Evidence: (.*)$/\1/p' <<<"$out" | head -n 1)"
 	check "TERM during the first prepare: interrupted, exit 130, not a pass" "$([[ $rc -eq 130 && "$(result)" == "INTERRUPTED at 40-prepare-1" && $out == *"may still be running"* ]] && echo yes)"
+	check "  runtime interrupted before kernel, install, cni or report" "$([[ -f $FAKE_MP.at && -f $FAKE_MP.terminated && ! -e $FAKE_MP.continued ]] && ! grep -Eq 'node-run\] (kernel|install|cni|report)$' "$FAKE_LOG" && echo yes)"
 	check "  nothing read in w1 after it, w1 kept" "$([[ "$(grep -c 'single-vm' "$FAKE_LOG")" == 3 && -d $FAKE_MP/w1 ]] && only_w1 && echo yes)"
 }
 
