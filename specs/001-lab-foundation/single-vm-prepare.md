@@ -137,6 +137,8 @@ their difference is recorded in file 68 and read in the review.
   the guest automatically. Even if the client exits,
   a launch, apt or dpkg may still be running there. `kill -9` or a power loss
   can leave no `RESULT.txt`. A run without one did not pass.
+- **Terminal:** the workflow runs in the background of the terminal and gets no
+  input from it, so a key pressed during the run cannot suspend it.
 - **Lock:** a lock left in `~/.local/state/obs-lab` does not show whether a
   command still runs. Remove it by hand only after checking for lab commands on
   the Mac and package tools in the VM.

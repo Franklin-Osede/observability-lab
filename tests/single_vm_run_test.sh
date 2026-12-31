@@ -195,6 +195,8 @@ c_tree() {
 	SVR_TREE="$C/tree"; cp -R "$TREE" "$SVR_TREE"
 	echo x >"$SVR_TREE/untracked"; svr
 	check "an untracked file: refused, no multipass call" "$([[ $rc -eq 1 && $out == *"not clean"* ]] && no_calls && echo yes)"
+	git -C "$SVR_TREE" config status.showUntrackedFiles no; svr
+	check "an untracked file that git is configured to hide: refused, no multipass call" "$([[ $rc -eq 1 && $out == *"not clean"* ]] && no_calls && echo yes)"
 	rm "$SVR_TREE/untracked"; f="$SVR_TREE/bin/cache/$(sed -n 's/^OBS_RUNC_SHA256=//p' "$PIN_DEF")/runc.arm64"; echo x >>"$f"; svr
 	check "a corrupted cached input: refused, no multipass call" "$([[ $rc -eq 1 && $out == *"host closure"* ]] && no_calls && echo yes)"
 	cp "$TREE/${f#"$SVR_TREE"/}" "$f"; rm -rf "$SVR_TREE/bin/single-vm"; mkdir "$C/away"; ln -s "$C/away" "$SVR_TREE/bin/single-vm"; svr
@@ -213,6 +215,13 @@ c_disk() { stops "20 GB of disk free" 11-disk "less than 30 GB" FAKE_DF=20971520
 c_mem() { stops "20 % of memory free" 12-memory "less than 25 %" FAKE_MEM=20; no_change; }
 c_initial() {
 	stops "w2 exists at first inventory" 13-inventory-before "w2 already present" 'FAKE_HOOK=^list@@cp -R "$M/node01" "$M/w2"'
+	no_change
+}
+# A client that reads the terminal from the background group is suspended for
+# good: what is typed must reach no client. The first list has no redirection.
+c_stdin() {
+	stops "input waiting on the runner's stdin" 13-inventory-before "w2 already present" 'FAKE_HOOK=^list@@if IFS= read -r l; then echo "$l" >$M.stdin; fi; cp -R "$M/node01" "$M/w2"' <<<typed
+	check "  no client of the workflow can read it" "$([[ ! -e $FAKE_MP.stdin ]] && echo yes)"
 	no_change
 }
 c_present() {

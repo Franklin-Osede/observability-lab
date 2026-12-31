@@ -231,7 +231,9 @@ seal run.txt
 
 # Wait on a dedicated process group. Bash defers signal traps while a
 # foreground command runs, but interrupts wait immediately. Keep descendants
-# in this group, including inventory reads and the stop diagnostics.
+# in this group, including inventory reads and the stop diagnostics. The group
+# is in the background of the terminal: a client that read the terminal would
+# suspend all of it (SIGTTIN) and the wait would never end, so it gets no input.
 set -m
 starting=yes
 (
@@ -339,7 +341,7 @@ saved="$(cat "$EV.sha256")" || stop "cannot read the checksums"
 [[ $saved == "${manifest%$'\n'}" ]] || stop "incomplete checksum file"
 (cd "$EV" && shasum -a 256 -c "$EV.sha256" >/dev/null) ||
 	stop "evidence missing or changed"
-) &
+) </dev/null &
 worker=$!
 starting=no
 set +m

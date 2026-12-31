@@ -227,6 +227,18 @@ mut R20 $SV 's/\$! == 2 or die "\$p: \$!\\n"; //' "$U" "single-vm: an unreadable
 mut R21 $SV 's/^umask 077$/umask 022/m' "$U" "single-vm: evidence readable by others" pass
 mut R22 $SV 's/1\) echo idle ;;/*) echo idle ;;/' "$U" "single-vm: a failing or busy process query taken as idle" "busy pgrep"
 mut R23 $SV 's/^put RESULT\.txt "PASSED/result "PASSED/m' "$U" "single-vm: a pass reported although its result was not written" result
+mut R24 $SV 's/if obs_inv_has "\$v"; then stop/if false; then stop/' "$U" "single-vm: preexisting obs VM at first inventory" initial
+mut R25 $SV 's/if ! obs_inv_has "\$VM" \|\| ! owned; then stop/if false; then stop/' "$U" "single-vm: final ownership not checked" lost
+mut R26 $SV 's/\t\[\[ \$script == "\$G_AUDIT" \|\| -n \$OUT \]\] \|\| stop[^\n]*\n//' "$U" "single-vm: empty guest observation accepted" empty
+mut R27 $SV 's/if \(\$ARGV\[0\] eq "\/var\/lib\/obs-lab"\)/if (0)/' "$U" "single-vm: package payloads not compared" payload
+mut R28 $SV 's/ \/home\/ubuntu\/obs-lab-stage//' "$U" "single-vm: transfer stage not compared" stage
+mut R29 $SV 's/\(cd "\$EV" && shasum -a 256 -c "\$EV\.sha256" >\/dev\/null\) \|\|/true ||/' "$U" "single-vm: final evidence hashes not verified" "missing altered"
+mut R30 $SV 's/kill -TERM -- "-\$worker" 2>\/dev\/null \|\| true/true/' "$U" "single-vm: worker group not stopped on a signal" signal
+mut R31 $SV 's/^service_identity\n//mg' "$U" "single-vm: containerd identity not required" pid
+mut R32 $SV 's/ GIT_INDEX_FILE GIT_COMMON_DIR MULTIPASS_SERVER_ADDRESS//' "$U" "single-vm: new redirects accepted" local
+mut R33 $SV 's/\(\(rc == 1\)\) \|\| stop/((rc != 0)) || stop/' "$U" "single-vm: failed archive scan accepted" scan
+mut R34 $SV 's/--porcelain --untracked-files=all/--porcelain/' "$U" "single-vm: untracked-files setting not forced" tree
+mut R35 $SV 's/^\) <\/dev\/null &$/) \&/m' "$U" "single-vm: the background workflow can read the terminal" stdin
 
 echo
 echo "mutations: $total, killed: $killed, survived, error or not applied: $bad"

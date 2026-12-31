@@ -96,10 +96,12 @@ mut B6 $GD 's/\t\t\tlab_check_obs_names "\$@" \|\| return 1\n/\n/' "$V" "barrier
 mut B7 $GD 's/if \[\[ "\$OBS_CLASS" != owned \]\]; then\n\t\t\t\t\t\[\[ "\$OBS_CLASS" == absent \]\]/if false; then\n\t\t\t\t\t[[ "\$OBS_CLASS" == absent ]]/' "$V" "barrier delete: ownership not required"
 mut B8 $GD 's/obs_check_ip "\$vm" "\$info" \|\| \{ lab_bootstrap_die/true || { lab_bootstrap_die/' "$V" "barrier delete: private IPv4 not required"
 mut B9 $GD 's/\[\[ "\$seen" != \*" \$n "\* \]\] \|\|/true ||/' "$V" "names: a VM named twice accepted"
+mut B10 $GD 's/obs_size_prefix "\$n" >\/dev\/null \|\|/[[ "\$names" == *" \$n "* ]] ||/' "$V" "names: grouped names accepted"
 # ---- VM helpers (obsvm.sh)
 mut O1 $OV 's/if ! out="\$\(multipass list --format json 2>\/dev\/null\)"; then/out="\$(multipass list --format json 2>\/dev\/null)"; if false; then/' "$V" "inventory: multipass list failure ignored"
 mut O2 $OV 's/! jq -e .\(\.list \| type\) == "array"/! jq -e '"'"'true or (.list | type) == "array"/' "$V" "inventory: structure not validated"
 mut O3 $OV 's/\n\t\tand \(\(\.list \| map\(\.name\) \| length\) == \(\.list \| map\(\.name\) \| unique \| length\)\)//' "$V" "inventory: duplicate names accepted"
+mut O3b $OV 's/! jq -es .length == 1. <<<"\$out" >\/dev\/null 2>&1 \|\|/false ||/' "$V" "inventory: two inventory documents accepted"
 mut O4 $OV 's/if \(\(rc != 0\)\); then OBS_CLASS=unverifiable/if ((rc != 0)); then OBS_CLASS=unmarked/' "$V" "classify: read failure reported as unmarked"
 mut O5 $OV 's/if \[\[ "\$state" != Running \]\]; then/if false; then/' "$V" "classify: stopped VMs not distinguished"
 mut O6 $OV 's/if \[\[ "\$digest" == "\$\(obs_expected_digest "\$vm"\)" \]\]; then/if [[ -n "\$digest" ]]; then/' "$V" "classify: marker digest not compared (any marker owned)"
