@@ -26,13 +26,13 @@ early() { ENDED=yes; echo "single-vm: REFUSED: $*: no VM contacted" >&2; exit 1;
 
 [[ $# -eq 1 && $1 =~ ^[0-9a-f]{40}$ ]] || early "usage: single-vm-run.sh APPROVED-COMMIT (40 hex digits)"
 # The run uses the defaults of this checkout: nothing inherited redirects it.
-for v in LAB_ROOT LAB_ENV_FILE LAB_CACHE_DIR OBS_LAB_STATE_DIR XDG_STATE_HOME OBS_RUN_ID OBS_NODE_ROOT OBS_NODE_UID GIT_DIR GIT_WORK_TREE; do
+for v in LAB_ROOT LAB_ENV_FILE LAB_CACHE_DIR OBS_LAB_STATE_DIR XDG_STATE_HOME OBS_RUN_ID OBS_NODE_ROOT OBS_NODE_UID GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR MULTIPASS_SERVER_ADDRESS; do
 	[[ -z ${!v+x} ]] || early "$v is set in the environment (unset it)"
 done
 cd "$ROOT"
 rev="$(git rev-parse --verify HEAD)" || early "cannot read the revision"
 [[ $rev == "$1" ]] || early "HEAD is $rev, not the approved commit"
-tree="$(git status --porcelain)" || early "cannot read the state of the working tree"
+tree="$(git status --porcelain --untracked-files=all)" || early "cannot read the state of the working tree"
 [[ -z $tree ]] || early "the working tree is not clean"
 export LAB_ENV_FILE="$ROOT/lab.env.example"
 # shellcheck source=scripts/lib/guard.sh
@@ -75,6 +75,14 @@ interrupted() {
 ended() { [[ $ENDED == yes ]] || { echo "single-vm: ENDED UNEXPECTEDLY at $STEP: not a pass" >&2; [[ -z $EV ]] || { result "ENDED UNEXPECTEDLY at $STEP"; kept; }; }; }
 
 put() { printf '%s\n' "$2" >"$EV/$1" || stop "cannot write the evidence file $1"; }
+# Keep the expected hashes in memory so a lost or replaced file cannot
+# silently disappear from the final manifest.
+manifest=""
+seal() {
+	local rows
+	rows="$(cd "$EV" && shasum -a 256 -- "$@")" || stop "cannot hash $*"
+	manifest+="$rows"$'\n'
+}
 # observe NAME EXPECTED-EXIT COMMAND...: sets OUT to its standard output.
 observe() {
 	local n=$1 want=$2 rc=0
@@ -84,6 +92,7 @@ observe() {
 	put "$n.cmd" "$*"
 	"$@" </dev/null >"$EV/$n.out" 2>"$EV/$n.err" || rc=$?
 	put "$n.exit" "$rc"
+	seal "$n.cmd" "$n.out" "$n.err" "$n.exit"
 	OUT="$(cat "$EV/$n.out")" || stop "cannot read back $n.out"
 	((rc == want)) || stop "exit $rc, expected $want (see $n.out, $n.err)"
 }
@@ -95,6 +104,7 @@ inventory() {
 	STEP=$1
 	obs_inventory || stop "the VM inventory cannot be read"
 	put "$1.json" "$OBS_INVENTORY"
+	seal "$1.json"
 	OTHERS="$(jq -r --arg n "$VM" '.list[] | select(.name != $n) | "\(.name) \(.state)"' <<<"$OBS_INVENTORY" | sort)" || stop "the VM inventory cannot be parsed"
 }
 others_unchanged() { inventory "$1"; [[ $OTHERS == "$BEFORE" ]] || stop "another VM appeared, disappeared or changed state"; }
@@ -110,6 +120,7 @@ vm_read() {
 	STEP=$n
 	owned || stop "ownership of $VM is not proven now ($OBS_CLASS): nothing read in it"
 	observe "$n" "$want" multipass exec "$VM" -- sudo bash -c "$script" obs-lab "$@"
+	[[ $script == "$G_AUDIT" || -n $OUT ]] || stop "empty guest observation"
 }
 
 # ------------------------------------------------- read-only scripts in the VM
@@ -150,16 +161,36 @@ sub w {
 	printf "%s %04o %d:%d %d %d %d %s %s\n", $t, $s[2] & 07777, $s[4], $s[5], $s[7], $s[9], $s[10], $x, $p;
 	if ($t eq "d") {
 		opendir my $d, "$r$p" or die "$p: $!\n";
-		my @e = sort grep { !/^\.\.?$/ } readdir $d;
+		my @e;
+		while (1) {
+			$! = 0; my $entry = readdir $d;
+			if (!defined $entry) { die "$p: $!\n" if $!; last }
+			push @e, $entry unless $entry =~ /^\.\.?$/;
+		}
+		closedir $d or die "$p: $!\n";
+		@e = sort @e;
 		w("$p/$_") for @e;
 	}
 }
 w($_) for @ARGV;
+# Include installed package files outside the fixed paths, including units.
+if ($ARGV[0] eq "/var/lib/obs-lab") {
+	for my $pkg (qw(kubeadm kubelet kubectl cri-tools kubernetes-cni)) {
+		open my $list, "-|", "dpkg", "-L", $pkg or die "$pkg: $!\n";
+		my $count = 0;
+		while (<$list>) {
+			chomp; m{^/} or die "$pkg: bad path\n";
+			next if -d "$r$_" && !-l "$r$_";
+			w($_); $count++;
+		}
+		close $list && $count or die "$pkg: incomplete file list\n";
+	}
+}
 close STDOUT or die "stdout: $!\n";
 '\'' "$@"'
 # What prepare writes, or apt and dpkg on its behalf: must not change in the
 # second run.
-LAB_PATHS=(/var/lib/obs-lab /etc/containerd /etc/modules-load.d /etc/sysctl.d /etc/systemd/system/containerd.service
+LAB_PATHS=(/var/lib/obs-lab /home/ubuntu/obs-lab-stage /etc/default/kubelet /etc/containerd /etc/modules-load.d /etc/sysctl.d /etc/systemd/system/containerd.service
 	/etc/systemd/system/multi-user.target.wants/containerd.service /etc/apt /etc/kubernetes /etc/cni /usr/local/bin /usr/local/sbin
 	/opt/cni /usr/bin/kubeadm /usr/bin/kubelet /usr/bin/kubectl /usr/bin/crictl /var/lib/dpkg/status
 	/var/lib/apt/extended_states /var/lib/apt/lists /var/log/apt /var/log/dpkg.log)
@@ -182,6 +213,8 @@ lab.env: lab.env.example
 cache: ${LAB_CACHE_DIR#"$ROOT"/}
 state: $(obs_state_display)"
 
+seal run.txt
+
 # 1. Host, read-only
 observe 10-multipass-version 0 multipass version
 observe 11-disk 0 df -Pk "$ROOT"
@@ -192,6 +225,9 @@ free="$(sed -nE 's/^System-wide memory free percentage: ([0-9]+)%$/\1/p' <<<"$OU
 [[ $free =~ ^[0-9]+$ && $free -ge 25 ]] || stop "less than 25 % of memory free, or unreadable"
 inventory 13-inventory-before
 BEFORE=$OTHERS
+for v in $(obs_names); do
+	if obs_inv_has "$v"; then stop "$v already present"; fi
+done
 # Exit 1 also means other things: only three "absent" lines are accepted.
 observe 14-status 1 "$ROOT/scripts/cluster/vms.sh" status
 expect "$(for v in $(obs_names); do echo "vms: $v: absent"; done)" "the three obs VMs are not all absent"
@@ -231,18 +267,28 @@ done
 has_line "linux-image-$OBS_KERNEL"
 has_line "linux-modules-$OBS_KERNEL"
 has_line ActiveState=active
+service_identity() {
+	if ! grep -Ex 'MainPID=[1-9][0-9]*' <<<"$OUT" >/dev/null ||
+		! grep -Ex 'ExecMainStartTimestampMonotonic=[1-9][0-9]*' <<<"$OUT" >/dev/null; then
+		stop "missing containerd process or start time"
+	fi
+}
+service_identity
 vm_read 54-kubelet 0 "$G_KUBELET"
 has_line LoadState=loaded
 has_line ActiveState=inactive
 vm_read 55-lists-after 0 "$G_SNAP" 1 /var/lib/apt/lists
 expect "$lists" "/var/lib/apt/lists changed during prepare"
 vm_read 56-apt-archives 0 "$G_SNAP" 1 /var/cache/apt/archives
-! grep -qE '/(kube[a-z-]*|cri-tools)_[^/]*\.deb$' <<<"$OUT" || stop "a Kubernetes package is in apt's default archive directory"
+rc=0
+grep -E '/(kube[a-z-]*|cri-tools)_[^/]*\.deb$' <<<"$OUT" >/dev/null || rc=$?
+((rc == 1)) || stop "a Kubernetes package is in apt's default archive directory or the scan failed"
 
 # 6. Second prepare: must change nothing
 vm_read 60-lab-a 0 "$G_SNAP" 1 "${LAB_PATHS[@]}"
 lab_a=$OUT
 vm_read 61-state-a 0 "$G_STATE"
+service_identity
 state_a=$OUT
 vm_read 62-system-a 0 "$G_SNAP" 0 "${SYSTEM_PATHS[@]}"
 observe 63-prepare-2 0 "$ROOT/scripts/cluster/bootstrap.sh" prepare "$VM"
@@ -259,10 +305,17 @@ rc=0
 diff "$EV/62-system-a.out" "$EV/67-system-b.out" >"$EV/68-system-changes.txt" || rc=$?
 ((rc <= 1)) || stop "cannot compare the system paths"
 
+seal 68-system-changes.txt
+
 # 7. The other VMs
 others_unchanged 70-inventory-after
+if ! obs_inv_has "$VM" || ! owned; then stop "$VM missing or ownership not proven at finish"; fi
 STEP=result
-(cd "$EV" && shasum -a 256 -- *) >"$base/${EV##*/}.sha256" || stop "cannot write the checksums of the evidence"
+printf '%s' "$manifest" >"$EV.sha256" || stop "cannot write the checksums of the evidence"
+saved="$(cat "$EV.sha256")" || stop "cannot read the checksums"
+[[ $saved == "${manifest%$'\n'}" ]] || stop "incomplete checksum file"
+(cd "$EV" && shasum -a 256 -c "$EV.sha256" >/dev/null) ||
+	stop "evidence missing or changed"
 # The last write, and checked: a pass exists only when RESULT.txt says so.
 put RESULT.txt "PASSED: every check of this script held on $VM at $rev"
 ENDED=yes

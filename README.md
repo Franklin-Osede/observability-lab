@@ -81,8 +81,8 @@ cluster inputs, all arm64) targets a macOS host on Apple Silicon only.
 CI runs `make check` on macOS and Ubuntu for pull requests targeting `main`
 and pushes to `main` ([workflow](.github/workflows/check.yml)). Both runners
 passed in run
-[49507155980](https://github.com/Franklin-Osede/observability-lab/actions/runs/49507155980)
-at c1ba8aa. The mutation suites run locally.
+[52937700066](https://github.com/Franklin-Osede/observability-lab/actions/runs/52937700066)
+at 694f33f. The mutation suites run locally.
 
 ```bash
 make help              # list targets
@@ -229,14 +229,16 @@ obs-w2 in that order, containerd, runc and the containerd unit, the kernel
 modules and sysctls Kubernetes needs, and the five pinned packages
 (kubeadm, kubelet, kubectl, cri-tools, kubernetes-cni) from their cached
 `.deb` files, held. It has been run only against fake tools;
-the first run on real VMs is part of T13 and needs approval. An earlier run
+full provisioning stays in T13. A trial
 on `obs-w1` only is proposed, not approved
 ([plan](specs/001-lab-foundation/single-vm-prepare.md)). It has its own
 script, `scripts/cluster/single-vm-run.sh`: it creates the VM, prepares it
 twice, records each observation with its exit code, stops at the first
-unexpected result and never deletes the VM. It has no Make target, on
-purpose. How it is kept
-safe:
+unexpected result and never deletes the VM. Before reporting a pass it
+rechecks ownership and verifies the files against checksums taken during
+the run. Deletion needs separate approval after evidence review.
+
+The prepare steps use these safeguards:
 
 - the prepare barrier runs before every step that changes a VM: owned,
   Running, pinned sizes, private IPv4, running kernel equal to the pin, pins

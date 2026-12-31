@@ -55,6 +55,7 @@ case $1 in
 version) log version; echo "multipass 1.16.0 (fake)" ;;
 list)
 	log list
+	[[ ! -e $M/lose-next ]] || { mv "$M/w1" "$M.gone"; rm "$M/lose-next"; }
 	items=""
 	for d in "$M"/*/; do
 		[[ -d $d ]] || continue
@@ -114,6 +115,13 @@ cat >"$WORK/bin/memory_pressure" <<'FAKE'
 #!/bin/sh
 printf 'The system has 34359738368\n\nSystem-wide memory free percentage: %s%%\n' "${FAKE_MEM:-60}"
 FAKE
+cat >"$WORK/bin/grep" <<'FAKE'
+#!/bin/sh
+case "$*" in
+	*'/(kube[a-z-]*|cri-tools)'*) [ -z "${FAKE_ARCHIVE_SCAN_ERROR:-}" ] || exit 2 ;;
+esac
+exec /usr/bin/grep "$@"
+FAKE
 chmod +x "$WORK/bin/"*
 for t in jq bash; do ln -s "$(command -v "$t")" "$WORK/bin/$t"; done
 SAFE_PATH="$WORK/bin:/usr/bin:/bin"
@@ -169,7 +177,7 @@ c_pass() {
 	check "  the install token is in no evidence file and not in the output" "$(t="$(cat "$C/home/.local/state/obs-lab/install-token")"; [[ -n $t && $out != *"$t"* ]] && ! grep -rqF "$t" "$EVD" && echo yes)"
 	: >"$FAKE_LOG"; first=$EVD
 	svr
-	check "a second run with w1 present: stopped before any change, a new evidence directory" "$([[ $rc -eq 1 && $(mutating) -eq 0 && $EVD != "$first" && "$(result)" == "STOPPED at 14-status: the three obs VMs are not all absent" ]] && echo yes)"
+	check "a second run with w1 present: stopped before any change, a new evidence directory" "$([[ $rc -eq 1 && $(mutating) -eq 0 && $EVD != "$first" && "$(result)" == "STOPPED at 13-inventory-before: w1 already present" ]] && echo yes)"
 }
 # Local refusals: no multipass call, no state directory.
 c_local() {
@@ -178,7 +186,7 @@ c_local() {
 		if [[ -n $a ]]; then svr -- "$a"; else svr --; fi
 		check "argument '${a:-none}': refused, no multipass call" "$([[ $rc -eq 1 ]] && no_calls && echo yes)"
 	done
-	for a in LAB_ROOT LAB_ENV_FILE LAB_CACHE_DIR OBS_LAB_STATE_DIR XDG_STATE_HOME OBS_RUN_ID GIT_DIR; do
+	for a in LAB_ROOT LAB_ENV_FILE LAB_CACHE_DIR OBS_LAB_STATE_DIR XDG_STATE_HOME OBS_RUN_ID GIT_DIR GIT_INDEX_FILE GIT_COMMON_DIR MULTIPASS_SERVER_ADDRESS; do
 		svr "$a=$C/elsewhere"
 		check "$a set in the environment: refused, no multipass call" "$([[ $rc -eq 1 && $out == *"$a is set"* ]] && no_calls && echo yes)"
 	done
@@ -203,11 +211,30 @@ stops() {
 no_change() { check "  nothing launched or changed" "$([[ $(mutating) -eq 0 && ! -e $FAKE_MP/w1 ]] && echo yes)"; }
 c_disk() { stops "20 GB of disk free" 11-disk "less than 30 GB" FAKE_DF=20971520; no_change; }
 c_mem() { stops "20 % of memory free" 12-memory "less than 25 %" FAKE_MEM=20; no_change; }
-c_present() { # status exits 1 here too: only three absent lines are accepted
-	mkdir -p "$FAKE_MP/w2"; echo Running >"$FAKE_MP/w2/state"; echo 192.168.64.9 >"$FAKE_MP/w2/ip"
-	svr
-	check "w2 exists: stopped at 14-status although its exit code is the expected 1" "$([[ $rc -eq 1 && "$(cat "$EVD/14-status.exit")" == 1 && "$(result)" == "STOPPED at 14-status: the three obs VMs are not all absent" ]] && echo yes)"
+c_initial() {
+	stops "w2 exists at first inventory" 13-inventory-before "w2 already present" 'FAKE_HOOK=^list@@cp -R "$M/node01" "$M/w2"'
 	no_change
+}
+c_present() {
+	stops "w2 appears at status despite expected exit 1" 14-status "not all absent" FAKE_HOOK_AT=2 'FAKE_HOOK=^list@@cp -R "$M/node01" "$M/w2"'
+	no_change
+}
+c_lost() {
+	stops "w1 disappears at final inventory" 70-inventory-after "missing or ownership" FAKE_HOOK_AT=2 'FAKE_HOOK=single-vm snapshot\] 0@@touch "$M/lose-next"'
+}
+c_missing() {
+	stops "an earlier observation disappears" result "evidence missing or changed" 'FAKE_HOOK=single-vm tools@@rm "$PWD/bin/single-vm/"*"-$PPID/11-disk.out"'
+}
+c_altered() {
+	stops "an earlier observation changes" result "evidence missing or changed" 'FAKE_HOOK=single-vm tools@@echo x >>"$PWD/bin/single-vm/"*"-$PPID/11-disk.out"'
+}
+c_empty() { stops "empty snapshot with exit zero" 32-lists-before "empty guest" 'FAKE_HOOK=single-vm snapshot@@exit 0'; }
+c_pid() { stops "missing containerd start time" 53-state "missing containerd" FAKE_NODE_ENV=FAKE_CONTAINERD_START=0; }
+c_payload() {
+	stops "a package file outside /etc and /usr/bin changes" 65-lab-b "changed a file" 'FAKE_HOOK=single-vm snapshot\] 0@@doc=$M/w1/root/usr/share/doc/kubelet; mkdir -p "$doc"; echo new >"$doc/copyright"'
+}
+c_stage() {
+	stops "the transfer directory changes" 65-lab-b "changed a file" 'FAKE_HOOK=single-vm snapshot\] 0@@mkdir "$M/w1/root/home/ubuntu/obs-lab-stage"'
 }
 c_lock() { mkdir -p "$C/home/.local/state/obs-lab/lock"; echo other >"$C/home/.local/state/obs-lab/lock/run-id"; stops "a lock left by another run" 20-create "exit 1, expected 0"; no_change
 	check "  the lock is kept and reported as an observation" "$([[ -d $C/home/.local/state/obs-lab/lock && $out == *"does not show whether a command still runs"* ]] && echo yes)"; }
@@ -237,6 +264,7 @@ c_kubelet() { stops "kubelet is starting, not inactive" 54-kubelet "no line 'Act
 c_audit() { stops "dpkg --audit reports a package after prepare" 52-audit "unfinished packages" 'FAKE_HOOK=single-vm logs@@echo FAKE_DPKG_AUDIT=1 >$M/w1/env'; }
 c_hold() { stops "a kernel hold is missing" 53-state "no line 'linux-modules-6.8.0-90-generic'" 'FAKE_HOOK=single-vm audit@@grep -v modules $M/w1/root/fake/holds >$M/h; mv $M/h $M/w1/root/fake/holds'; }
 c_lists() { stops "the apt lists change during prepare" 55-lists-after "changed during prepare" 'FAKE_HOOK=^transfer@@echo new >$M/w1/root/var/lib/apt/lists/noble_InRelease'; }
+c_scan() { stops "archive scan fails" 56-apt-archives "scan failed" FAKE_ARCHIVE_SCAN_ERROR=1; }
 c_archive() { stops "a Kubernetes package in apt's default archives" 56-apt-archives "default archive directory" 'FAKE_HOOK=^transfer@@echo x >$M/w1/root/var/cache/apt/archives/kubelet_1_arm64.deb'; }
 c_logs() { stops "two install logs after one prepare" 51-logs "not exactly one install-" 'FAKE_HOOK=node-run\] cni@@cp $M/w1/root/var/lib/obs-lab/log/install-*.log $M/w1/root/var/lib/obs-lab/log/install-20200101T000000Z-1.log'; }
 # The second prepare: same size and mtime, other content; mode only; service.

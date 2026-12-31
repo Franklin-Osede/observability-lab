@@ -185,6 +185,13 @@ case $1 in
 		[[ -n "${FAKE_DPKG_AUDIT_EXIT:-}" ]] && { echo "dpkg: error: cannot read the status database" >&2; exit "$FAKE_DPKG_AUDIT_EXIT"; }
 		exit 0 ;;
 	-L)
+		case $2 in
+			kubelet|kubeadm|kubectl|cri-tools)
+				[[ -f $D/$2 ]] || exit 1
+				echo "/usr/bin/$2"
+				echo "/usr/share/doc/$2/copyright"
+				exit 0 ;;
+		esac
 		[[ $2 == kubernetes-cni && -f $D/kubernetes-cni ]] || exit 1
 		echo /opt/cni/bin
 		for p in bandwidth bridge dhcp host-local loopback portmap ptp tuning; do
