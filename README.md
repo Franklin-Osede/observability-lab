@@ -231,11 +231,13 @@ safe:
   root-owned copy, and its package name, version and architecture must equal
   the pins; a simulated install must show exactly the packages not installed
   yet, at their pins, configuring only those, with nothing else added,
-  upgraded, removed or configured; every line of the download check must be a
-  record of one of the five submitted files, so a download, another local
-  file or a line it does not understand stops the step before the install.
-  apt's warnings are shown but not judged, and what apt printed in both
-  checks is kept in the VM next to the install logs;
+  upgraded, removed or configured; every line of the download check that is not
+  empty must be a record of one of the five submitted files, so a download,
+  another local file or a line it does not understand stops the step before
+  the install. When apt accepts the check, its warnings (stderr) are shown
+  but not judged; when a check fails, only the last line of apt's output is
+  shown. What apt printed in both checks is kept in the VM next to the
+  install logs;
 - each install attempt gives apt a new, empty archive directory of its own,
   so apt cannot take an older archive of the same name and size from its
   cache in place of the checked file (apt reuses such an archive without

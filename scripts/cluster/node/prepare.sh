@@ -369,8 +369,8 @@ pin_of() {
 }
 
 # One line of apt-get --print-uris: 'URI' NAME SIZE [TYPE:HASH] (apt 2.8.3's
-# source; the hash may be empty).
-URI_RECORD_RE="^'([^']+)' [^ ]+ [0-9]+( ([A-Za-z0-9]+:[0-9A-Fa-f]+)?)?\$"
+# source; the hash may be empty). NAME holds no whitespace of any kind.
+URI_RECORD_RE="^'([^']+)' [^[:space:]]+ [0-9]+( ([A-Za-z0-9]+:[0-9A-Fa-f]+)?)?\$"
 
 # check_plan MISSING -- PKG=VER=SHA256...: the simulated install of the files
 # installs exactly the packages in MISSING (those not installed yet), each at
@@ -380,7 +380,7 @@ URI_RECORD_RE="^'([^']+)' [^ ]+ [0-9]+( ([A-Za-z0-9]+:[0-9A-Fa-f]+)?)?\$"
 # attempt. What apt printed is kept next to the install logs, also when the
 # plan is refused: plan-TIME-PID.simulate.txt, .uris.txt and .uris-stderr.txt.
 check_plan() {
-	local missing=() files=() p want line name ver planned=() sim uri ok out
+	local missing=() files=() p want line name ver planned=() sim uris uri ok out
 	while [[ $1 != -- ]]; do missing+=("$1"); shift; done
 	shift
 	for p in "$@"; do files+=("$(deb_file "$p")"); done
@@ -420,9 +420,11 @@ check_plan() {
 	# form real apt prints is not checked yet (T13).
 	LC_ALL=C apt-get "${APT_ARCHIVES[@]}" install --print-uris -qq --no-install-recommends "${files[@]}" >"$out.uris.txt" 2>"$out.uris-stderr.txt" ||
 		refuse "download check failed: $(cat "$out.uris.txt" "$out.uris-stderr.txt" | tail -n 1)"
-	[[ -r "$out.uris.txt" ]] || die "cannot read ${out#"$R"}.uris.txt"
+	# Read in one checked step: a read that fails part way is an error, never
+	# the end of the list.
+	uris="$(cat "$out.uris.txt")" || die "cannot read ${out#"$R"}.uris.txt"
 	sed 's/^/packages: download check, apt stderr: /' "$out.uris-stderr.txt" >&2
-	while IFS= read -r line || [[ -n $line ]]; do
+	while IFS= read -r line; do
 		[[ -n $line ]] || continue
 		[[ $line =~ $URI_RECORD_RE ]] || refuse "the download check printed a line that is not a URI record: '$line'"
 		uri=${BASH_REMATCH[1]} ok=""
@@ -432,7 +434,7 @@ check_plan() {
 			/* | file:*) refuse "the install would take a local file that was not submitted: $line" ;;
 			*) refuse "the install would download: $line" ;;
 		esac
-	done <"$out.uris.txt"
+	done <<<"$uris"
 	echo "packages: plan checked; apt's output kept in ${out#"$R"}.*"
 }
 

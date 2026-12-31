@@ -182,7 +182,10 @@ mut D56 $NS 's/\[\[ \$line =~ \$URI_RECORD_RE \]\] \|\| refuse [^\n]*/[[ \$line 
 mut D57 $NS 's/2>"\$out\.uris-stderr\.txt" \|\|\n\t\trefuse/2>"\$out.uris-stderr.txt" ||\n\t\t: refuse/' "$N" "node: a failing download check ignored"
 mut D58 $NS 's/\[\[ -z \$ok \]\] \|\| continue/[[ -z \$ok ]] || break/' "$N" "node: only the first record of the download check judged"
 mut D59 $NS 's/>"\$out\.uris\.txt" 2>"\$out\.uris-stderr\.txt"/2>"\$out.uris-stderr.txt" >"\$out.uris.txt" 2>\&1/' "$N" "node: warnings of the download check judged as records"
-mut D60 $NS 's/ \[\^ \]\+ \[0-9\]\+\( \(\[A-Za-z0-9\]\+:\[0-9A-Fa-f\]\+\)\?\)\?\\\$"/"/' "$N" "node: only the quoted URI of a record checked, not the rest of the line"
+mut D60 $NS 's/ \[\^\[:space:\]\]\+ \[0-9\]\+\( \(\[A-Za-z0-9\]\+:\[0-9A-Fa-f\]\+\)\?\)\?\\\$"/"/' "$N" "node: only the quoted URI of a record checked, not the rest of the line"
+# Review of 5ca52f5: whitespace in a record's name; a read error is not the end.
+mut D61 $NS 's/\[\^\[:space:\]\]\+ \[0-9\]/[^ ]+ [0-9]/' "$N" "node: a tab accepted in the name of a download check record"
+mut D62 $NS 's/uris="\$\(cat "\$out\.uris\.txt"\)" \|\| die [^\n]*/uris="\$(cat "\$out.uris.txt")" || true/' "$N" "node: a failed read of the download check's records taken as their end"
 mut P30 $NS 's/awk \x27\$1 == "installed" \{print/awk \x27{print/' "$N" "node: P8 inventory lists removed packages (F3)"
 # ---- node script (prepare.sh)
 mut P11 $NS 's/BAD\+=\("\$name installed at \$\{st#installed \}, pinned \$ver"\)/TODO+=("\$name")/' "$N $B" "node: package at another version treated as missing"
