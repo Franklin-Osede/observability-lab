@@ -1,0 +1,367 @@
+# SPEC-001 T11d, download check fails closed: make check, host closure on the real cache, mutation suite t11a
+date recorded: 2026-12-30T17:36:41Z
+branch: spec-001-prepare-single-vm (from main 1143a9a)
+rev: 72939027c5271e34680284832b63006d7474ac79 (code, tests, README and acceptance in one commit)
+tree: a fresh local clone, clean after the runs; the host closure ran in the main checkout at the same revision
+os: macOS 27.2.1 arm64
+bash: GNU bash, version 5.3.15(1)-release (aarch64-apple-darwin25.4.0)
+network, VMs, cluster: none used; the node side runs under a fake VM root with fake package tools
+totals:
+- make check: every one of its 18 targets run on its own (4 at a time), each exit 0; 1438 PASS, 0 FAIL (PASS lines; the suite summaries add up to 1437, resolve_pins_test.sh prints one PASS before it starts counting)
+- host closure on the real definition and cache (offline): exit 0
+- t11a: 116 defined, 116 run, each exactly once, 116 killed, 0 survived, error or not applied; 7 shards at the same time, 1640 s, with other light work on the same Mac
+- the rows of the 111 earlier mutations are identical to those at 70954d2
+- t9, t10a and t10b not run again: the files changed since are not mutated or run by those suites
+
+## What changed
+Finding F1 of the review of 2bf5bb0: the download check skipped every line that did not start with a quote, so an indented record of another file went unnoticed. Now every non-empty line apt prints on stdout must be a well-formed record of a submitted file; anything else is refused before the install. Empty output is accepted. stderr is captured apart and shown, not judged; a nonzero exit is refused.
+apt's output of the simulation and the download check is kept in the VM next to the install logs (plan-*.txt), also after a refusal.
+New mutations D56-D60; D46 adapted to the changed line. README: the ERROR result of the mutation suite (finding F3).
+Finding F2 (a mutation killed by an unrelated check) stays a limit of the method; the first failing check of every new row was read and fits its mutation.
+
+## Limits
+Verified against real apt: nothing. The record format follows apt 2.8.3's source. PENDING (real VMs, needs approval).
+
+## Host closure on the real definition and cache, offline
+host-closure: OK (48 pins, 9 file inputs, flannel manifest)
+exit: 0
+
+## make check, exit code per target
+fmt-check exit 0
+lint exit 0
+test exit 0
+test-bootstrap-prepare exit 0
+test-deploy-workload exit 0
+test-doctor exit 0
+test-fetch-inputs exit 0
+test-fetch-lib exit 0
+test-guard exit 0
+test-label-nodes exit 0
+test-load-image exit 0
+test-node-prepare exit 0
+test-pins exit 0
+test-resolve-pins exit 0
+test-t10b-evidence exit 0
+test-vms exit 0
+test-write-pins exit 0
+vet exit 0
+
+## make check, per suite
+shellcheck: ok
+bootstrap-prepare tests: 68 passed, 0 failed
+deploy-workload tests: 47 passed, 0 failed
+doctor tests: 40 passed, 0 failed
+fetch-inputs tests: 25 passed, 0 failed
+fetch library tests: 38 passed, 0 failed
+guard tests: 63 passed, 0 failed
+label-nodes tests: 38 passed, 0 failed
+load-image tests: 40 passed, 0 failed
+node-prepare tests: 181 passed, 0 failed
+pins tests: 294 passed, 0 failed
+resolve-pins tests: 238 passed, 0 failed (209 cases)
+t10b-evidence tests: 80 passed, 0 failed
+vms tests: 83 passed, 0 failed
+write-pins tests: 202 passed, 0 failed
+
+## node-prepare tests at 7293902
+PASS  closed node PATH: the fakes shadow apt-get and systemctl
+PASS  node-check on an empty root: both missing
+PASS  node-install: copies into /var/lib/obs-lab, mode 0700, root copies verified
+PASS    the user transfer stage is removed after the install
+PASS  node-check after the install: both ok
+PASS  node-install: a root copy with the right hash is kept, not copied again
+PASS  node-install: a root copy with another hash stops (exit 4), not overwritten
+PASS    the copy made earlier in this attempt is removed; existing directories kept
+PASS  node-check: another hash is a mismatch
+PASS  node-install: a root copy that does not hash to its pin fails (exit 3)
+PASS    everything this attempt created is removed (files and the new directories)
+PASS  node-install: a link in place of a directory is refused (exit 4)
+PASS  node-check: /var/lib/obs-lab writable by others: unsafe, before any copy
+PASS  node-install: /var/lib/obs-lab writable by others: refused (exit 4), nothing copied
+PASS  node-install: /var/lib writable by group: refused (exit 4), /var/lib/obs-lab not created
+PASS  node-install: directories not owned by the expected owner (root in a VM): refused (exit 4)
+PASS  node-check: a root copy with the right hash but writable by others: unsafe, not ok
+PASS  node-install: reuse of a right-hash copy writable by others: refused (exit 4), not reused
+PASS  node-run: bin directory writable by others: refused (exit 3), not run (no state line)
+PASS  node-run: the script writable by others, right hash: refused (exit 3), not run
+PASS  node-run: /var writable by others: refused (exit 3), not run
+PASS  node-run: not owned by the expected owner: refused (exit 3), not run
+PASS    control: the same root copy with a safe chain runs (prints its state line)
+PASS  node-run: script not installed: exit 3
+PASS  node-run: root copy with another hash: exit 3, not run
+PASS  node-run: a link in place of the root copy is refused (exit 3), even to a matching file
+PASS  node-run: runs the verified root copy, never the user stage
+PASS    node-run copies or installs nothing
+PASS  node-run: a script name with a path is refused (exit 3), even when it points to a matching file
+PASS  state-runtime on a fresh VM: absent
+PASS  runtime: containerd and runc at the pins, unit, service active
+PASS    config.toml: lab header and SystemdCgroup = true, no false left
+PASS  state-runtime after it: healthy
+PASS  state-runtime with runc missing: partial
+PASS  runtime resumes: installs runc only
+PASS  state-runtime with containerd at another version: foreign
+PASS  runtime refuses another version (exit 4) and changes nothing
+PASS  state-runtime: a config.toml this lab did not write is foreign
+PASS  state-kernel on a fresh VM: absent
+PASS  kernel: modules loaded and the three sysctls set to 1
+PASS  state-kernel after it: healthy
+PASS  state-kernel with swap active: foreign
+PASS  kernel refuses with swap active (exit 4), writes nothing
+PASS  kernel: a sysctl file with other content is refused (exit 4), not rewritten
+PASS  state-packages on a fresh VM: absent
+PASS  install: the five at their pins and held
+PASS    the real install: one command, its own archive directory, the five files, --no-download, --no-install-recommends, lock timeout
+PASS    before it: a simulation of the same five files, same archive directory
+PASS    before it: a download check of the same five files, same archive directory
+PASS    the archive directory: new under /var/lib/obs-lab/apt-archives, mode 0700, holds only an empty partial/
+PASS    each package installed from its checked file (SHA-256 of the file apt took)
+PASS    the install log: submission of the five files, the missing packages, apt's exit, one installed record per package
+PASS    order: control fields, simulation, download check, install, hold
+PASS    every control field read: package, version, architecture of each file
+PASS    no repository, key or preferences written; apt-cache and apt-get update never called
+PASS    none of the four searched options that disable signature verification, in the argument log or any file of the fake root
+PASS  state-packages after it: healthy
+PASS  install: a same-name, same-size, other-content kubelet in apt's default cache is not used
+PASS  install retry: a new archive directory for each attempt, the earlier one not reused
+PASS  install: root copy of kubeadm with another SHA-256: refused (exit 4) before apt runs
+PASS  install: root copy of kubelet with another SHA-256: refused (exit 4) before apt runs
+PASS  install: root copy of kubectl with another SHA-256: refused (exit 4) before apt runs
+PASS  install: root copy of cri-tools with another SHA-256: refused (exit 4) before apt runs
+PASS  install: root copy of kubernetes-cni with another SHA-256: refused (exit 4) before apt runs
+PASS  install: a root copy missing: refused before apt runs
+PASS  install: a link in place of a root copy (to the right content): refused before apt runs
+PASS  install: control field Package differs from the pin: refused before the simulation
+PASS  install: control field Version differs from the pin: refused before the simulation
+PASS  install: control field Architecture differs: refused before the simulation
+PASS  install: simulation omits kubelet: refused (exit 4), apt-get install not run
+PASS  install: simulation shows another kubectl version: refused (exit 4), apt-get install not run
+PASS  install: simulation adds another package: refused (exit 4), apt-get install not run
+PASS  install: simulation upgrades another package: refused (exit 4), apt-get install not run
+PASS  install: simulation removes a package: refused (exit 4), apt-get install not run
+PASS  install: simulation fails: refused (exit 4), apt-get install not run
+PASS  install: simulation is clean, but the install would download a package: refused (exit 4), apt-get install not run
+PASS  install: simulation is clean, but another local file would be taken (file:): refused (exit 4), apt-get install not run
+PASS  install: simulation is clean, but another local file would be taken (file://): refused (exit 4), apt-get install not run
+PASS  install: simulation is clean, but another local file would be taken (path): refused (exit 4), apt-get install not run
+PASS  install: simulation is clean, but a file of the same name from another directory would be taken: refused (exit 4), apt-get install not run
+PASS  install: the download check lists the five files as 'file://PATH': accepted, installed
+PASS  install: the download check lists the five files as 'PATH': accepted, installed
+PASS  install: simulation is clean, but an indented record of another local file follows the five: refused (exit 4), apt-get install not run
+PASS  install: simulation is clean, but an indented download follows the five: refused (exit 4), apt-get install not run
+PASS  install: simulation is clean, but a record of a submitted file has no name and size: refused (exit 4), apt-get install not run
+PASS  install: simulation is clean, but a record of a submitted file has no closing quote: refused (exit 4), apt-get install not run
+PASS  install: simulation is clean, but a record of a submitted file has more text after it: refused (exit 4), apt-get install not run
+PASS  install: simulation is clean, but the download check prints some other line: refused (exit 4), apt-get install not run
+PASS  install: simulation is clean, but a valid record of another local file follows the five: refused (exit 4), apt-get install not run
+PASS  install: simulation is clean, but the download check exits 100 after five valid records: refused (exit 4), apt-get install not run
+PASS  install: simulation is clean, but the download check fails with a message on stderr: refused (exit 4), apt-get install not run
+PASS    its output is kept: simulation, records, stderr
+PASS  install: the download check lists nothing (nothing to fetch): accepted, installed
+PASS  install: a record without a hash, for a submitted file: accepted, installed
+PASS  install: a warning on stderr only: shown, not judged, installed
+PASS  install: simulation configures a package outside the install: refused (exit 4), apt-get install not run
+PASS  install: simulation configures kubelet at another version: refused (exit 4), apt-get install not run
+PASS  install: simulation configures kubeadm, which is installed already: refused, apt-get install not run
+PASS  install: simulation clean but the install needs a download: fails, nothing fetched, not reported done
+PASS    that failed attempt ran the real install once, with --no-download
+PASS  install: a package fetched despite --no-download: FAIL (exit 5), not reported done, nothing held
+PASS    state after it: foreign (an earlier install fetched a package), not partial
+PASS    retry: refused (exit 4), no apt-get call, still nothing held
+PASS  install interrupted after two packages: fails
+PASS    state after it: partial (two installed, not yet held; three missing)
+PASS  install rerun: completes, all five held
+PASS    the rerun accepted a simulation of exactly the three missing ones
+PASS    the failed attempt's log: apt's exit 100, installed records for the two it installed only
+PASS    the rerun's log: missing and installed name only the three (no claim on the two installed before)
+PASS  retry: the simulation also lists kubeadm, which is installed: refused, apt-get install not run
+PASS  retry with the five installed but not held: holds only, no apt-get call
+PASS    its message says nothing was installed this run (F2: no claim about the files)
+PASS  state-packages: the five at their pins but no install by this lab recorded: foreign
+PASS    install refuses it (exit 4): no hold, no apt-get call
+PASS  SF1: a failed attempt submitted the files, then the five appear at their pins: foreign (submitted only)
+PASS    install refuses it (exit 4): no hold, no apt-get call, no provenance claim
+PASS  SF1: a submission with empty SHA-256 values: foreign
+PASS    install refuses it (exit 4), nothing held, no apt-get call
+PASS  SF1: submission and installed records of another SHA-256: foreign
+PASS    install refuses it (exit 4), nothing held, no apt-get call
+PASS  SF1: the submission on the second line: foreign
+PASS    install refuses it (exit 4), nothing held, no apt-get call
+PASS  SF1: an installed record for a file not in the submission: foreign
+PASS    install refuses it (exit 4), nothing held, no apt-get call
+PASS  SF1: an installed record for a package not missing before the attempt: foreign
+PASS    install refuses it (exit 4), nothing held, no apt-get call
+PASS  SF1: an installed record before apt-get returned (interrupted attempt): foreign
+PASS    install refuses it (exit 4), nothing held, no apt-get call
+PASS  SF1: an attempt cut off before its installed records: foreign
+PASS    install refuses it (exit 4), nothing held, no apt-get call
+PASS  SF1: the old one-line header of 2026-12-23: foreign
+PASS    install refuses it (exit 4), nothing held, no apt-get call
+PASS  SF2: install log with an https mirror fetch: FAIL (exit 5), nothing held
+PASS    retry: refused (exit 4), no apt-get call
+PASS  SF2: install log with a local file that is not a submitted one (file:): FAIL (exit 5), nothing held
+PASS    retry: refused (exit 4), no apt-get call
+PASS  SF2: install log with a local path that is not a submitted one: FAIL (exit 5), nothing held
+PASS    retry: refused (exit 4), no apt-get call
+PASS  SF2: Get: lines for the five submitted files (local acquisition): no fetch, installed and held
+PASS    state after it: healthy
+PASS  SF2: an older log with a fetch, a newer clean and complete one, all five held: foreign
+PASS  SF2: an install log that cannot be read: exit 1, no state line (unknown, not clean)
+PASS    install: exit 1, nothing held, no apt-get call
+PASS  SF2: an install log that is a link: exit 1, no state line
+PASS  R3-1: installed, removed, then a reinstall cut off before its record: foreign, for kubeadm only
+PASS    install refuses it (exit 4), nothing held, no apt-get call
+PASS  R3-1: the same with the reinstall recorded: this lab's (partial, holds missing)
+PASS  R3-1: cut-off attempt first, complete one later (created in the other order): this lab's
+PASS  R3-1: the newest log is later than the clock: exit 1, no real install, no new log
+PASS  R3-1: an install log whose name gives no time: exit 1, no state line
+PASS  R3-4: log directory not accessible (/var/lib/obs-lab/log): exit 1, no state line (unknown, not absent)
+PASS  R3-4: log directory not accessible (/var/lib/obs-lab): exit 1, no state line (unknown, not absent)
+PASS  R3-4: the log directory is a link: exit 1, no state line
+PASS  install: kubelet recorded at another version after the install: FAIL (exit 5)
+PASS  install: a hold that did not take: FAIL (exit 5) in the check after the install
+PASS  state-packages: kubelet installed at another version is foreign
+PASS  install refuses another installed version (exit 4) without calling apt-get
+PASS  state-packages: one installed at its pin and not held is partial
+PASS  state-packages: unfinished dpkg work is foreign
+PASS  state-packages: unfinished dpkg work reported with a non-zero exit is foreign too
+PASS  state-packages: dpkg --audit fails with an empty report: exit 1, no state line
+PASS    install: exit 1 before apt runs
+PASS  state-packages: dpkg-query fails (exit 2) for kubelet: exit 1, not taken as absent
+PASS    install: exit 1 before apt runs
+PASS  state-packages: apt-mark showhold fails: exit 1, no state line
+PASS  state-packages: a package dpkg-query does not know (exit 1) is absent
+PASS  install: an argument without a SHA-256 is refused
+PASS  cni: required plugins present, no flannel from the package, containerd uses /opt/cni/bin
+PASS    cni is read-only
+PASS  cni: a missing required plugin is refused
+PASS  cni: a flannel binary from the package is refused
+PASS  cni: containerd with another CNI directory is refused
+PASS  report: kernel, versions, holds, cgroup v2, package list (read-only)
+PASS  report: a removed package with configuration files left is not in the inventory; exactly the five are
+PASS  report: dpkg-query fails for kubelet: exit 1, kubelet never reported absent
+PASS  report: apt-mark showhold fails: exit 1, no empty holds line
+PASS  report: the package list fails: exit 1
+PASS  report: a package dpkg-query does not know (exit 1) is reported absent, exit 0
+PASS  unknown subcommand: refused
+PASS  a package argument that is not PKG=VERSION=SHA256 is refused
+PASS  state-packages: an argument that is not PKG=VERSION is refused
+
+## Mutation suite t11a at 7293902 (7 shards, sorted by ID)
+| ID | Mutation | Result | First failing check |
+|---|---|---|---|
+| D1 | node: SHA-256 of the root-owned package copy not checked | KILLED | node_prepare_test.sh: install: root copy of kubeadm with another SHA-256: refused (exit 4) before apt runs; |
+| D2 | node: a link in place of a package copy accepted | KILLED | node_prepare_test.sh: install: a link in place of a root copy (to the right content): refused before apt runs; |
+| D3 | node: control fields not compared | KILLED | node_prepare_test.sh: install: control field Package differs from the pin: refused before the simulation; |
+| D4 | node: architecture of the package file not checked | KILLED | node_prepare_test.sh: every control field read: package, version, architecture of each file; |
+| D5 | node: no simulated install before the install | KILLED | node_prepare_test.sh: before it: a simulation of the same five files, same archive directory; |
+| D6 | node: an upgrade in the simulation accepted | KILLED | node_prepare_test.sh: install: simulation upgrades another package: refused (exit 4), apt-get install not run; |
+| D7 | node: another package in the simulation not refused as such | KILLED | node_prepare_test.sh: install: simulation adds another package: refused (exit 4), apt-get install not run; |
+| D8 | node: version in the simulation not compared | KILLED | node_prepare_test.sh: install: simulation shows another kubectl version: refused (exit 4), apt-get install not run; |
+| D9 | node: a removal in the simulation accepted | KILLED | node_prepare_test.sh: install: simulation removes a package: refused (exit 4), apt-get install not run; |
+| D10 | node: the simulated set not compared with the missing packages | KILLED | node_prepare_test.sh: install: simulation omits kubelet: refused (exit 4), apt-get install not run; |
+| D11 | node: a download in the plan accepted | KILLED | node_prepare_test.sh: install: simulation is clean, but the install would download a package: refused (exit 4), apt-get install not run; |
+| D12 | node: real install without --no-download | KILLED | node_prepare_test.sh: the real install: one command, its own archive directory, the five files, --no-download, --no-install-recommends, lock timeout; |
+| D13 | node: on a retry the installed packages expected in the plan | KILLED | node_prepare_test.sh: install: simulation configures kubeadm, which is installed already: refused, apt-get install not run; |
+| D14 | node: a failed install not fatal | KILLED | node_prepare_test.sh: install: simulation clean but the install needs a download: fails, nothing fetched, not reported done; |
+| D15 | node: a package fetched despite --no-download accepted | KILLED | node_prepare_test.sh: install: a package fetched despite --no-download: FAIL (exit 5), not reported done, nothing held; |
+| D16 | node: real install without --no-install-recommends | KILLED | node_prepare_test.sh: the real install: one command, its own archive directory, the five files, --no-download, --no-install-recommends, lock timeout; |
+| D17 | node: packages not held | KILLED | node_prepare_test.sh: install: the five at their pins and held; |
+| D18 | node: package copies and control fields not checked | KILLED | node_prepare_test.sh: order: control fields, simulation, download check, install, hold; |
+| D19 | node: simulation of four files only | KILLED | node_prepare_test.sh: install: the five at their pins and held; |
+| D20 | node: real install with apt's default archive directory (F1) | KILLED | node_prepare_test.sh: the real install: one command, its own archive directory, the five files, --no-download, --no-install-recommends, lock timeout; |
+| D21 | node: no archive directory of its own for the attempt (F1) | KILLED | node_prepare_test.sh: the real install: one command, its own archive directory, the five files, --no-download, --no-install-recommends, lock timeout; |
+| D22 | node: archive directory without partial/ (F1; the fake requires it as this lab's chosen setup, not as a shown property of real apt) | KILLED | node_prepare_test.sh: install: the five at their pins and held; |
+| D23 | node: one archive directory reused by every attempt (F1) | KILLED | node_prepare_test.sh: install retry: a new archive directory for each attempt, the earlier one not reused; |
+| D24 | node: configuration lines of the simulation ignored (F3) | KILLED | node_prepare_test.sh: install: simulation configures a package outside the install: refused (exit 4), apt-get install not run; |
+| D25 | node: version in a configuration line not compared (F3) | KILLED | node_prepare_test.sh: install: simulation configures kubelet at another version: refused (exit 4), apt-get install not run; |
+| D26 | node: dpkg --audit exit status ignored (F4) | KILLED | node_prepare_test.sh: state-packages: dpkg --audit fails with an empty report: exit 1, no state line; |
+| D27 | node: a dpkg-query error taken as not installed (F4) | KILLED | node_prepare_test.sh: state-packages: dpkg-query fails (exit 2) for kubelet: exit 1, not taken as absent; |
+| D28 | node: apt-mark showhold failure ignored (F4) | KILLED | node_prepare_test.sh: state-packages: apt-mark showhold fails: exit 1, no state line; |
+| D29 | node: a fetch seen by an earlier attempt forgotten on retry (F5) | KILLED | node_prepare_test.sh: state after it: foreign (an earlier install fetched a package), not partial; |
+| D30 | node: a package at its pin accepted without an install by this lab (F2) | KILLED | node_prepare_test.sh: state-packages: the five at their pins but no install by this lab recorded: foreign; |
+| D31 | node: install log without the submission record (F2, SF1) | KILLED | node_prepare_test.sh: install: the five at their pins and held; |
+| D32 | node: hold-only retry claims an install from the files (F2) | KILLED | node_prepare_test.sh: its message says nothing was installed this run (F2: no claim about the files); |
+| D33 | node: a submitted file listed as a file: URI refused (F6) | KILLED | node_prepare_test.sh: install: the five at their pins and held; |
+| D34 | node: an installed record with another SHA-256 accepted (prefix match) (SF1) | KILLED | node_prepare_test.sh: SF1: submission and installed records of another SHA-256: foreign; |
+| D35 | node: a malformed submission record (empty SHA-256) accepted as such (SF1) | KILLED | node_prepare_test.sh: SF1: a submission with empty SHA-256 values: foreign; |
+| D36 | node: a submission alone (failed attempt) taken as an install by this lab (SF1) | KILLED | node_prepare_test.sh: SF1: a failed attempt submitted the files, then the five appear at their pins: foreign (submitted only); |
+| D37 | node: only the newest install log read (SF2) | KILLED | node_prepare_test.sh: install retry: a new archive directory for each attempt, the earlier one not reused; |
+| D38 | node: an unreadable install log read as clean (SF2) | KILLED | node_prepare_test.sh: SF2: an install log that cannot be read: exit 1, no state line (unknown, not clean); |
+| D39 | node: acquisition of a submitted local file taken as a fetch (SF2) | KILLED | node_prepare_test.sh: SF2: Get: lines for the five submitted files (local acquisition): no fetch, installed and held; |
+| D40 | node: only plain scheme://  Get: lines taken as a fetch (SF2) | KILLED | node_prepare_test.sh: SF2: install log with an https mirror fetch: FAIL (exit 5), nothing held; |
+| D41 | node: installed records for packages installed before the attempt (SF1) | KILLED | node_prepare_test.sh: install retry: a new archive directory for each attempt, the earlier one not reused; |
+| D42 | node: no installed records after a partial apt failure (SF1) | KILLED | node_prepare_test.sh: state after it: partial (two installed, not yet held; three missing); |
+| D43 | node: installed record written without checking the package is at its pin (SF1) | KILLED | node_prepare_test.sh: the failed attempt's log: apt's exit 100, installed records for the two it installed only; |
+| D44 | node: records before apt-get returned not refused (SF1) | KILLED | node_prepare_test.sh: SF1: an installed record before apt-get returned (interrupted attempt): foreign; |
+| D45 | node: real install without LC_ALL=C (SF2) | KILLED | node_prepare_test.sh: install: the five at their pins and held; |
+| D46 | node: simulation without LC_ALL=C (SF2) | KILLED | node_prepare_test.sh: install: the five at their pins and held; |
+| D47 | node: an earlier install still counts after a later log found the package missing (R3-1) | KILLED | node_prepare_test.sh: R3-1: installed, removed, then a reinstall cut off before its record: foreign, for kubeadm only; |
+| D48 | node: install logs read newest first (R3-1) | KILLED | node_prepare_test.sh: install rerun: completes, all five held; |
+| D49 | node: a new log older than the newest one accepted (R3-1) | KILLED | node_prepare_test.sh: R3-1: the newest log is later than the clock: exit 1, no real install, no new log; |
+| D50 | node: a log directory that cannot be listed read as no logs (R3-4) | KILLED | node_prepare_test.sh: R3-4: log directory not accessible (/var/lib/obs-lab/log): exit 1, no state line (unknown, not absent); |
+| D51 | node: a log directory hidden by its parent read as no logs (R3-4) | KILLED | node_prepare_test.sh: R3-4: log directory not accessible (/var/lib/obs-lab): exit 1, no state line (unknown, not absent); |
+| D52 | node: a log name without a time accepted (R3-1) | KILLED | node_prepare_test.sh: R3-1: an install log whose name gives no time: exit 1, no state line; |
+| D53 | node: any file: URI accepted by the download check (F2) | KILLED | node_prepare_test.sh: install: simulation is clean, but another local file would be taken (file:): refused (exit 4), apt-get install not run; |
+| D54 | node: any local path accepted by the download check (F2) | KILLED | node_prepare_test.sh: install: simulation is clean, but another local file would be taken (path): refused (exit 4), apt-get install not run; |
+| D55 | node: a file of the same name in another directory accepted by the download check (F2) | KILLED | node_prepare_test.sh: install: simulation is clean, but a file of the same name from another directory would be taken: refused (exit 4), apt-get install not run; |
+| D56 | node: a line the download check does not understand skipped | KILLED | node_prepare_test.sh: install: simulation is clean, but an indented record of another local file follows the five: refused (exit 4), apt-get install not run; |
+| D57 | node: a failing download check ignored | KILLED | node_prepare_test.sh: install: simulation is clean, but the download check exits 100 after five valid records: refused (exit 4), apt-get install not run; |
+| D58 | node: only the first record of the download check judged | KILLED | node_prepare_test.sh: install: simulation is clean, but the install would download a package: refused (exit 4), apt-get install not run; |
+| D59 | node: warnings of the download check judged as records | KILLED | node_prepare_test.sh: install: simulation is clean, but the download check fails with a message on stderr: refused (exit 4), apt-get install not run; |
+| D60 | node: only the quoted URI of a record checked, not the rest of the line | KILLED | node_prepare_test.sh: install: simulation is clean, but a record of a submitted file has no name and size: refused (exit 4), apt-get install not run; |
+| G1 | barrier prepare: running kernel not compared with OBS_KERNEL | KILLED | bootstrap_prepare_test.sh: barrier: cp kernel other than OBS_KERNEL: refused, zero mutating calls on cp; |
+| G2 | barrier prepare: health (state, cloud-init, sizes, IP) not checked | KILLED | bootstrap_prepare_test.sh: barrier: cp with a public IPv4: refused, zero mutating calls on cp; |
+| G3 | barrier prepare: ownership not required | KILLED | bootstrap_prepare_test.sh: barrier: cp marker of another installation: refused, zero mutating calls on cp; |
+| G4 | barrier prepare: host closure skipped | KILLED | bootstrap_prepare_test.sh: barrier alone, a cached file corrupted: refused, zero multipass calls; |
+| G5 | barrier prepare: target identity skipped | KILLED | bootstrap_prepare_test.sh: barrier alone on a healthy owned VM: OK; |
+| G6 | barrier prepare: more than one VM accepted | KILLED | bootstrap_prepare_test.sh: barrier alone: prepare takes exactly one VM; |
+| K1 | node-install: SHA-256 of the root copy not checked | KILLED | node_prepare_test.sh: node-install: a root copy that does not hash to its pin fails (exit 3); |
+| K2 | node-install: checks the user stage copy instead of the root copy | KILLED | node_prepare_test.sh: node-install: a root copy that does not hash to its pin fails (exit 3); |
+| K3 | node-install: an existing root copy with another hash is overwritten | KILLED | node_prepare_test.sh: node-install: a root copy with the right hash is kept, not copied again; |
+| K4 | node-install: a failed copy is not removed | KILLED | node_prepare_test.sh: everything this attempt created is removed (files and the new directories); |
+| K5 | node-run: SHA-256 of the node script not checked | KILLED | node_prepare_test.sh: node-run: root copy with another hash: exit 3, not run; |
+| K6 | node-run: runs from the user transfer stage | KILLED | node_prepare_test.sh: node-run: bin directory writable by others: refused (exit 3), not run (no state line); |
+| K7 | node-run: script name not restricted (path traversal) | KILLED | node_prepare_test.sh: node-run: a script name with a path is refused (exit 3), even when it points to a matching file; |
+| K8 | node-check: another hash reported as ok | KILLED | node_prepare_test.sh: node-check: another hash is a mismatch; |
+| K9 | node-run: missing-script check weakened (still requires the hash) | KILLED | node_prepare_test.sh: node-run: a link in place of the root copy is refused (exit 3), even to a matching file; |
+| K10 | node-check: an unsafe directory above the file ignored | KILLED | node_prepare_test.sh: node-check: /var/lib/obs-lab writable by others: unsafe, before any copy; |
+| K11 | node-check: a right-hash file writable by others reported ok | KILLED | node_prepare_test.sh: node-check: a root copy with the right hash but writable by others: unsafe, not ok; |
+| K12 | node-install: /, /var, /var/lib not checked | KILLED | node_prepare_test.sh: node-install: /var/lib writable by group: refused (exit 4), /var/lib/obs-lab not created; |
+| K13 | node-install: existing obs-lab directories not checked | KILLED | node_prepare_test.sh: node-install: /var/lib/obs-lab writable by others: refused (exit 4), nothing copied; |
+| K14 | node-install: a reused root copy not checked | KILLED | node_prepare_test.sh: node-install: reuse of a right-hash copy writable by others: refused (exit 4), not reused; |
+| K15 | node-run: the path to the script not checked before it runs | KILLED | node_prepare_test.sh: node-run: bin directory writable by others: refused (exit 3), not run (no state line); |
+| K16 | safe paths: owner not checked | KILLED | node_prepare_test.sh: node-install: directories not owned by the expected owner (root in a VM): refused (exit 4); |
+| K17 | safe paths: group-writable accepted | KILLED | node_prepare_test.sh: node-install: /var/lib writable by group: refused (exit 4), /var/lib/obs-lab not created; |
+| P11 | node: package at another version treated as missing | KILLED | node_prepare_test.sh: install: kubelet recorded at another version after the install: FAIL (exit 5); |
+| P12 | node: unfinished dpkg work ignored | KILLED | node_prepare_test.sh: state-packages: unfinished dpkg work is foreign; |
+| P13 | node: containerd version not compared | KILLED | node_prepare_test.sh: state-runtime with containerd at another version: foreign; |
+| P14 | node: runtime does not refuse foreign state | KILLED | node_prepare_test.sh: runtime refuses another version (exit 4) and changes nothing; |
+| P15 | node: active swap accepted | KILLED | node_prepare_test.sh: state-kernel with swap active: foreign; |
+| P16 | node: SystemdCgroup not set | KILLED | node_prepare_test.sh: config.toml: lab header and SystemdCgroup = true, no false left; |
+| P19 | node: portmap dropped from the required CNI plugins | KILLED | node_prepare_test.sh: cni: required plugins present, no flannel from the package, containerd uses /opt/cni/bin; |
+| P20 | node: flannel binary from the package accepted | KILLED | node_prepare_test.sh: cni: a flannel binary from the package is refused; |
+| P21 | node: containerd CNI directory not checked | KILLED | node_prepare_test.sh: cni: containerd with another CNI directory is refused; |
+| P23 | node: no apt lock timeout | KILLED | node_prepare_test.sh: the real install: one command, its own archive directory, the five files, --no-download, --no-install-recommends, lock timeout; |
+| P24 | node: install does not refuse foreign package state | KILLED | node_prepare_test.sh: retry: refused (exit 4), no apt-get call, still nothing held; |
+| P25 | node: kernel does not refuse foreign state | KILLED | node_prepare_test.sh: kernel refuses with swap active (exit 4), writes nothing; |
+| P26 | node: versions and holds not verified after the install | KILLED | node_prepare_test.sh: install: kubelet recorded at another version after the install: FAIL (exit 5); |
+| P27 | node: P8 reports a dpkg-query error as absent (SF3) | KILLED | node_prepare_test.sh: report: dpkg-query fails for kubelet: exit 1, kubelet never reported absent; |
+| P28 | node: P8 ignores a failing apt-mark showhold (SF3) | KILLED | node_prepare_test.sh: report: apt-mark showhold fails: exit 1, no empty holds line; |
+| P29 | node: P8 ignores a failing package list (SF3) | KILLED | node_prepare_test.sh: report: the package list fails: exit 1; |
+| P30 | node: P8 inventory lists removed packages (F3) | KILLED | node_prepare_test.sh: report: a removed package with configuration files left is not in the inventory; exactly the five are; |
+| S1 | bootstrap: no barrier before P2, P3 | KILLED | bootstrap_prepare_test.sh: every mutating step is preceded by the prepare barrier for its VM; |
+| S2 | bootstrap: no barrier before P6 | KILLED | bootstrap_prepare_test.sh: every mutating step is preceded by the prepare barrier for its VM; |
+| S3 | bootstrap: no barrier before P1 | KILLED | bootstrap_prepare_test.sh: every mutating step is preceded by the prepare barrier for its VM; |
+| S6 | bootstrap: cleanup named without the delete barrier | KILLED | bootstrap_prepare_test.sh: foreign state and ownership no longer proven: refused, no cleanup suggested; |
+| S7 | bootstrap: unexpected root content in P1 treated as missing | KILLED | bootstrap_prepare_test.sh: P1: a root copy with unexpected content stops before any transfer, not overwritten; |
+| S8 | bootstrap: foreign state in P2-P4 not stopped by the host | KILLED | bootstrap_prepare_test.sh: w1 with containerd at another version: refused (exit 4), w1 not repaired; |
+| S9 | bootstrap: a healthy step is applied again | KILLED | bootstrap_prepare_test.sh: repeat on prepared VMs: OK and zero mutating calls; |
+| S10 | bootstrap: named VMs not put in the canonical order | KILLED | bootstrap_prepare_test.sh: prepare of named VMs keeps the canonical order and skips the others; |
+| S11 | bootstrap: healthy packages installed again | KILLED | bootstrap_prepare_test.sh: repeat on prepared VMs: OK and zero mutating calls; |
+| S12 | bootstrap: an unsafe root copy in P1 treated as ok | KILLED | bootstrap_prepare_test.sh: P1 skipped (hashes match) but bin writable by others: refused (exit 4), the script never run; |
+| S13 | bootstrap: the five package files not copied in P1 (A4) | KILLED | bootstrap_prepare_test.sh: prepare on three fresh VMs: OK, in order cp, w1, w2; |
+| S14 | bootstrap: install given no file hashes (A4) | KILLED | bootstrap_prepare_test.sh: prepare on three fresh VMs: OK, in order cp, w1, w2; |
+| S15 | bootstrap: a refused install treated as done (A4) | KILLED | bootstrap_prepare_test.sh: P6: the simulation adds a package: refused, apt-get install never run, w1 not contacted; |
+| S16 | bootstrap: P8 report discarded (F7) | KILLED | bootstrap_prepare_test.sh: P8: each VM's report is printed with its prefix (versions, holds, cgroup, package list); |
+| S17 | bootstrap: P8 inventory rows discarded after the heading (SF4) | KILLED | bootstrap_prepare_test.sh: P8: each VM's inventory rows are printed after the heading (base-files and the five); |
+| S18 | bootstrap: P8 inventory rows of kubectl and cri-tools dropped (R3-3) | KILLED | bootstrap_prepare_test.sh: P8: each VM's inventory rows are printed after the heading (base-files and the five); |

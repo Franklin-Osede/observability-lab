@@ -368,17 +368,27 @@ pin_of() {
 	return 0
 }
 
+# One line of apt-get --print-uris: 'URI' NAME SIZE [TYPE:HASH] (apt 2.8.3's
+# source; the hash may be empty).
+URI_RECORD_RE="^'([^']+)' [^ ]+ [0-9]+( ([A-Za-z0-9]+:[0-9A-Fa-f]+)?)?\$"
+
 # check_plan MISSING -- PKG=VER=SHA256...: the simulated install of the files
 # installs exactly the packages in MISSING (those not installed yet), each at
 # its pin, configures only those, and changes nothing else: no other package,
-# no upgrade, no removal, no other configuration, no download. Read-only
-# (apt-get -s and --print-uris), with the archive directory of the attempt.
+# no upgrade, no removal, no other configuration, no download. apt changes
+# nothing here (-s and --print-uris), with the archive directory of the
+# attempt. What apt printed is kept next to the install logs, also when the
+# plan is refused: plan-TIME-PID.simulate.txt, .uris.txt and .uris-stderr.txt.
 check_plan() {
-	local missing=() files=() p want line name ver planned=() sim uris uri ok
+	local missing=() files=() p want line name ver planned=() sim uri ok out
 	while [[ $1 != -- ]]; do missing+=("$1"); shift; done
 	shift
 	for p in "$@"; do files+=("$(deb_file "$p")"); done
-	sim="$(LC_ALL=C apt-get "${APT_ARCHIVES[@]}" install -s --no-download --no-install-recommends "${files[@]}" 2>&1)" || refuse "simulated install failed: $(tail -n 1 <<<"$sim")"
+	mkdir -p "$LOGDIR"
+	out="$LOGDIR/plan-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+	LC_ALL=C apt-get "${APT_ARCHIVES[@]}" install -s --no-download --no-install-recommends "${files[@]}" >"$out.simulate.txt" 2>&1 ||
+		refuse "simulated install failed: $(tail -n 1 "$out.simulate.txt")"
+	sim="$(cat "$out.simulate.txt")" || die "cannot read ${out#"$R"}.simulate.txt"
 	while IFS= read -r line; do
 		case $line in
 			Inst\ *)
@@ -402,22 +412,28 @@ check_plan() {
 	done <<<"$sim"
 	[[ "$(printf '%s\n' ${planned[@]+"${planned[@]}"} | sort | xargs)" == "$(printf '%s\n' "${missing[@]}" | sort | xargs)" ]] ||
 		refuse "simulated install [${planned[*]-}] is not exactly the packages not installed yet [${missing[*]}]"
-	# Nothing may be fetched, and no other file taken: each quoted URI apt
-	# lists must be one of the submitted files, given as PATH, file:PATH or
-	# file://PATH (as in scan_log). The form real apt prints is not checked
-	# yet (T13); any other form is refused.
-	uris="$(LC_ALL=C apt-get "${APT_ARCHIVES[@]}" install --print-uris -qq --no-install-recommends "${files[@]}" 2>&1)" || refuse "download check failed: $(tail -n 1 <<<"$uris")"
-	while IFS= read -r line; do
-		[[ $line == "'"* ]] || continue
-		uri=${line#"'"} ok=""
-		uri=${uri%%"'"*}
+	# Nothing may be fetched, and no other file taken. Fails closed: every
+	# line apt prints on stdout must be a record 'URI' NAME SIZE [TYPE:HASH]
+	# whose URI is one of the submitted files, given as PATH, file:PATH or
+	# file://PATH (as in scan_log). No line at all is fine: nothing to fetch.
+	# stderr (warnings) is shown, not judged; a nonzero exit is refused. The
+	# form real apt prints is not checked yet (T13).
+	LC_ALL=C apt-get "${APT_ARCHIVES[@]}" install --print-uris -qq --no-install-recommends "${files[@]}" >"$out.uris.txt" 2>"$out.uris-stderr.txt" ||
+		refuse "download check failed: $(cat "$out.uris.txt" "$out.uris-stderr.txt" | tail -n 1)"
+	[[ -r "$out.uris.txt" ]] || die "cannot read ${out#"$R"}.uris.txt"
+	sed 's/^/packages: download check, apt stderr: /' "$out.uris-stderr.txt" >&2
+	while IFS= read -r line || [[ -n $line ]]; do
+		[[ -n $line ]] || continue
+		[[ $line =~ $URI_RECORD_RE ]] || refuse "the download check printed a line that is not a URI record: '$line'"
+		uri=${BASH_REMATCH[1]} ok=""
 		for p in "${files[@]}"; do [[ $uri == "$p" || $uri == "file:$p" || $uri == "file://$p" ]] && ok=1; done
 		[[ -z $ok ]] || continue
 		case $uri in
 			/* | file:*) refuse "the install would take a local file that was not submitted: $line" ;;
 			*) refuse "the install would download: $line" ;;
 		esac
-	done <<<"$uris"
+	done <"$out.uris.txt"
+	echo "packages: plan checked; apt's output kept in ${out#"$R"}.*"
 }
 
 install_debs() { # PKG=VER=SHA256...

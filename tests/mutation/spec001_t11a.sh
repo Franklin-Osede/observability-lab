@@ -161,7 +161,7 @@ mut D42 $NS 's/\t\t\t\[\[ " \$\{missing\[\*\]\} " == \*" \$n "\* \]\] \|\| conti
 mut D43 $NS 's/\[\[ \$st != "installed \$\(cut -d= -f2 <<<"\$p"\)" \]\] \|\| echo "obs-lab: installed:/echo "obs-lab: installed:/' "$N" "node: installed record written without checking the package is at its pin (SF1)"
 mut D44 $NS 's/\t\t\telif \[\[ \$line == "obs-lab: "\* \]\]; then\n\t\t\t\tLOG_BAD=[^\n]*\n//' "$N" "node: records before apt-get returned not refused (SF1)"
 mut D45 $NS 's/\t\tLC_ALL=C DEBIAN_FRONTEND/\t\tDEBIAN_FRONTEND/' "$N $B" "node: real install without LC_ALL=C (SF2)"
-mut D46 $NS 's/sim="\$\(LC_ALL=C apt-get/sim="\$(apt-get/' "$N $B" "node: simulation without LC_ALL=C (SF2)"
+mut D46 $NS 's/\tLC_ALL=C apt-get "\$\{APT_ARCHIVES\[\@\]\}" install -s/\tapt-get "\${APT_ARCHIVES[\@]}" install -s/' "$N $B" "node: simulation without LC_ALL=C (SF2)"
 # ---- third review (2026-12-29)
 mut D47 $NS 's/\[\[ \$LOG_MISSING == \*" \$\{tok%%=\*\} "\* \]\] \|\| kept/true; kept/' "$N" "node: an earlier install still counts after a later log found the package missing (R3-1)"
 mut D48 $NS 's/LC_ALL=C sort <<<"\$list"/LC_ALL=C sort -r <<<"\$list"/' "$N" "node: install logs read newest first (R3-1)"
@@ -178,6 +178,11 @@ mut S18 $BS 's/\twhile IFS= read -r line; do say "\$vm: P8: \$line"; done <<<"\$
 mut D53 $NS 's/\$uri == "file:\$p" \|\|/\$uri == file:* ||/' "$N" "node: any file: URI accepted by the download check (F2)"
 mut D54 $NS 's/\$uri == "\$p" \|\|/\$uri == \/* ||/' "$N" "node: any local path accepted by the download check (F2)"
 mut D55 $NS 's/\$uri == "\$p" \|\|/\${uri##*\/} == "\${p##*\/}" ||/' "$N" "node: a file of the same name in another directory accepted by the download check (F2)"
+mut D56 $NS 's/\[\[ \$line =~ \$URI_RECORD_RE \]\] \|\| refuse [^\n]*/[[ \$line =~ \$URI_RECORD_RE ]] || continue/' "$N" "node: a line the download check does not understand skipped"
+mut D57 $NS 's/2>"\$out\.uris-stderr\.txt" \|\|\n\t\trefuse/2>"\$out.uris-stderr.txt" ||\n\t\t: refuse/' "$N" "node: a failing download check ignored"
+mut D58 $NS 's/\[\[ -z \$ok \]\] \|\| continue/[[ -z \$ok ]] || break/' "$N" "node: only the first record of the download check judged"
+mut D59 $NS 's/>"\$out\.uris\.txt" 2>"\$out\.uris-stderr\.txt"/2>"\$out.uris-stderr.txt" >"\$out.uris.txt" 2>\&1/' "$N" "node: warnings of the download check judged as records"
+mut D60 $NS 's/ \[\^ \]\+ \[0-9\]\+\( \(\[A-Za-z0-9\]\+:\[0-9A-Fa-f\]\+\)\?\)\?\\\$"/"/' "$N" "node: only the quoted URI of a record checked, not the rest of the line"
 mut P30 $NS 's/awk \x27\$1 == "installed" \{print/awk \x27{print/' "$N" "node: P8 inventory lists removed packages (F3)"
 # ---- node script (prepare.sh)
 mut P11 $NS 's/BAD\+=\("\$name installed at \$\{st#installed \}, pinned \$ver"\)/TODO+=("\$name")/' "$N $B" "node: package at another version treated as missing"

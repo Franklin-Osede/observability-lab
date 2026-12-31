@@ -21,6 +21,11 @@
 #   FAKE_URI_LOCAL=uri          --print-uris also lists this URI (a local file)
 #   FAKE_URI_PREFIX=text        --print-uris lists the given files as textPATH
 #                               (default "file:")
+#   FAKE_URIS_EMPTY=1           --print-uris lists nothing on stdout
+#   FAKE_URIS_LINE=text         --print-uris prints this line last on stdout
+#                               (@FILE@ in it: the path of the first file given)
+#   FAKE_URIS_STDERR=text       --print-uris prints this line on stderr
+#   FAKE_URIS_EXIT=N            --print-uris exits N, its output unchanged
 #   FAKE_NEEDS_DOWNLOAD=name    the real install needs name from the network:
 #                               with --no-download it stops before any change
 #                               (exit 100); without it, it fetches name
@@ -237,10 +242,12 @@ src() {
 	if [[ -f $c && "$(wc -c <"$c")" == "$(wc -c <"$1")" ]]; then echo "$c"; else echo "$1"; fi
 }
 if [[ -n $uris ]]; then
-	for f in "${files[@]}"; do echo "'${FAKE_URI_PREFIX-file:}$f' $(basename "$f") $(wc -c <"$f" | tr -d ' ') SHA256:$(shasum -a 256 "$f" | awk '{print $1}')"; done
+	[[ -n "${FAKE_URIS_STDERR:-}" ]] && echo "$FAKE_URIS_STDERR" >&2
+	[[ -n "${FAKE_URIS_EMPTY:-}" ]] || for f in "${files[@]}"; do echo "'${FAKE_URI_PREFIX-file:}$f' $(basename "$f") $(wc -c <"$f" | tr -d ' ') SHA256:$(shasum -a 256 "$f" | awk '{print $1}')"; done
 	[[ -n "${FAKE_URIS:-}" ]] && echo "'http://ports.ubuntu.com/ubuntu-ports/pool/main/x/$FAKE_URIS/${FAKE_URIS}_1.0_arm64.deb' ${FAKE_URIS}_1.0_arm64.deb 1000 SHA256:00"
 	[[ -n "${FAKE_URI_LOCAL:-}" ]] && echo "'$FAKE_URI_LOCAL' $(basename "$FAKE_URI_LOCAL") 1000 SHA256:00"
-	exit 0
+	[[ -n "${FAKE_URIS_LINE:-}" ]] && printf '%s\n' "${FAKE_URIS_LINE//@FILE@/${files[0]}}"
+	exit "${FAKE_URIS_EXIT:-0}"
 fi
 if [[ -n $sim ]]; then
 	[[ -n "${FAKE_SIM_FAIL:-}" ]] && { echo "E: Unable to correct problems"; exit 100; }
