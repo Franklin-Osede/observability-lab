@@ -19,38 +19,12 @@ source "$ROOT/tests/lib/lab_fixture.sh"
 source "$ROOT/tests/lib/pins_fixture.sh"
 # shellcheck source=tests/lib/node_fakes.sh
 source "$ROOT/tests/lib/node_fakes.sh"
+# shellcheck source=tests/lib/prepare_fixture.sh
+source "$ROOT/tests/lib/prepare_fixture.sh"
 lab_fixture "$WORK/root"
 pins_fixture
 NB="$WORK/nodebin"
-node_fakes "$NB"
-COPYFILE_DISABLE=1 node_artifacts "$WORK/art" 2.2.1 1.3.0
-# The fixture's containerd tarball and runc become the cached, pinned inputs.
-pin_file() { # PREFIX FILE
-	local url sha
-	url="$(sed -n "s/^${1}_URL=//p" "$PIN_DEF")"
-	sha="$(shasum -a 256 "$2" | awk '{print $1}')"
-	mkdir -p "$LAB_ROOT/bin/cache/$sha"
-	cp "$2" "$LAB_ROOT/bin/cache/$sha/$(basename "$url")"
-	pins_set "${1}_SHA256" "$sha"
-}
-pin_file OBS_CONTAINERD "$NODE_TARBALL"
-pin_file OBS_RUNC "$NODE_RUNC"
-# The five package files become fixture .deb files (control fields), re-pinned.
-pin_deb() { # PREFIX NAME
-	local url="PIN_URL_$1" ver f sha
-	ver="$(sed -n "s/^${1}=//p" "$PIN_DEF")"
-	f="$WORK/debs/$(basename "${!url}")"
-	node_deb "$f" "$2" "$ver"
-	sha="$(shasum -a 256 "$f" | awk '{print $1}')"
-	mkdir -p "$LAB_ROOT/bin/cache/$sha"
-	cp "$f" "$LAB_ROOT/bin/cache/$sha/"
-	pins_set "${1}_SHA256" "$sha"
-}
-pin_deb OBS_PKG_KUBEADM kubeadm
-pin_deb OBS_PKG_KUBELET kubelet
-pin_deb OBS_PKG_KUBECTL kubectl
-pin_deb OBS_PKG_CRI_TOOLS cri-tools
-pin_deb OBS_PKG_KUBERNETES_CNI kubernetes-cni
+prepare_fixture
 # shellcheck source=scripts/lib/obsvm.sh
 source "$ROOT/scripts/lib/obsvm.sh"
 export EXP_CHECK="$OBS_NODE_CHECK" EXP_INSTALL="$OBS_NODE_INSTALL" EXP_RUN="$OBS_NODE_RUN" NODEBIN="$NB"

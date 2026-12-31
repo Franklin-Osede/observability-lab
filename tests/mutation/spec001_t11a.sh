@@ -32,7 +32,8 @@ if ! [[ $SHARD =~ ^([1-9][0-9]?)/([1-9][0-9]?)$ ]] || ((BASH_REMATCH[1] > BASH_R
 fi
 shard_i=${BASH_REMATCH[1]} shard_n=${BASH_REMATCH[2]}
 
-# mut ID FILE PERL-SUBSTITUTION "TESTS" DESCRIPTION
+# mut ID FILE PERL-SUBSTITUTION "TESTS" DESCRIPTION [CASES]
+# CASES (single_vm_run_test.sh only): the cases that run, instead of all.
 mut() {
 	local id="$1" file="$2" expr="$3" tests="$4" desc="$5" copy="$WORK/$1" t failed="" fast=1 why error=""
 	[[ -z "${MUT_FULL:-}" ]] || fast=""
@@ -48,7 +49,7 @@ mut() {
 	fi
 	if [[ -n "${MUT_DRY:-}" ]]; then printf '| %s | %s | applied (dry run) | - |\n' "$id" "$desc"; rm -rf "$copy"; return; fi
 	for t in $tests; do
-		TEST_FAIL_FAST=$fast bash "$copy/tests/$t" >"$copy/$t.out" 2>&1 && continue
+		SVR_ONLY="${6:-}" SVR_JOBS=2 TEST_FAIL_FAST=$fast bash "$copy/tests/$t" >"$copy/$t.out" 2>&1 && continue
 		why="$(sed -nE '/^FAIL  /{s/^FAIL +//;s/ \(rc=[0-9]+\):.*//;s/[|]/\//g;p;q;}' "$copy/$t.out")"
 		[[ -n $why ]] || error=1
 		failed+="$t: ${why:-stopped without a FAIL line}; "
@@ -67,7 +68,7 @@ mut() {
 	rm -rf "$copy"
 }
 
-N=node_prepare_test.sh B=bootstrap_prepare_test.sh
+N=node_prepare_test.sh B=bootstrap_prepare_test.sh U=single_vm_run_test.sh SV=scripts/cluster/single-vm-run.sh
 OV=scripts/lib/obsvm.sh GD=scripts/lib/guard.sh BS=scripts/cluster/bootstrap.sh NS=scripts/cluster/node/prepare.sh
 
 echo "| ID | Mutation | Result | First failing check |"
@@ -201,6 +202,31 @@ mut P23 $NS 's/apt-get -o DPkg::Lock::Timeout=300 /apt-get /' "$N" "node: no apt
 mut P24 $NS 's/\[\[ \$CLASS == foreign \]\] && refuse "packages: \$DETAIL"/:/' "$N" "node: install does not refuse foreign package state"
 mut P25 $NS 's/\[\[ \$CLASS == foreign \]\] && refuse "kernel: \$DETAIL"/:/' "$N" "node: kernel does not refuse foreign state"
 mut P26 $NS 's/\[\[ \$CLASS == healthy \]\] \|\| fail "packages after the install/true || fail "packages after the install/' "$N" "node: versions and holds not verified after the install"
+
+# ---- single-VM run (T13a): single-vm-run.sh
+mut R1 $SV 's/\[\[ \$rev == "\$1" \]\] \|\| early/true || early/' "$U" "single-vm: any revision accepted" local
+mut R2 $SV 's/\[\[ -z \$tree \]\] \|\| early/true || early/' "$U" "single-vm: a working tree that is not clean accepted" tree
+mut R3 $SV 's/\[\[ -z \$\{!v\+x\} \]\] \|\| early/true || early/' "$U" "single-vm: inherited settings accepted" local
+mut R4 $SV 's/\[\[ \$IN_STOP == no \]\] \|\| exit 1\n\tENDED=yes/return 0\n\tENDED=yes/' "$U" "single-vm: a stop only prints and continues" "disk busy"
+mut R5 $SV 's/\(\(rc == want\)\) \|\| stop/true || stop/' "$U" "single-vm: exit codes of observations not checked" "show pgrep"
+mut R6 $SV 's/expect "\$\(for v in \$\(obs_names\); do echo "vms: \$v: absent"; done\)" "[^"]*"\n/\n/' "$U" "single-vm: exit 1 of status taken as three absent VMs" present
+mut R7 $SV 's/\towned \|\| stop "ownership/\ttrue || stop "ownership/' "$U" "single-vm: ownership not checked before a read" "foreign unmarked"
+mut R8 $SV 's/obs_classify "\$VM" && \[\[ \$OBS_CLASS == owned \]\]/obs_classify "\$VM"/' "$U" "single-vm: any classification read as owned" "foreign unmarked"
+mut R9 $SV 's/\[\[ \$OTHERS == "\$BEFORE" \]\] \|\|/true ||/' "$U" "single-vm: other VMs not compared" "other cp"
+mut R10 $SV 's/select\(\.name != \$n\)/select(.name | startswith("w") or startswith("c") | not)/' "$U" "single-vm: the other obs VMs left out of the comparison" cp
+mut R11 $SV 's/vms\.sh" create "\$VM"/vms.sh" create/' "$U" "single-vm: create without a name" pass
+mut R12 $SV 's/expect "\$lab_a"[^\n]*\n/\n/' "$U" "single-vm: files not compared around the second prepare" content
+mut R13 $SV 's/if \(\$t eq "f" && \$h\)/if (0)/' "$U" "single-vm: snapshots without content hashes" "pass content"
+mut R14 $SV 's/expect "\$state_a"[^\n]*\n/\n/' "$U" "single-vm: service, holds and packages not compared around the second prepare" restart
+mut R15 $SV 's/for s in "P1 files"[^\n]*\n/\n/' "$U" "single-vm: a second prepare that changes something accepted" resume
+mut R16 $SV 's/has_line ActiveState=inactive\n/\n/' "$U" "single-vm: a starting kubelet accepted" kubelet
+mut R17 $SV 's/expect "\$lists"[^\n]*\n/\n/' "$U" "single-vm: apt lists not compared" lists
+mut R18 $SV 's/>"\$EV\/\$1" \|\| stop "cannot write/>"\$EV\/\$1" || : "cannot write/' "$U" "single-vm: evidence that cannot be written ignored" write
+mut R19 $SV 's/^trap interrupted INT TERM HUP\n//m' "$U" "single-vm: a signal not recorded" signal
+mut R20 $SV 's/\$! == 2 or die "\$p: \$!\\n"; //' "$U" "single-vm: an unreadable path taken as absent" unreadable
+mut R21 $SV 's/^umask 077$/umask 022/m' "$U" "single-vm: evidence readable by others" pass
+mut R22 $SV 's/1\) echo idle ;;/*) echo idle ;;/' "$U" "single-vm: a failing or busy process query taken as idle" "busy pgrep"
+mut R23 $SV 's/^put RESULT\.txt "PASSED/result "PASSED/m' "$U" "single-vm: a pass reported although its result was not written" result
 
 echo
 echo "mutations: $total, killed: $killed, survived, error or not applied: $bad"

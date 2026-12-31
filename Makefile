@@ -23,7 +23,7 @@ help: ## Show this help
 	@awk 'BEGIN{FS=":.*##"} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-zA-Z0-9_-]+:.*##/{printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 .PHONY: check
-check: fmt-check vet test lint test-guard test-doctor test-pins test-fetch-inputs test-fetch-lib test-resolve-pins test-t10b-evidence test-write-pins test-vms test-node-prepare test-bootstrap-prepare test-label-nodes test-load-image test-deploy-workload ## Run every local check (no cluster needed)
+check: fmt-check vet test lint test-guard test-doctor test-pins test-fetch-inputs test-fetch-lib test-resolve-pins test-t10b-evidence test-write-pins test-vms test-node-prepare test-bootstrap-prepare test-single-vm-run test-label-nodes test-load-image test-deploy-workload ## Run every local check (no cluster needed)
 
 ##@ Lab foundation (SPEC-001) — read-only, never modifies the cluster
 .PHONY: doctor
@@ -96,6 +96,10 @@ test-node-prepare: ## Tests for the node side of prepare and the fixed in-VM com
 .PHONY: test-bootstrap-prepare
 test-bootstrap-prepare: ## Tests for bootstrap.sh prepare and its barrier (fake multipass with per-VM state)
 	@tests/bootstrap_prepare_test.sh
+
+.PHONY: test-single-vm-run
+test-single-vm-run: ## Tests for the guarded single-VM run script (fake multipass; parallel cases)
+	@tests/single_vm_run_test.sh
 
 .PHONY: test-mutation-t11a
 test-mutation-t11a: ## Mutation tests for SPEC-001 T11a on a temp copy (slow; not in check)

@@ -47,6 +47,11 @@
 #   FAKE_CNI_FLANNEL=1          kubernetes-cni ships /opt/cni/bin/flannel
 #   FAKE_CNI_BINDIR=dir         containerd config default names this CNI dir
 #   FAKE_INSTALL_CORRUPT=name   install(1) corrupts the copy of a file named name
+#   FAKE_SHOW_FAIL=1            systemctl show exits 1
+#   FAKE_KUBELET_ACTIVE=state   systemctl show reports kubelet in this state
+#   FAKE_CONTAINERD_START=N     systemctl show reports this start time
+#   FAKE_PGREP_BUSY=name        pgrep finds a process of this name
+#   FAKE_PGREP_EXIT=N           pgrep finds nothing and exits N (default 1)
 #   FAKE_HOLD_IGNORE=name       apt-mark hold exits 0 but does not hold name
 #
 # apt's archive directory (real apt 2.8.3 behavior, read in its source, not
@@ -135,6 +140,13 @@ case $1 in
 		echo "systemctl $*" >>"$FAKE_NODE_LOG"
 		[[ $2 == --now && $3 == containerd && -x $OBS_NODE_ROOT/usr/local/bin/containerd && -f $OBS_NODE_ROOT/etc/systemd/system/containerd.service ]] || exit 1
 		echo "enabled active" >"$S/containerd" ;;
+	show)
+		# systemctl show -p PROPERTY... UNIT: exits 0 for an unknown unit too.
+		[[ -n "${FAKE_SHOW_FAIL:-}" ]] && { echo "Failed to connect to bus" >&2; exit 1; }
+		u=${!#}
+		if [[ $u == containerd && -f $S/containerd ]]; then printf '%s\n' LoadState=loaded ActiveState=active MainPID=712 "ExecMainStartTimestampMonotonic=${FAKE_CONTAINERD_START:-1000}"
+		elif [[ $u == kubelet && -f $OBS_NODE_ROOT/fake/dpkg/kubelet ]]; then printf '%s\n' LoadState=loaded "ActiveState=${FAKE_KUBELET_ACTIVE:-inactive}" SubState=dead UnitFileState=enabled
+		else printf '%s\n' LoadState=not-found ActiveState=inactive SubState=dead UnitFileState=; fi ;;
 	is-enabled) [[ "$(cat "$S/${3:-x}" 2>/dev/null)" == enabled* ]] ;;
 	is-active) [[ "$(cat "$S/${3:-x}" 2>/dev/null)" == *active ]] ;;
 	*) exit 2 ;;
@@ -180,8 +192,16 @@ case $1 in
 		done
 		[[ -n "${FAKE_CNI_FLANNEL:-}" ]] && echo /opt/cni/bin/flannel
 		exit 0 ;;
+	--version) echo "Debian 'dpkg' package management program (fake)" ;;
 	*) exit 2 ;;
 esac
+FAKE
+
+	cat >"$d/pgrep" <<'FAKE'
+#!/bin/sh
+# pgrep: exit 1 nothing matches, 0 with a list, 2 or 3 on an error.
+[ -n "${FAKE_PGREP_BUSY:-}" ] && { echo "4242 $FAKE_PGREP_BUSY"; exit 0; }
+exit "${FAKE_PGREP_EXIT:-1}"
 FAKE
 
 	cat >"$d/apt-mark" <<'FAKE'
@@ -217,6 +237,7 @@ FAKE
 # apt-get install [-s | --print-uris] FILE...: installs fixture .deb files
 # into ROOT/fake/dpkg. Anything else (update, a package by name) exits 2.
 F=$OBS_NODE_ROOT/fake
+[[ $# -eq 1 && $1 == --version ]] && { echo "apt 2.8.3 (fake)"; exit 0; }
 echo "apt-get $*" >>"$FAKE_NODE_LOG"
 [[ ${LC_ALL:-} == C ]] || { echo "E: fake apt-get: LC_ALL is '${LC_ALL:-}', not C"; exit 2; }
 files=() sim="" uris="" nodl="" sub="" cache="$OBS_NODE_ROOT/var/cache/apt/archives" ocache=""
