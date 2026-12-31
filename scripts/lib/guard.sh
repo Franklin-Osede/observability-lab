@@ -222,7 +222,7 @@ lab_check_obs_names() {
 	(($# > 0)) || { lab_bootstrap_die "no VM named"; return 1; }
 	names=" $(obs_names) "
 	for n in "$@"; do
-		[[ "$names" == *" $n "* ]] || { lab_bootstrap_die "'$n' is not one of:$names"; return 1; }
+		obs_size_prefix "$n" >/dev/null || { lab_bootstrap_die "'$n' is not one of:$names"; return 1; }
 		[[ "$seen" != *" $n "* ]] || { lab_bootstrap_die "'$n' is named twice"; return 1; }
 		seen+="$n "
 	done

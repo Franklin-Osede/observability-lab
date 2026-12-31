@@ -267,7 +267,7 @@ check "leftover lock blocks delete-own too" "$([[ $rc -ne 0 && $(calls) -eq 0 &&
 # ---- inventory
 reset; FAKE_LIST_FAIL=1 vms create
 check "inventory fails: failure, not 'absent'; zero mutating calls" "$([[ $rc -ne 0 && $(mutating) -eq 0 && $out == *"treated as a failure, not as absent"* ]] && echo yes)"
-for raw in '{"list":null}' '{"list":{}}' '{"list":[{"state":"Running"}]}' '{"list":[{"name":"cp","state":"Running"},{"name":"cp","state":"Stopped"}]}' 'not json' \
+for raw in '{"list":[{"name":"w1","state":"Running"}]} {"list":[]}' '{"list":null}' '{"list":{}}' '{"list":[{"state":"Running"}]}' '{"list":[{"name":"cp","state":"Running"},{"name":"cp","state":"Stopped"}]}' 'not json' \
 	'{"list":[{"name":"w1","state":""}]}' '{"list":[{"name":"","state":"Running"}]}'; do
 	reset; FAKE_LIST_RAW="$raw" vms create
 	check "inventory $raw: failure, zero mutating calls" "$([[ $rc -ne 0 && $(mutating) -eq 0 && $out == *"not a valid list"* ]] && echo yes)"
@@ -296,6 +296,32 @@ check "owned VM, cloud-init says done but exec exits 1 on a retry: not healthy, 
 	"$([[ $rc -ne 0 && $(mutating) -eq 0 && $out == *"cp is owned, not healthy: cloud-init not done (exit 1"* ]] && echo yes)"
 reset; make_token; mkvm cp own; vms create
 check "owned healthy cp: only w1 and w2 launched" "$([[ $rc -eq 0 && "$(launched)" == "w1 w2" ]] && echo yes)"
+
+# ---- create with names (T13a): only those are launched
+reset; vms create w1
+check "create w1: only w1 launched and verified; cp and w2 stay absent" \
+	"$([[ $rc -eq 0 && "$(launched)" == w1 && $out == *"OK: w1 created"* && ! -e $FAKE_MP/cp && ! -e $FAKE_MP/w2 ]] && echo yes)"
+check "  one intent entry, for w1" "$([[ "$(awk '{print $3, $4}' "$OBS_LAB_STATE_DIR/intents.log")" == "launch w1" ]] && echo yes)"
+: >"$FAKE_LOG"; vms create w1
+check "  repeated: zero mutating calls, says w1 is owned and healthy" "$([[ $rc -eq 0 && $(mutating) -eq 0 && $out == *"owned and healthy: w1: nothing to do"* ]] && echo yes)"
+reset; vms create "cp w1"
+check "create: two names in one argument refused before calls or state creation" 	"$([[ $rc -ne 0 && $(calls) -eq 0 && ! -e "$OBS_LAB_STATE_DIR" ]] && echo yes)"
+reset; vms create w2 cp
+check "create w2 cp: those two, in the fixed order" "$([[ $rc -eq 0 && "$(launched)" == "cp w2" && ! -e $FAKE_MP/w1 ]] && echo yes)"
+for c in "node01|'node01' is not one of" "w1 node01|'node01' is not one of" "w1 w1|named twice" "|'' is not one of"; do
+	read -ra names <<<"${c%%|*}"; ((${#names[@]} > 0)) || names=("")
+	reset; vms create "${names[@]}"
+	check "create '${c%%|*}': refused, zero multipass calls, no state directory" "$([[ $rc -ne 0 && $(calls) -eq 0 && $out == *"${c#*|}"* && ! -e "$OBS_LAB_STATE_DIR" ]] && echo yes)"
+done
+for c in "foreign Running|cp is foreign" "none Running|cp has no installation marker" "own Stopped|cp is not running"; do
+	read -r marker state <<<"${c%%|*}"
+	reset; make_token; mkvm cp "$marker" "$state"; vms create w1
+	check "create w1 while cp is unusable ($marker, $state): refused, nothing launched" "$([[ $rc -ne 0 && $(mutating) -eq 0 && $out == *"${c#*|}"* ]] && echo yes)"
+done
+reset; make_token; mkvm cp own; echo 1 >"$FAKE_MP/cp/cpus"; vms create w1
+check "create w1 while cp is owned but not healthy: refused, nothing launched" "$([[ $rc -ne 0 && $(mutating) -eq 0 && $out == *"cp is owned, not healthy"* ]] && echo yes)"
+reset; FAKE_RACE="2:own:w1" vms create w1
+check "create w1, w1 appears before its launch: not launched over it" "$([[ $rc -ne 0 && $(mutating) -eq 0 && $out == *"w1 not launched"* ]] && echo yes)"
 
 # ---- launch outcomes
 reset; FAKE_CI_RC=w1 vms create

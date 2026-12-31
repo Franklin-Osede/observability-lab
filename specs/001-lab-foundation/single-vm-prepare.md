@@ -1,188 +1,164 @@
 # SPEC-001 T13a: one real run of `prepare` on a single VM
 
-Status: PROPOSED (2026-12-30). Nothing here is approved, and nothing has been
-run. No VM exists for it yet. Each approval in the last section is given
-separately by the project owner.
+Status: PROPOSED, revised 2026-12-31. The code is written and tested with fake
+tools only. No real run has been made. VM inventory is unverified. The run and
+the later deletion each need their own approval from the project owner.
+
+The first version (2026-12-30) was rejected in review: its pasted commands
+printed STOP and carried on, and some of its checks could hide a failure. They
+are replaced by one script, [`single-vm-run.sh`](../../scripts/cluster/single-vm-run.sh),
+that stops at the first unexpected result.
 
 ## Why, and what it does not cover
 
-`prepare` (T11a, T11d) has only been tested with fake tools. The next tasks
-(T11b, T11c) build on it, so its assumptions about real apt, dpkg and
-multipass are checked first, on one VM, before that code is written.
+`prepare` (T11a, T11d) has only been tested with fake tools. T11b and T11c build
+on it, so its assumptions about real apt, dpkg and multipass are checked first,
+on one VM.
 
 [tasks.md](tasks.md) reserves runs on real VMs for T13. This is one limited
-exception: **obs-w1 only**, create, `prepare` twice, collect, delete. Full
-provisioning, three VMs, `kubeadm init`, joins and the AC-001-16 to AC-001-18
-evidence stay in T13. No acceptance criterion is marked as passed by this run.
+exception: **obs-w1 only** (the smallest: 2 CPUs, 3 GB of memory, 15 GB of
+disk), create, `prepare` twice, collect. Full provisioning and the AC-001-16 to
+AC-001-18 evidence stay in T13. No acceptance criterion passes through this run.
 
-obs-w1 is proposed because it is the smallest of the three (2 CPUs, 3 GB of
-memory, 15 GB of disk).
+## Procedure
 
-## Prerequisite: create one VM (code change, own approval)
+### 1. The run (needs approval, for one named commit)
 
-`scripts/cluster/vms.sh create` takes no names and launches every absent obs
-VM, so today it would create all three. It has to accept names, as `delete-own`
-and `bootstrap.sh prepare` already do:
-
-- `vms.sh create obs-w1` launches only obs-w1; without names nothing changes;
-- a name that is not an obs VM, or given twice, is refused before any
-  multipass call;
-- the create barrier still classifies all three VMs and refuses on any that is
-  foreign, unmarked, stopped or unhealthy;
-- tests and mutations in the T10a suites, in its own commit and review.
-
-Launching the VM by hand with `multipass launch` is not an alternative: without
-this installation's marker, `prepare` and `delete-own` refuse it.
-
-## Checked offline (2026-12-30)
-
-- Dependencies: of the five pinned packages only kubelet declares any
-  (`kubernetes-cni`, `mount`, `util-linux`, `libc6`; it recommends
-  `iptables`). kubernetes-cni is one of the five; the others are in the package list (`.manifest`) of
-  the pinned image, so apt should have nothing to fetch. Read from the cached
-  files; not a result on a VM.
-- `lab.env` on this Mac may still describe the old cluster, and is then
-  refused. The run uses `LAB_ENV_FILE=lab.env.example`, which matches
-  `cluster/obs-cluster.env`; `lab.env` is not changed.
-
-## Safety barriers
-
-| Barrier | Where |
-|---|---|
-| Only the name obs-w1 is passed to a command that changes anything | commands below |
-| Target definition checked before any multipass call | `lab_check_target_identity` |
-| 48 pins and 9 cached files intact, before create and before every changing step | `lab_check_host_closure` |
-| Ownership: name-bound installation marker | `obs_classify` |
-| Sizes, private IPv4, cloud-init done, pinned kernel, before every changing step | `lab_guard_bootstrap prepare` |
-| One run at a time | host lock |
-| Simulated install and download check pass before the install; downloads disabled in the install | `prepare.sh` |
-| Other VMs: names and states equal before and after | steps 1 and 7, and `delete-own` |
-
-Never touched: the VMs controlplane, node01 and node02, `~/.kube/config`, the
-owner's `lab.env`. Never used: `multipass delete --all`, `purge`, `stop`,
-`restart`, a direct `apt` or `dpkg` change in the VM.
-
-Changed on the Mac: the VM obs-w1, `~/.local/state/obs-lab` (install token,
-intent log and lock; it does not exist yet) and `bin/single-vm/` (raw output,
-git-ignored). The lab's commands ask for no download, but the VM's network is
-not blocked.
-
-## Commands
-
-Run in one bash shell, from a clean checkout of the approved revision, with
-the Mac on AC power and kept awake. Each step runs only if the one before it
-met its expected result.
+From a clean checkout of the approved commit, Mac on AC power, with a bash 4 or
+later first in `PATH`. Use the default local Multipass endpoint and the
+approved cache in `bin/cache`. Keep local notes outside the clean checkout.
+Do not run other lab commands during the experiment. The lock covers each
+mutating command separately.
 
 ```bash
-# 0. Setup: no VM is contacted
-set -uo pipefail
-APPROVED='...'                       # fill in: the approved commit (40 hex digits)
-[[ "$(git rev-parse HEAD)" == "$APPROVED" && -z "$(git status --porcelain)" ]] || echo STOP
-export LAB_ENV_FILE="$PWD/lab.env.example"
-EV="$PWD/bin/single-vm/$(date -u +%Y%m%dT%H%M%SZ)"; mkdir -p "$EV"
-run() { # NAME COMMAND...: output and exit code into $EV/NAME.txt
-  local n=$1 rc=0; shift
-  printf '$ %s\n' "$*" >"$EV/$n.txt"
-  "$@" >>"$EV/$n.txt" 2>&1 || rc=$?
-  echo "exit: $rc" >>"$EV/$n.txt"; cat "$EV/$n.txt"; return "$rc"
-}
-others() { multipass list --format json | jq -r '.list[] | select(.name | startswith("obs-") | not) | "\(.name) \(.state)"' | sort; }
-vm_read() { # NAME SCRIPT: a read-only script in the VM, as root
-  run "$1" multipass exec obs-w1 -- sudo bash -c "$2"
-}
-
-# 1. Host checks, read-only
-run 10-inputs make cluster-check-inputs
-run 11-host bash -c 'multipass version; df -h /; memory_pressure | tail -n 1'
-run 12-others-before others
-run 13-status scripts/cluster/vms.sh status    # exit 1 is expected: all three absent
-
-# 2. Create obs-w1 (needs the prerequisite)
-run 20-create scripts/cluster/vms.sh create obs-w1
-
-# 3. The VM before prepare, read-only
-vm_read 30-before 'uname -r; apt-get --version | head -n 1; apt-mark showhold
-  dpkg-query -W mount util-linux libc6 iptables; ls -lR /var/lib/apt/lists'
-
-# 4. First prepare
-run 40-prepare-1 scripts/cluster/bootstrap.sh prepare obs-w1
-
-# 5. Collect, read-only (also after a stop in step 4)
-vm_read 50-logs 'cd /var/lib/obs-lab/log && for f in *; do echo "== $f"; cat "$f"; done'
-vm_read 51-after 'dpkg --audit; apt-mark showhold; ls -lR /var/lib/apt/lists
-  ls -lR /var/lib/obs-lab/apt-archives /var/cache/apt/archives
-  cat /var/log/apt/history.log; systemctl is-active containerd; systemctl is-enabled kubelet; systemctl is-active kubelet'
-
-# 6. Second prepare: must change nothing
-SNAP='find /var/lib/obs-lab /etc/containerd /etc/apt /etc/modules-load.d /etc/sysctl.d /etc/systemd/system /usr/local/bin /usr/local/sbin /opt/cni /var/lib/dpkg/status /var/lib/apt/extended_states /var/log/apt -printf "%p %T@ %s %m %u\n" | sort; apt-mark showhold'
-vm_read 60-snap-a "$SNAP"
-run 61-prepare-2 scripts/cluster/bootstrap.sh prepare obs-w1
-vm_read 62-snap-b "$SNAP"
-run 63-snap-diff diff "$EV/60-snap-a.txt" "$EV/62-snap-b.txt"
-
-# 7. Cleanup (own approval): asks to type "delete obs-w1"
-scripts/cluster/vms.sh delete-own obs-w1 2>&1 | tee "$EV/70-delete.txt"
-run 71-others-after others
-run 72-others-diff diff <(tail -n +2 "$EV/12-others-before.txt") <(tail -n +2 "$EV/71-others-after.txt")
+git rev-parse HEAD          # must be the approved commit
+git status --porcelain --untracked-files=all      # must print nothing
+caffeinate -is scripts/cluster/single-vm-run.sh APPROVED_COMMIT   # its 40 hex digits
 ```
+
+Run it once. A stop is a result, not a reason to run it again.
+
+### 2. Review of the evidence (no VM needed)
+
+The raw files are in `bin/single-vm/<run>/` (git-ignored, private), their
+checksums next to it on a completed run. Require exit 0, the exact PASSED
+line naming the revision in `RESULT.txt`, and a successful
+`(cd "bin/single-vm/$RUN" && shasum -a 256 -c "../$RUN.sha256")`.
+The manifest covers the observations and run metadata. The final result is
+written last and checked separately. A stopped run may lack a manifest. A reviewed copy without tokens, home paths or IP
+addresses goes to `evidence/lab/<date>-spec-001-t13a-single-vm-prepare.txt`,
+also when the run stopped.
+
+### 3. Deletion of obs-w1 (needs its own approval, after the review)
+
+Not part of the script. `delete-own` proves ownership, asks to type
+`delete obs-w1`, checks ownership again, and checks that the other VMs did not
+change. In bash, with RUN set to the name of the run's directory:
+
+```bash
+RUN='...'                   # fill in
+export LAB_ENV_FILE="$PWD/lab.env.example"
+rc=0; scripts/cluster/vms.sh delete-own obs-w1 || rc=$?
+echo "delete-own exit: $rc" | tee "bin/single-vm/$RUN.delete.txt"
+scripts/cluster/vms.sh status    # exit 1 and three "absent" lines
+```
+
+## What the script does
+
+| Step | Action | Continues only if |
+|---|---|---|
+| local | revision, clean tree, no inherited `LAB_*`, `OBS_*` or `GIT_*` setting that redirects it, target definition, 48 pins and 9 cached files | all hold; otherwise no VM is contacted |
+| 10-14 | multipass version, disk, memory, inventory, `vms.sh status` | 30 GB of disk and 25 % of memory free, no obs VM at first inventory and exactly three "absent" lines at status |
+| 20-21 | `vms.sh create obs-w1`; inventory | created, owned and healthy; every other VM as before |
+| 30-32 | in obs-w1: idle, tool versions, apt lists | no apt, dpkg, unattended-upgrade or cloud-init process |
+| 40 | `bootstrap.sh prepare obs-w1` | exit 0 and its OK line |
+| 50-56 | in obs-w1: idle, logs, `dpkg --audit`, state, kubelet, apt lists, default archives | see "Expected results" |
+| 60-68 | snapshot, second `prepare`, snapshot | four "healthy, no change" lines; lab files and state identical |
+| 70 | inventory | obs-w1 present, Running and owned, every other VM as before |
+
+Rules for every step:
+
+- The script never deletes, stops, starts or repairs a VM.
+- Before each read in obs-w1 the inventory, the install token and the
+  name-bound marker are checked again. If ownership is not proven, nothing is
+  read. The check itself reads one thing in the VM: the marker's SHA-256.
+- Each observation has its own command, output, error and exit code file. An
+  unexpected exit code stops the run, and so does evidence that cannot be
+  written or read back. The evidence directory is new for each run.
+- The run uses `lab.env.example`, which matches `cluster/obs-cluster.env`. The
+  owner's `lab.env` is not read or changed.
+
+Never touched: the VMs controlplane, node01 and node02 (rows of the inventory
+only) and `~/.kube/config`. Changed on the Mac: the VM obs-w1,
+`~/.local/state/obs-lab` (install token, intent log, lock) and `bin/single-vm/`.
 
 ## Expected results
 
-| To establish | Expected | File |
+| To establish | Expected | Files |
 |---|---|---|
-| multipass field names, sizes within 85 % to 100 %, cloud-init exit code | create ends with "launched and verified" | 20 |
-| Kernel | `uname -r` equals `OBS_KERNEL` | 30 |
-| `Inst` and `Conf` lines | five of each, `NAME (VERSION ...`, at the pins, nothing else | 50, `plan-*.simulate.txt` |
-| `--print-uris` | empty, or only records of the five files; exit 0 | 50, `plan-*.uris.txt` |
-| `Get:` lines | none, or only the five submitted files | 50, `install-*.log` |
-| Nothing downloaded | as above; `/var/lib/apt/lists` the same before and after | 30, 50, 51 |
-| Archive isolation | apt accepts the per-attempt directory; no Kubernetes package in `/var/cache/apt/archives` | 51 |
-| `_apt` permissions | the files are root-only (0700), so apt may warn that it reads them unsandboxed as root: recorded, not a failure if the install succeeds | 50 |
-| Versions and holds | five packages at their pins, five holds plus the kernel holds of cloud-init | 40 (P8), 51 |
-| CNI and inventory | P7 passes; the P8 list includes the five packages | 40 |
-| kubelet | installed, not running: nothing starts it before `kubeadm init` | 51 |
-| Second run changes nothing | P1, P2, P3 and P6 say "healthy, no change"; empty snapshot diff | 61, 63 |
-| Other VMs | same names and states | 72 |
+| multipass fields, sizes, cloud-init, kernel | the create and prepare barriers accept them | 20, 40 |
+| apt's plan, download check and `Get:` lines | `prepare` accepts them; the exact text is read in the review | 51 |
+| No unexpected package acquisition | apt reports none, with downloads disabled; `/var/lib/apt/lists` unchanged | 51, 55 |
+| Archive isolation | no Kubernetes package in apt's default archive directory | 56 |
+| `_apt` permissions | the files are root-only, so apt may warn that it reads them as root: recorded, not judged | 51 |
+| Versions and holds | five packages at their pins and held; running kernel's image and modules held; `dpkg --audit` empty | 52, 53 |
+| kubelet | loaded and inactive. Whether it is enabled is recorded, not judged | 54 |
+| Second run changes nothing | see below | 60-67 |
+| Other VMs | same names and states | 21, 70 |
 
-The run passes only if every row holds. Any other line format is a finding,
-even if `prepare` accepts it.
+**No change** compares, for every path `prepare` writes (directly or through
+apt and dpkg): type, mode, owner and group, size, modification and change
+time, SHA-256 or link target. The comparison includes the transfer stage and
+non-directory paths listed by `dpkg -L` for all five packages. It also
+compares holds, all package versions,
+and containerd's process and start time. `/etc`, `/var/lib/dpkg`,
+`/var/lib/apt` and `/var/cache/apt` as a whole also change without `prepare`:
+their difference is recorded in file 68 and read in the review.
 
-## Stop conditions
+## Limits
 
-Stop at the first of these. Do not repeat a step, repair the VM or edit code
-in the middle of the run.
+- The VM's network stays on. The run can show that apt reported no unexpected
+  acquisition with downloads disabled, not that nothing was downloaded.
+- The ownership check and the read after it are separate calls.
+- The idle check looks for process names at one moment.
+- There is no time limit of its own: if a multipass call hangs, interrupt it.
+- A pass is about one VM, one day and these pins. It says nothing about
+  `kubeadm init`, joins, or a rebuild from an empty cache.
 
-- The revision is not the approved one, or the tree is not clean.
-- Step 1: the inputs check fails, an obs VM already exists, or less than 30 GB
-  of disk or 25 % of memory is free.
-- Any command exits nonzero, except `vms.sh status` in step 1 and the
-  `systemctl` queries for kubelet, which are only recorded.
-- A refusal (exit 4) or a verification failure (exit 5) in `prepare`.
-- A download, or a `Get:` line for anything but the five files.
-- The second `prepare` changes something.
-- Another VM changes its state.
+## After a stop or an interruption
 
-After a stop: run step 5 if the VM is reachable, keep the VM, and report. If
-real apt behaves differently from the fake tools, the fix, the fakes and the
-tests change on a branch with its own review, and a new run needs a new
-approval, on a newly created VM.
+- **Stop:** the script records the reason in `RESULT.txt`. If obs-w1 may exist,
+  it tries to read the inventory, the idle check and prepare's logs, with the
+  same ownership rule. Keep the VM and report. A fix changes the code, the
+  fakes and the tests on a branch with its own review; a new run needs a new
+  approval and a newly created VM.
+- **Interruption** (Ctrl-C, TERM, HUP) sends TERM to the host workflow and
+  its Multipass client as a separate process group. Do not retry or inspect
+  the guest automatically. Even if the client exits,
+  a launch, apt or dpkg may still be running there. `kill -9` or a power loss
+  can leave no `RESULT.txt`. A run without one did not pass.
+- **Terminal:** the workflow runs in the background of the terminal and gets no
+  input from it, so a key pressed during the run cannot suspend it.
+- **Lock:** a lock left in `~/.local/state/obs-lab` does not show whether a
+  command still runs. Remove it by hand only after checking for lab commands on
+  the Mac and package tools in the VM.
+- **No marker:** if the launch was cut off before cloud-init wrote the marker,
+  the VM cannot be told apart from a foreign one. No lab command claims or
+  deletes it; the owner inspects it and decides.
 
-If a run is killed, the lock under `~/.local/state/obs-lab` stays. It is
-removed by hand only after checking that no lab command is running.
+## Backlog (non-blocking)
 
-## Evidence and cleanup
+- Record subsecond timestamps in the snapshot. The current comparison uses
+  whole seconds plus content hashes and metadata. A same-content rewrite
+  within one second can escape detection.
+- Preserve a partial checksum manifest after a stop when storage permits.
+  Retain all available files even if the manifest is missing.
+- `make check` took between 15 and 27 minutes on the macOS runner; the CI
+  limit is 30. Shorten it or raise the limit before adding much more.
 
-- Raw output stays in `bin/single-vm/<run>` (git-ignored). A reviewed copy goes
-  to `evidence/lab/<date>-spec-001-t13a-single-vm-prepare.txt`: revision,
-  commands, exit codes, results per row of the table above, apt's output. No
-  token, home path or IP address. A stopped run is recorded as well.
-- The evidence is collected and checked before the VM is deleted.
-- obs-w1 is deleted after a passing run, so T13 starts from no VMs. Only
-  `delete-own` is used: it proves ownership, asks for the typed confirmation
-  and checks that the other VMs did not change.
+## Approvals
 
-## Approvals needed, each on its own
-
-1. The prerequisite: `vms.sh create VM...`, code and fake-tool tests only.
-2. This exception and one run of steps 0 to 6, at a named commit.
-3. Step 7, the deletion of obs-w1, after the evidence is checked.
+1. Done 2026-12-31: `vms.sh create VM...` and this script, code and fake-tool
+   tests only.
+2. One run of the script at a named commit. Not given.
+3. The deletion of obs-w1, after the evidence is reviewed. Not given.

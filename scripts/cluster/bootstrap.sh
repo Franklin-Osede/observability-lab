@@ -51,7 +51,7 @@ stop_foreign() {
 	shift
 	echo "bootstrap: $vm: REFUSED: $*: not repaired" >&2
 	if lab_guard_bootstrap delete "$vm" 2>/dev/null; then
-		echo "bootstrap: possible cleanup, each step with its own approval: scripts/cluster/vms.sh delete-own $vm, then scripts/cluster/vms.sh create" >&2
+		echo "bootstrap: possible cleanup, each step with its own approval: scripts/cluster/vms.sh delete-own $vm, then scripts/cluster/vms.sh create $vm" >&2
 	else
 		echo "bootstrap: no cleanup suggested: $vm does not pass the delete barrier" >&2
 	fi

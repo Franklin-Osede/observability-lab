@@ -19,38 +19,12 @@ source "$ROOT/tests/lib/lab_fixture.sh"
 source "$ROOT/tests/lib/pins_fixture.sh"
 # shellcheck source=tests/lib/node_fakes.sh
 source "$ROOT/tests/lib/node_fakes.sh"
+# shellcheck source=tests/lib/prepare_fixture.sh
+source "$ROOT/tests/lib/prepare_fixture.sh"
 lab_fixture "$WORK/root"
 pins_fixture
 NB="$WORK/nodebin"
-node_fakes "$NB"
-COPYFILE_DISABLE=1 node_artifacts "$WORK/art" 2.2.1 1.3.0
-# The fixture's containerd tarball and runc become the cached, pinned inputs.
-pin_file() { # PREFIX FILE
-	local url sha
-	url="$(sed -n "s/^${1}_URL=//p" "$PIN_DEF")"
-	sha="$(shasum -a 256 "$2" | awk '{print $1}')"
-	mkdir -p "$LAB_ROOT/bin/cache/$sha"
-	cp "$2" "$LAB_ROOT/bin/cache/$sha/$(basename "$url")"
-	pins_set "${1}_SHA256" "$sha"
-}
-pin_file OBS_CONTAINERD "$NODE_TARBALL"
-pin_file OBS_RUNC "$NODE_RUNC"
-# The five package files become fixture .deb files (control fields), re-pinned.
-pin_deb() { # PREFIX NAME
-	local url="PIN_URL_$1" ver f sha
-	ver="$(sed -n "s/^${1}=//p" "$PIN_DEF")"
-	f="$WORK/debs/$(basename "${!url}")"
-	node_deb "$f" "$2" "$ver"
-	sha="$(shasum -a 256 "$f" | awk '{print $1}')"
-	mkdir -p "$LAB_ROOT/bin/cache/$sha"
-	cp "$f" "$LAB_ROOT/bin/cache/$sha/"
-	pins_set "${1}_SHA256" "$sha"
-}
-pin_deb OBS_PKG_KUBEADM kubeadm
-pin_deb OBS_PKG_KUBELET kubelet
-pin_deb OBS_PKG_KUBECTL kubectl
-pin_deb OBS_PKG_CRI_TOOLS cri-tools
-pin_deb OBS_PKG_KUBERNETES_CNI kubernetes-cni
+prepare_fixture
 # shellcheck source=scripts/lib/obsvm.sh
 source "$ROOT/scripts/lib/obsvm.sh"
 export EXP_CHECK="$OBS_NODE_CHECK" EXP_INSTALL="$OBS_NODE_INSTALL" EXP_RUN="$OBS_NODE_RUN" NODEBIN="$NB"
@@ -262,7 +236,7 @@ check "a name that is not an obs name: refused, zero multipass calls" "$([[ $rc 
 reset; mkdir -p "$FAKE_MP/cp/root/var/lib/obs-lab/stage"; echo other >"$FAKE_MP/cp/root/var/lib/obs-lab/stage/runc.arm64"; boot prepare
 check "P1: a root copy with unexpected content stops before any transfer, not overwritten" \
 	"$([[ $rc -eq 4 && $(nmut cp) -eq 0 && "$(cat "$FAKE_MP/cp/root/var/lib/obs-lab/stage/runc.arm64")" == other && $out == *"unexpected content"* ]] && echo yes)"
-check "  the owned VM passes the delete barrier: delete-own named as a possible cleanup" "$([[ $out == *"scripts/cluster/vms.sh delete-own cp, then scripts/cluster/vms.sh create"* ]] && echo yes)"
+check "  the owned VM passes the delete barrier: delete-own named as a possible cleanup" "$([[ $out == *"scripts/cluster/vms.sh delete-own cp, then scripts/cluster/vms.sh create cp"* ]] && echo yes)"
 reset; echo FAKE_INSTALL_CORRUPT=containerd.service >"$FAKE_MP/cp/env"; boot prepare
 check "P1: a corrupted root copy fails; what the attempt created is removed" \
 	"$([[ $rc -ne 0 && ! -e $FAKE_MP/cp/root/var/lib/obs-lab && $out == *"P1: install of the files failed"* ]] && echo yes)"
@@ -329,7 +303,7 @@ reset; mkdir -p "$FAKE_MP/w1/root/usr/local/bin"; printf '#!/bin/sh\necho "conta
 boot prepare
 check "w1 with containerd at another version: refused (exit 4), w1 not repaired" \
 	"$([[ $rc -eq 4 && $out == *"w1: REFUSED: P2 runtime: containerd 'v2.1.0', pinned v2.2.1"* && ! -e $FAKE_MP/w1/root/usr/local/sbin/runc ]] && echo yes)"
-check "  owned w1 passes the delete barrier: delete-own named as a possible cleanup" "$([[ $out == *"delete-own w1, then scripts/cluster/vms.sh create"* ]] && echo yes)"
+check "  owned w1 passes the delete barrier: delete-own named as a possible cleanup" "$([[ $out == *"delete-own w1, then scripts/cluster/vms.sh create w1"* ]] && echo yes)"
 reset; mkdir -p "$FAKE_MP/w1/root/usr/local/bin"; printf '#!/bin/sh\necho "containerd x v2.1.0 y"\n' >"$FAKE_MP/w1/root/usr/local/bin/containerd"; chmod +x "$FAKE_MP/w1/root/usr/local/bin/containerd"
 echo state-runtime >"$FAKE_MP/w1/flip"; boot prepare
 check "foreign state and ownership no longer proven: refused, no cleanup suggested" \

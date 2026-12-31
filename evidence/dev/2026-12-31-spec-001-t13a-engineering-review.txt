@@ -1,0 +1,369 @@
+SPEC-001 T13a engineering review, 2026-12-31
+Base 694f33fb007edc925419da964b8c5b2cf010fdd5
+Local make -j3 check, exit 0, Darwin arm64, Bash 5.3.15
+Tested code and tests as committed in 2eaf720f7f1f1d1beb63249658f84034c18d02d4
+scripts bcec2b127ba590bdaf4c8c5f38f1a0e5defa99bd
+tests 2262dc84a1c733e2f186e530c6eb9ea476fc653d
+Makefile e667fba81a91963676edf96161a611e752bc5f21
+
+Scope
+Fake Multipass, package and cluster tools only. No real inventory, VM,
+provisioning or deletion. The host cache was not revalidated in this review.
+Real approval, execution and deletion remain separate. AC-001-16 to 18
+remain PENDING. No real idempotency or network claim follows from these tests.
+
+AC-001-11, 13 and 15, named creation and prepare
+A single quoted argument containing adjacent names could select both.
+The guard now checks each argument against the literal roles. Multiple JSON
+inventories in one response are refused. Local redirects, a preexisting
+target and a missing final target are covered by the runner tests.
+The second prepare compares package payloads, transfer stage, process
+identity, package state and lab paths. Evidence hashes taken at observation
+time are verified before the final result.
+
+Independent review
+https://github.com/Franklin-Osede/observability-lab/pull/9
+Codex found that a runner-only signal could let the host continue prepare.
+0231329 isolates the workflow in a process group. The regression sends TERM
+at runtime setup and checks client termination and absence of later steps.
+Codex reported no findings on 0231329. Both jobs passed on that code:
+https://github.com/Franklin-Osede/observability-lab/actions/runs/52984568873
+The later change at 2eaf720 strengthens one test only.
+
+Earlier attempts excluded from the passing run
+The sandbox denied the Go httptest loopback bind. Repeated with loopback
+allowed. One overlapping run read a test script during edits and exited
+with a parse error. Focused fake hooks were corrected to inject changes
+at the intended steps. The complete run below used stable script contents.
+
+make -j3 check, selected output (1533 PASS lines, 0 FAIL lines)
+cd workload/incident-workload && go vet ./... && go vet -tags integration ./...
+cd workload/incident-workload && go test -race -count=1 ./...
+ok  	github.com/Franklin-Osede/observability-lab/workload/incident-workload	1.531s
+guard tests: 63 passed, 0 failed
+doctor tests: 40 passed, 0 failed
+fetch-inputs tests: 25 passed, 0 failed
+fetch library tests: 38 passed, 0 failed
+shellcheck: ok
+t10b-evidence tests: 80 passed, 0 failed
+pins tests: 294 passed, 0 failed
+write-pins tests: 202 passed, 0 failed
+PASS  inventory {"list":[{"name":"w1","state":"Running"}]} {"list":[]}: failure, zero mutating calls
+PASS  create: two names in one argument refused before calls or state creation
+node-prepare tests: 184 passed, 0 failed
+resolve-pins tests: 238 passed, 0 failed (209 cases)
+vms tests: 98 passed, 0 failed
+label-nodes tests: 38 passed, 0 failed
+load-image tests: 40 passed, 0 failed
+deploy-workload tests: 47 passed, 0 failed
+PASS  an earlier observation changes: stopped at result
+PASS  empty snapshot with exit zero: stopped at 32-lists-before
+PASS  w2 exists at first inventory: stopped at 13-inventory-before
+PASS  GIT_INDEX_FILE set in the environment: refused, no multipass call
+PASS  GIT_COMMON_DIR set in the environment: refused, no multipass call
+PASS  MULTIPASS_SERVER_ADDRESS set in the environment: refused, no multipass call
+PASS  w1 disappears at final inventory: stopped at 70-inventory-after
+PASS  an earlier observation disappears: stopped at result
+PASS  a package file outside /etc and /usr/bin changes: stopped at 65-lab-b
+PASS  missing containerd start time: stopped at 53-state
+PASS  w2 appears at status despite expected exit 1: stopped at 14-status
+PASS  archive scan fails: stopped at 56-apt-archives
+PASS  TERM during the first prepare: interrupted, exit 130, not a pass
+PASS    runtime interrupted before kernel, install, cni or report
+PASS  the transfer directory changes: stopped at 65-lab-b
+PASS  the evidence directory becomes unwritable: stop on the failed exit-file write
+single-vm-run tests: 77 passed, 0 failed
+bootstrap-prepare tests: 68 passed, 0 failed
+
+Mutations, 276 distinct cases killed across three suites
+Each mutation copied its inputs during review. The suites ran concurrently
+with fixes. These are aggregate results, not a single frozen checkout.
+T9 and T10a ran after the shared guard and inventory edits. T10a used
+MUT_ONLY with five partitions of the static IDs plus the twelve type IDs.
+T11a used MUT_SHARD=i/8 for i=1..8. R cases run only their listed tests.
+First attempt at shard 8 exited 2. A later checksum failure still stopped
+a run when the write check was removed, so the test missed that mutation.
+| R18 | single-vm: evidence that cannot be written ignored | SURVIVED | - |
+The test now requires the original failure at 30-idle.exit. Shard 8 was repeated in full.
+
+make test-mutation-t9, all selected runs exit 0, 46/46 killed
+| G1 | guard: context compared with the definition: disabled | KILLED | guard_test.sh label_nodes_test.sh |
+| G2 | guard: node list compared with the definition: disabled | KILLED | guard_test.sh label_nodes_test.sh |
+| G3 | guard: workload role compared with the definition: disabled | KILLED | guard_test.sh doctor_test.sh label_nodes_test.sh load_image_test.sh |
+| G4 | guard: platform role compared with the definition: disabled | KILLED | guard_test.sh |
+| G5 | guard: whole stale-configuration step skipped (normal and bootstrap) | KILLED | guard_test.sh doctor_test.sh label_nodes_test.sh load_image_test.sh vms_test.sh |
+| G6 | guard: inherited LAB_* environment not discarded before sourcing lab.env | KILLED | guard_test.sh |
+| G7 | guard: cluster definition parse failure ignored | KILLED | guard_test.sh |
+| K1 | kubeconfig: unset check removed | KILLED | guard_test.sh |
+| K2 | kubeconfig: absolute-path check removed | KILLED | guard_test.sh |
+| K3 | kubeconfig: symlinks not followed | KILLED | guard_test.sh |
+| K4 | kubeconfig: regular-file check removed | KILLED | guard_test.sh |
+| K5 | kubeconfig: unresolved symlink (loop) accepted | KILLED | guard_test.sh |
+| K6 | kubeconfig: calls use the unresolved LAB_KUBECONFIG | KILLED | guard_test.sh |
+| K7 | kubeconfig: whole resolution step skipped | KILLED | guard_test.sh |
+| P1 | pin: --kubeconfig dropped from lab_kubectl (labctl, config reads) | KILLED | guard_test.sh doctor_test.sh label_nodes_test.sh load_image_test.sh deploy_workload_test.sh |
+| P2 | pin: --context dropped from lab_kubectl | KILLED | guard_test.sh doctor_test.sh label_nodes_test.sh load_image_test.sh deploy_workload_test.sh |
+| P3 | pin: get-contexts read bypasses lab_kubectl | KILLED | guard_test.sh |
+| P4 | pin: context config read bypasses lab_kubectl | KILLED | guard_test.sh |
+| P5 | pin: server config read bypasses lab_kubectl | KILLED | guard_test.sh |
+| R1 | config read: get-contexts exit code ignored | KILLED | guard_test.sh |
+| R2 | config read: context-cluster exit code ignored | KILLED | guard_test.sh |
+| R3 | config read: API server exit code ignored | KILLED | guard_test.sh |
+| C1 | parser: any value accepted (quotes, spaces, $, backticks) | KILLED | guard_test.sh |
+| C2 | parser: unknown keys accepted (lab_def_type types them as name) | KILLED | guard_test.sh |
+| C3 | parser: duplicate keys accepted | KILLED | guard_test.sh |
+| C4 | parser: missing keys accepted | KILLED | guard_test.sh |
+| C5 | parser: repeated role names accepted | KILLED | guard_test.sh |
+| C6 | parser: missing file not reported as such | KILLED | guard_test.sh |
+| C7 | parser: comment lines no longer skipped | KILLED | guard_test.sh |
+| D1 | doctor: missing lab.env with --require-cluster is only a warning | KILLED | doctor_test.sh |
+| D2 | doctor: --require-cluster ignored | KILLED | doctor_test.sh |
+| D3 | doctor: guard failure ignored | KILLED | doctor_test.sh |
+| D4 | doctor: failed status query not reported | KILLED | doctor_test.sh |
+| D5 | doctor: node absent from the answer accepted | KILLED | doctor_test.sh |
+| D6 | doctor: readiness not checked | KILLED | doctor_test.sh |
+| D7 | doctor: architecture not checked | KILLED | doctor_test.sh |
+| D8 | doctor: CPU capacity not validated | KILLED | doctor_test.sh |
+| D9 | doctor: memory capacity not validated | KILLED | doctor_test.sh |
+| D10 | doctor: extra fields in the status line accepted | KILLED | doctor_test.sh |
+| D11 | doctor: multipass missing is only a warning | KILLED | doctor_test.sh |
+| D12 | doctor: multipass exec failure is only a warning | KILLED | doctor_test.sh |
+| D13 | doctor: cgroup v2 not compared | KILLED | doctor_test.sh |
+| W1 | deploy: rollout status without --kubeconfig (pre-T9 form) | KILLED | deploy_workload_test.sh |
+| W2 | deploy: port-forward without --kubeconfig (pre-T9 form) | KILLED | deploy_workload_test.sh |
+| W3 | deploy: port-forward without --context | KILLED | deploy_workload_test.sh |
+| W4 | deploy: rollout status gets --request-timeout (watch would be cut at 10s) | KILLED | deploy_workload_test.sh |
+
+make test-mutation-t10a, all selected runs exit 0, 89/89 killed
+| T1 | parser: any characters accepted in values | KILLED | pins_test.sh guard_test.sh |
+| T6 | parser: duplicate keys accepted | KILLED | pins_test.sh guard_test.sh |
+| C4 | closure: flannel manifest SHA-256 not compared | KILLED | pins_test.sh |
+| F4 | fetch: downloaded SHA-256 not compared | KILLED | fetch_inputs_test.sh |
+| A1 | file inputs: the package files left out | KILLED | pins_test.sh |
+| A6 | fetch: package initial host taken from another input | KILLED | fetch_inputs_test.sh |
+| B3 | barrier create: owned but unhealthy VM accepted | KILLED | vms_test.sh |
+| B8 | barrier delete: private IPv4 not required | KILLED | vms_test.sh |
+| O4 | classify: read failure reported as unmarked | KILLED | vms_test.sh |
+| O9 | health: CPU count not checked | KILLED | vms_test.sh |
+| O14 | lock: an existing lock is not respected | KILLED | vms_test.sh |
+| O19 | classify: a row with an empty state treated as absent | KILLED | vms_test.sh |
+| V1 | delete: typed confirmation not compared | KILLED | vms_test.sh |
+| V6 | create: closure not run before the token and multipass | KILLED | vms_test.sh |
+| V9 | cloud-init: virtual kernel metapackages not held | KILLED | vms_test.sh |
+| K1 | clean: all of bin/ removed, pinned inputs included | KILLED | pins_test.sh |
+| T2 | parser: floating aliases (latest, current) accepted | KILLED | pins_test.sh |
+| T7 | parser: missing keys of a requested group accepted | KILLED | pins_test.sh guard_test.sh |
+| C5 | closure: flannel manifest images not compared with the pins | KILLED | pins_test.sh |
+| F5 | fetch: curl not restricted to https | KILLED | fetch_inputs_test.sh |
+| A2 | file inputs: the apt key back as one after T11d | KILLED | pins_test.sh fetch_inputs_test.sh |
+| A7 | fetch: no redirect host for the packages | KILLED | fetch_inputs_test.sh |
+| B4 | barrier create: target not re-checked as absent | KILLED | vms_test.sh |
+| B9 | names: a VM named twice accepted | KILLED | vms_test.sh |
+| O5 | classify: stopped VMs not distinguished | KILLED | vms_test.sh |
+| O10 | health: memory not checked | KILLED | vms_test.sh |
+| O15 | token: permissions not checked | KILLED | vms_test.sh |
+| O20 | health: cloud-init exit code ignored | KILLED | vms_test.sh |
+| V2 | delete: targets not re-checked after the confirmation | KILLED | vms_test.sh |
+| V7 | create: launched VM not required to be owned | KILLED | vms_test.sh |
+| V10 | cloud-init: linux-headers-virtual not held | KILLED | vms_test.sh |
+| K2 | clean: the linux/arm64 binary left behind | KILLED | pins_test.sh |
+| T3 | parser: URL host not checked | KILLED | pins_test.sh |
+| C1 | closure: pins group not required | KILLED | pins_test.sh vms_test.sh |
+| F1 | fetch: redirect host allowlist not applied | KILLED | fetch_inputs_test.sh |
+| F6 | fetch: curl follows redirects itself | KILLED | fetch_inputs_test.sh |
+| A3 | pins: package hashes not required | KILLED | pins_test.sh |
+| A8 | fetch: GitHub redirect hosts accepted for the packages | KILLED | fetch_inputs_test.sh |
+| B5 | barrier delete: target identity skipped | KILLED | vms_test.sh |
+| O1 | inventory: multipass list failure ignored | KILLED | vms_test.sh |
+| O6 | classify: marker digest not compared (any marker owned) | KILLED | vms_test.sh |
+| O11 | health: disk not checked | KILLED | vms_test.sh |
+| O16 | intents: launch entries never found | KILLED | vms_test.sh |
+| O21 | inventory: a row with an empty state reported as no row | KILLED | vms_test.sh |
+| V3 | delete: other VMs not verified unchanged | KILLED | vms_test.sh |
+| V8 | create: identity not checked before the lock and state directory | KILLED | vms_test.sh |
+| V11 | cloud-init: metapackage installed check back to dpkg -s (true for config-files) | KILLED | vms_test.sh |
+| T4 | parser: image URL not required in a dated release directory | KILLED | pins_test.sh |
+| C2 | closure: cached file SHA-256 not compared | KILLED | pins_test.sh |
+| F2 | fetch: non-https or relative redirects accepted | KILLED | fetch_inputs_test.sh |
+| F7 | fetch: already-cached inputs downloaded again | KILLED | fetch_inputs_test.sh |
+| A4 | package URL: wrong package name | KILLED | pins_test.sh |
+| B1 | barrier create: target identity skipped | KILLED | vms_test.sh |
+| B6 | barrier delete: names not checked | KILLED | vms_test.sh |
+| O2 | inventory: structure not validated | KILLED | vms_test.sh |
+| O7 | marker: not bound to the VM name | KILLED | vms_test.sh |
+| O12 | health: size above the pinned value accepted | KILLED | vms_test.sh |
+| O17 | intents: entries not written | KILLED | vms_test.sh |
+| F9 | fetch: user curlrc not disabled (-q missing) | KILLED | fetch_inputs_test.sh |
+| V4 | create: non-zero launch exit ignored when the VM looks healthy | KILLED | vms_test.sh |
+| V14 | create: names not checked | KILLED | vms_test.sh |
+| V12 | cloud-init: metapackages held without the installed check | KILLED | vms_test.sh |
+| T5 | parser: unknown keys accepted | KILLED | pins_test.sh guard_test.sh |
+| C3 | closure: cached file may be a symlink | KILLED | pins_test.sh |
+| F3 | fetch: redirect count not limited | KILLED | fetch_inputs_test.sh |
+| F8 | fetch: unknown input names accepted | KILLED | fetch_inputs_test.sh |
+| A5 | package URL: another architecture | KILLED | pins_test.sh |
+| B2 | barrier create: host closure skipped | KILLED | vms_test.sh |
+| B7 | barrier delete: ownership not required | KILLED | vms_test.sh |
+| O3 | inventory: duplicate names accepted | KILLED | vms_test.sh |
+| O8 | health: cloud-init status not checked | KILLED | vms_test.sh |
+| O13 | health: private IPv4 not checked | KILLED | vms_test.sh |
+| O18 | inventory: empty name or state accepted | KILLED | vms_test.sh |
+| F10 | fetch: URL globbing not disabled | KILLED | fetch_inputs_test.sh |
+| V5 | create: barrier not evaluated again before each launch | KILLED | vms_test.sh |
+| V15 | create: names ignored, every absent VM launched | KILLED | vms_test.sh |
+| V13 | cloud-init: any dpkg state counted as installed | KILLED | vms_test.sh |
+| T-name | parser: type name not validated | KILLED | guard_test.sh |
+| T-cpus | parser: type cpus not validated | KILLED | pins_test.sh |
+| T-size | parser: type size not validated | KILLED | pins_test.sh |
+| T-cidr | parser: type cidr not validated | KILLED | pins_test.sh |
+| T-sha256 | parser: type sha256 not validated | KILLED | pins_test.sh |
+| T-fpr | parser: type fpr not validated | KILLED | pins_test.sh |
+| T-kernel | parser: type kernel not validated | KILLED | pins_test.sh |
+| T-semver | parser: type semver not validated | KILLED | pins_test.sh |
+| T-debver | parser: type debver not validated | KILLED | pins_test.sh |
+| T-path | parser: type path not validated | KILLED | pins_test.sh |
+| T-digest | parser: type digest not validated | KILLED | pins_test.sh |
+| T-image | parser: type image not validated | KILLED | pins_test.sh |
+
+make test-mutation-t11a, all selected runs exit 0, 141/141 killed
+| K1 | node-install: SHA-256 of the root copy not checked | KILLED | node_prepare_test.sh: node-install: a root copy that does not hash to its pin fails (exit 3); |
+| K9 | node-run: missing-script check weakened (still requires the hash) | KILLED | node_prepare_test.sh: node-run: a link in place of the root copy is refused (exit 3), even to a matching file; |
+| K17 | safe paths: group-writable accepted | KILLED | node_prepare_test.sh: node-install: /var/lib writable by group: refused (exit 4), /var/lib/obs-lab not created; |
+| S2 | bootstrap: no barrier before P6 | KILLED | bootstrap_prepare_test.sh: every mutating step is preceded by the prepare barrier for its VM; |
+| S12 | bootstrap: an unsafe root copy in P1 treated as ok | KILLED | bootstrap_prepare_test.sh: P1 skipped (hashes match) but bin writable by others: refused (exit 4), the script never run; |
+| D5 | node: no simulated install before the install | KILLED | node_prepare_test.sh: before it: a simulation of the same five files, same archive directory; |
+| D13 | node: on a retry the installed packages expected in the plan | KILLED | node_prepare_test.sh: install: simulation configures kubeadm, which is installed already: refused, apt-get install not run; |
+| D21 | node: no archive directory of its own for the attempt (F1) | KILLED | node_prepare_test.sh: the real install: one command, its own archive directory, the five files, --no-download, --no-install-recommends, lock timeout; |
+| D29 | node: a fetch seen by an earlier attempt forgotten on retry (F5) | KILLED | node_prepare_test.sh: state after it: foreign (an earlier install fetched a package), not partial; |
+| D36 | node: a submission alone (failed attempt) taken as an install by this lab (SF1) | KILLED | node_prepare_test.sh: SF1: a failed attempt submitted the files, then the five appear at their pins: foreign (submitted only); |
+| D44 | node: records before apt-get returned not refused (SF1) | KILLED | node_prepare_test.sh: SF1: an installed record before apt-get returned (interrupted attempt): foreign; |
+| D52 | node: a log name without a time accepted (R3-1) | KILLED | node_prepare_test.sh: R3-1: an install log whose name gives no time: exit 1, no state line; |
+| D55 | node: a file of the same name in another directory accepted by the download check (F2) | KILLED | node_prepare_test.sh: install: simulation is clean, but a file of the same name from another directory would be taken: refused (exit 4), apt-get install not run; |
+| P30 | node: P8 inventory lists removed packages (F3) | KILLED | node_prepare_test.sh: report: a removed package with configuration files left is not in the inventory; exactly the five are; |
+| P20 | node: flannel binary from the package accepted | KILLED | node_prepare_test.sh: cni: a flannel binary from the package is refused; |
+| R3 | single-vm: inherited settings accepted | KILLED | single_vm_run_test.sh: LAB_ROOT set in the environment: refused, no multipass call; |
+| R11 | single-vm: create without a name | KILLED | single_vm_run_test.sh: clean run: passed, exit 0; |
+| R19 | single-vm: a signal not recorded | KILLED | single_vm_run_test.sh: TERM during the first prepare: interrupted, exit 130, not a pass; |
+| K2 | node-install: checks the user stage copy instead of the root copy | KILLED | node_prepare_test.sh: node-install: a root copy that does not hash to its pin fails (exit 3); |
+| K10 | node-check: an unsafe directory above the file ignored | KILLED | node_prepare_test.sh: node-check: /var/lib/obs-lab writable by others: unsafe, before any copy; |
+| G1 | barrier prepare: running kernel not compared with OBS_KERNEL | KILLED | bootstrap_prepare_test.sh: barrier: cp kernel other than OBS_KERNEL: refused, zero mutating calls on cp; |
+| S3 | bootstrap: no barrier before P1 | KILLED | bootstrap_prepare_test.sh: every mutating step is preceded by the prepare barrier for its VM; |
+| S13 | bootstrap: the five package files not copied in P1 (A4) | KILLED | bootstrap_prepare_test.sh: prepare on three fresh VMs: OK, in order cp, w1, w2; |
+| D6 | node: an upgrade in the simulation accepted | KILLED | node_prepare_test.sh: install: simulation upgrades another package: refused (exit 4), apt-get install not run; |
+| D14 | node: a failed install not fatal | KILLED | node_prepare_test.sh: install: simulation clean but the install needs a download: fails, nothing fetched, not reported done; |
+| D22 | node: archive directory without partial/ (F1; the fake requires it as this lab's chosen setup, not as a shown property of real apt) | KILLED | node_prepare_test.sh: install: the five at their pins and held; |
+| D30 | node: a package at its pin accepted without an install by this lab (F2) | KILLED | node_prepare_test.sh: state-packages: the five at their pins but no install by this lab recorded: foreign; |
+| D37 | node: only the newest install log read (SF2) | KILLED | node_prepare_test.sh: install retry: a new archive directory for each attempt, the earlier one not reused; |
+| D45 | node: real install without LC_ALL=C (SF2) | KILLED | node_prepare_test.sh: install: the five at their pins and held; |
+| P27 | node: P8 reports a dpkg-query error as absent (SF3) | KILLED | node_prepare_test.sh: report: dpkg-query fails for kubelet: exit 1, kubelet never reported absent; |
+| D56 | node: a line the download check does not understand skipped | KILLED | node_prepare_test.sh: install: simulation is clean, but an indented record of another local file follows the five: refused (exit 4), apt-get install not run; |
+| P11 | node: package at another version treated as missing | KILLED | node_prepare_test.sh: install: kubelet recorded at another version after the install: FAIL (exit 5); |
+| P21 | node: containerd CNI directory not checked | KILLED | node_prepare_test.sh: cni: containerd with another CNI directory is refused; |
+| R4 | single-vm: a stop only prints and continues | KILLED | single_vm_run_test.sh: 20 GB of disk free: stopped at 11-disk; |
+| R12 | single-vm: files not compared around the second prepare | KILLED | single_vm_run_test.sh: a file changes during the second prepare (same size and mtime): stopped at 65-lab-b; |
+| R20 | single-vm: an unreadable path taken as absent | KILLED | single_vm_run_test.sh: a path of the snapshot cannot be read: stopped at 60-lab-a; |
+| K3 | node-install: an existing root copy with another hash is overwritten | KILLED | node_prepare_test.sh: node-install: a root copy with the right hash is kept, not copied again; |
+| K11 | node-check: a right-hash file writable by others reported ok | KILLED | node_prepare_test.sh: node-check: a root copy with the right hash but writable by others: unsafe, not ok; |
+| G2 | barrier prepare: health (state, cloud-init, sizes, IP) not checked | KILLED | bootstrap_prepare_test.sh: barrier: cp with a public IPv4: refused, zero mutating calls on cp; |
+| S6 | bootstrap: cleanup named without the delete barrier | KILLED | bootstrap_prepare_test.sh: foreign state and ownership no longer proven: refused, no cleanup suggested; |
+| S14 | bootstrap: install given no file hashes (A4) | KILLED | bootstrap_prepare_test.sh: prepare on three fresh VMs: OK, in order cp, w1, w2; |
+| D7 | node: another package in the simulation not refused as such | KILLED | node_prepare_test.sh: install: simulation adds another package: refused (exit 4), apt-get install not run; |
+| D15 | node: a package fetched despite --no-download accepted | KILLED | node_prepare_test.sh: install: a package fetched despite --no-download: FAIL (exit 5), not reported done, nothing held; |
+| D23 | node: one archive directory reused by every attempt (F1) | KILLED | node_prepare_test.sh: install retry: a new archive directory for each attempt, the earlier one not reused; |
+| D31 | node: install log without the submission record (F2, SF1) | KILLED | node_prepare_test.sh: install: the five at their pins and held; |
+| D38 | node: an unreadable install log read as clean (SF2) | KILLED | node_prepare_test.sh: SF2: an install log that cannot be read: exit 1, no state line (unknown, not clean); |
+| D46 | node: simulation without LC_ALL=C (SF2) | KILLED | node_prepare_test.sh: install: the five at their pins and held; |
+| P28 | node: P8 ignores a failing apt-mark showhold (SF3) | KILLED | node_prepare_test.sh: report: apt-mark showhold fails: exit 1, no empty holds line; |
+| D57 | node: a failing download check ignored | KILLED | node_prepare_test.sh: install: simulation is clean, but the download check exits 100 after five valid records: refused (exit 4), apt-get install not run; |
+| P12 | node: unfinished dpkg work ignored | KILLED | node_prepare_test.sh: state-packages: unfinished dpkg work is foreign; |
+| P23 | node: no apt lock timeout | KILLED | node_prepare_test.sh: the real install: one command, its own archive directory, the five files, --no-download, --no-install-recommends, lock timeout; |
+| R5 | single-vm: exit codes of observations not checked | KILLED | single_vm_run_test.sh: systemctl cannot be queried: stopped at 53-state; |
+| R13 | single-vm: snapshots without content hashes | KILLED | single_vm_run_test.sh: snapshots hold content hashes, owner and link targets; the logs hold apt's plan and install; |
+| R21 | single-vm: evidence readable by others | KILLED | single_vm_run_test.sh: the evidence is private (directory 0700, files 0600) and its checksums verify; |
+| K4 | node-install: a failed copy is not removed | KILLED | node_prepare_test.sh: everything this attempt created is removed (files and the new directories); |
+| K12 | node-install: /, /var, /var/lib not checked | KILLED | node_prepare_test.sh: node-install: /var/lib writable by group: refused (exit 4), /var/lib/obs-lab not created; |
+| G3 | barrier prepare: ownership not required | KILLED | bootstrap_prepare_test.sh: barrier: cp marker of another installation: refused, zero mutating calls on cp; |
+| S7 | bootstrap: unexpected root content in P1 treated as missing | KILLED | bootstrap_prepare_test.sh: P1: a root copy with unexpected content stops before any transfer, not overwritten; |
+| S15 | bootstrap: a refused install treated as done (A4) | KILLED | bootstrap_prepare_test.sh: P6: the simulation adds a package: refused, apt-get install never run, w1 not contacted; |
+| D8 | node: version in the simulation not compared | KILLED | node_prepare_test.sh: install: simulation shows another kubectl version: refused (exit 4), apt-get install not run; |
+| D16 | node: real install without --no-install-recommends | KILLED | node_prepare_test.sh: the real install: one command, its own archive directory, the five files, --no-download, --no-install-recommends, lock timeout; |
+| D24 | node: configuration lines of the simulation ignored (F3) | KILLED | node_prepare_test.sh: install: simulation configures a package outside the install: refused (exit 4), apt-get install not run; |
+| D32 | node: hold-only retry claims an install from the files (F2) | KILLED | node_prepare_test.sh: its message says nothing was installed this run (F2: no claim about the files); |
+| D39 | node: acquisition of a submitted local file taken as a fetch (SF2) | KILLED | node_prepare_test.sh: SF2: Get: lines for the five submitted files (local acquisition): no fetch, installed and held; |
+| D47 | node: an earlier install still counts after a later log found the package missing (R3-1) | KILLED | node_prepare_test.sh: R3-1: installed, removed, then a reinstall cut off before its record: foreign, for kubeadm only; |
+| P29 | node: P8 ignores a failing package list (SF3) | KILLED | node_prepare_test.sh: report: the package list fails: exit 1; |
+| D58 | node: only the first record of the download check judged | KILLED | node_prepare_test.sh: install: simulation is clean, but the install would download a package: refused (exit 4), apt-get install not run; |
+| P13 | node: containerd version not compared | KILLED | node_prepare_test.sh: state-runtime with containerd at another version: foreign; |
+| P24 | node: install does not refuse foreign package state | KILLED | node_prepare_test.sh: retry: refused (exit 4), no apt-get call, still nothing held; |
+| R6 | single-vm: exit 1 of status taken as three absent VMs | KILLED | single_vm_run_test.sh: w2 appears at status despite expected exit 1: stopped at 14-status; |
+| R14 | single-vm: service, holds and packages not compared around the second prepare | KILLED | single_vm_run_test.sh: containerd restarts during the second prepare: stopped at 66-state-b; |
+| R22 | single-vm: a failing or busy process query taken as idle | KILLED | single_vm_run_test.sh: dpkg is running in w1 before prepare: stopped at 30-idle; |
+| K5 | node-run: SHA-256 of the node script not checked | KILLED | node_prepare_test.sh: node-run: root copy with another hash: exit 3, not run; |
+| K13 | node-install: existing obs-lab directories not checked | KILLED | node_prepare_test.sh: node-install: /var/lib/obs-lab writable by others: refused (exit 4), nothing copied; |
+| G4 | barrier prepare: host closure skipped | KILLED | bootstrap_prepare_test.sh: barrier alone, a cached file corrupted: refused, zero multipass calls; |
+| S8 | bootstrap: foreign state in P2-P4 not stopped by the host | KILLED | bootstrap_prepare_test.sh: w1 with containerd at another version: refused (exit 4), w1 not repaired; |
+| D1 | node: SHA-256 of the root-owned package copy not checked | KILLED | node_prepare_test.sh: install: root copy of kubeadm with another SHA-256: refused (exit 4) before apt runs; |
+| D9 | node: a removal in the simulation accepted | KILLED | node_prepare_test.sh: install: simulation removes a package: refused (exit 4), apt-get install not run; |
+| D17 | node: packages not held | KILLED | node_prepare_test.sh: install: the five at their pins and held; |
+| D25 | node: version in a configuration line not compared (F3) | KILLED | node_prepare_test.sh: install: simulation configures kubelet at another version: refused (exit 4), apt-get install not run; |
+| D33 | node: a submitted file listed as a file: URI refused (F6) | KILLED | node_prepare_test.sh: install: the five at their pins and held; |
+| D40 | node: only plain scheme://  Get: lines taken as a fetch (SF2) | KILLED | node_prepare_test.sh: SF2: install log with an https mirror fetch: FAIL (exit 5), nothing held; |
+| D48 | node: install logs read newest first (R3-1) | KILLED | node_prepare_test.sh: install rerun: completes, all five held; |
+| S17 | bootstrap: P8 inventory rows discarded after the heading (SF4) | KILLED | bootstrap_prepare_test.sh: P8: each VM's inventory rows are printed after the heading (base-files and the five); |
+| D59 | node: warnings of the download check judged as records | KILLED | node_prepare_test.sh: install: a warning on stderr only: shown, not judged, installed; |
+| P14 | node: runtime does not refuse foreign state | KILLED | node_prepare_test.sh: runtime refuses another version (exit 4) and changes nothing; |
+| P25 | node: kernel does not refuse foreign state | KILLED | node_prepare_test.sh: kernel refuses with swap active (exit 4), writes nothing; |
+| R7 | single-vm: ownership not checked before a read | KILLED | single_vm_run_test.sh: the marker changes between two reads: stopped at 31-tools; |
+| R15 | single-vm: a second prepare that changes something accepted | KILLED | single_vm_run_test.sh: the second prepare has work to do: stopped at 63-prepare-2; |
+| R23 | single-vm: a pass reported although its result was not written | KILLED | single_vm_run_test.sh: the result cannot be written at the end: stopped, no pass reported; |
+| K6 | node-run: runs from the user transfer stage | KILLED | node_prepare_test.sh: node-run: bin directory writable by others: refused (exit 3), not run (no state line); |
+| K14 | node-install: a reused root copy not checked | KILLED | node_prepare_test.sh: node-install: reuse of a right-hash copy writable by others: refused (exit 4), not reused; |
+| G5 | barrier prepare: target identity skipped | KILLED | bootstrap_prepare_test.sh: barrier alone on a healthy owned VM: OK; |
+| S9 | bootstrap: a healthy step is applied again | KILLED | bootstrap_prepare_test.sh: repeat on prepared VMs: OK and zero mutating calls; |
+| D2 | node: a link in place of a package copy accepted | KILLED | node_prepare_test.sh: install: a link in place of a root copy (to the right content): refused before apt runs; |
+| D10 | node: the simulated set not compared with the missing packages | KILLED | node_prepare_test.sh: install: simulation omits kubelet: refused (exit 4), apt-get install not run; |
+| D18 | node: package copies and control fields not checked | KILLED | node_prepare_test.sh: order: control fields, simulation, download check, install, hold; |
+| D26 | node: dpkg --audit exit status ignored (F4) | KILLED | node_prepare_test.sh: state-packages: dpkg --audit fails with an empty report: exit 1, no state line; |
+| S16 | bootstrap: P8 report discarded (F7) | KILLED | bootstrap_prepare_test.sh: P8: each VM's report is printed with its prefix (versions, holds, cgroup, package list); |
+| D41 | node: installed records for packages installed before the attempt (SF1) | KILLED | node_prepare_test.sh: install retry: a new archive directory for each attempt, the earlier one not reused; |
+| D49 | node: a new log older than the newest one accepted (R3-1) | KILLED | node_prepare_test.sh: R3-1: the newest log is later than the clock: exit 1, no real install, no new log; |
+| S18 | bootstrap: P8 inventory rows of kubectl and cri-tools dropped (R3-3) | KILLED | bootstrap_prepare_test.sh: P8: each VM's inventory rows are printed after the heading (base-files and the five); |
+| D60 | node: only the quoted URI of a record checked, not the rest of the line | KILLED | node_prepare_test.sh: install: simulation is clean, but a record of a submitted file has no name and size: refused (exit 4), apt-get install not run; |
+| P15 | node: active swap accepted | KILLED | node_prepare_test.sh: state-kernel with swap active: foreign; |
+| P26 | node: versions and holds not verified after the install | KILLED | node_prepare_test.sh: install: kubelet recorded at another version after the install: FAIL (exit 5); |
+| R8 | single-vm: any classification read as owned | KILLED | single_vm_run_test.sh: the marker changes between two reads: stopped at 31-tools; |
+| R16 | single-vm: a starting kubelet accepted | KILLED | single_vm_run_test.sh: kubelet is starting, not inactive: stopped at 54-kubelet; |
+| K7 | node-run: script name not restricted (path traversal) | KILLED | node_prepare_test.sh: node-run: a script name with a path is refused (exit 3), even when it points to a matching file; |
+| K15 | node-run: the path to the script not checked before it runs | KILLED | node_prepare_test.sh: node-run: bin directory writable by others: refused (exit 3), not run (no state line); |
+| G6 | barrier prepare: more than one VM accepted | KILLED | bootstrap_prepare_test.sh: barrier alone: prepare takes exactly one VM; |
+| S10 | bootstrap: named VMs not put in the canonical order | KILLED | bootstrap_prepare_test.sh: prepare of named VMs keeps the canonical order and skips the others; |
+| D3 | node: control fields not compared | KILLED | node_prepare_test.sh: install: control field Package differs from the pin: refused before the simulation; |
+| D11 | node: a download in the plan accepted | KILLED | node_prepare_test.sh: install: simulation is clean, but the install would download a package: refused (exit 4), apt-get install not run; |
+| D19 | node: simulation of four files only | KILLED | node_prepare_test.sh: install: the five at their pins and held; |
+| D27 | node: a dpkg-query error taken as not installed (F4) | KILLED | node_prepare_test.sh: state-packages: dpkg-query fails (exit 2) for kubelet: exit 1, not taken as absent; |
+| D34 | node: an installed record with another SHA-256 accepted (prefix match) (SF1) | KILLED | node_prepare_test.sh: SF1: submission and installed records of another SHA-256: foreign; |
+| D42 | node: no installed records after a partial apt failure (SF1) | KILLED | node_prepare_test.sh: state after it: partial (two installed, not yet held; three missing); |
+| D50 | node: a log directory that cannot be listed read as no logs (R3-4) | KILLED | node_prepare_test.sh: R3-4: log directory not accessible (/var/lib/obs-lab/log): exit 1, no state line (unknown, not absent); |
+| D53 | node: any file: URI accepted by the download check (F2) | KILLED | node_prepare_test.sh: install: simulation is clean, but another local file would be taken (file:): refused (exit 4), apt-get install not run; |
+| D61 | node: a tab accepted in the name of a download check record | KILLED | node_prepare_test.sh: install: simulation is clean, but a record of a submitted file has a tab as its name: refused (exit 4), apt-get install not run; |
+| P16 | node: SystemdCgroup not set | KILLED | node_prepare_test.sh: config.toml: lab header and SystemdCgroup = true, no false left; |
+| R1 | single-vm: any revision accepted | KILLED | single_vm_run_test.sh: argument '0000000000000000000000000000000000000000': refused, no multipass call; |
+| R9 | single-vm: other VMs not compared | KILLED | single_vm_run_test.sh: another VM changes state during the create: stopped at 21-inventory-created; |
+| R17 | single-vm: apt lists not compared | KILLED | single_vm_run_test.sh: the apt lists change during prepare: stopped at 55-lists-after; |
+| K8 | node-check: another hash reported as ok | KILLED | node_prepare_test.sh: node-check: another hash is a mismatch; |
+| K16 | safe paths: owner not checked | KILLED | node_prepare_test.sh: node-install: directories not owned by the expected owner (root in a VM): refused (exit 4); |
+| S1 | bootstrap: no barrier before P2, P3 | KILLED | bootstrap_prepare_test.sh: every mutating step is preceded by the prepare barrier for its VM; |
+| S11 | bootstrap: healthy packages installed again | KILLED | bootstrap_prepare_test.sh: repeat on prepared VMs: OK and zero mutating calls; |
+| D4 | node: architecture of the package file not checked | KILLED | node_prepare_test.sh: every control field read: package, version, architecture of each file; |
+| D12 | node: real install without --no-download | KILLED | node_prepare_test.sh: the real install: one command, its own archive directory, the five files, --no-download, --no-install-recommends, lock timeout; |
+| D20 | node: real install with apt's default archive directory (F1) | KILLED | node_prepare_test.sh: the real install: one command, its own archive directory, the five files, --no-download, --no-install-recommends, lock timeout; |
+| D28 | node: apt-mark showhold failure ignored (F4) | KILLED | node_prepare_test.sh: state-packages: apt-mark showhold fails: exit 1, no state line; |
+| D35 | node: a malformed submission record (empty SHA-256) accepted as such (SF1) | KILLED | node_prepare_test.sh: SF1: a submission with empty SHA-256 values: foreign; |
+| D43 | node: installed record written without checking the package is at its pin (SF1) | KILLED | node_prepare_test.sh: the failed attempt's log: apt's exit 100, installed records for the two it installed only; |
+| D51 | node: a log directory hidden by its parent read as no logs (R3-4) | KILLED | node_prepare_test.sh: R3-4: log directory not accessible (/var/lib/obs-lab): exit 1, no state line (unknown, not absent); |
+| D54 | node: any local path accepted by the download check (F2) | KILLED | node_prepare_test.sh: install: simulation is clean, but another local file would be taken (path): refused (exit 4), apt-get install not run; |
+| D62 | node: a failed read of the download check's records taken as their end | KILLED | node_prepare_test.sh: install: the download check's records cannot be read to the end: error (exit 1), apt-get install not run; |
+| P19 | node: portmap dropped from the required CNI plugins | KILLED | node_prepare_test.sh: cni: required plugins present, no flannel from the package, containerd uses /opt/cni/bin; |
+| R2 | single-vm: a working tree that is not clean accepted | KILLED | single_vm_run_test.sh: an untracked file: refused, no multipass call; |
+| R10 | single-vm: the other obs VMs left out of the comparison | KILLED | single_vm_run_test.sh: cp appears during the first prepare: stopped at 70-inventory-after; |
+| R18 | single-vm: evidence that cannot be written ignored | KILLED | single_vm_run_test.sh: the evidence directory becomes unwritable: stop on the failed exit-file write; |

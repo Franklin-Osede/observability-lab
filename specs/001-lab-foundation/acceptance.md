@@ -40,6 +40,31 @@ least one test fail, recorded as a mutation → failing test table.
 | AC-001-18 | A repeated `make cluster-up` on the healthy cluster makes no change | Second run, separate evidence file; the command log shows no mutating call | PENDING (T13, obs) |
 | AC-001-19 | Node roles on obs-lab: obs-w1 `lab.io/pool=workload`, obs-w2 `lab.io/pool=platform` | `make label-nodes`, evidence file | PENDING (T14, obs) |
 
+### Creating named VMs (T13a prerequisite, approved 2026-12-31)
+
+`vms.sh create VM...` launches only the named VMs. AC-001-11, AC-001-13 and
+AC-001-15 apply to it unchanged:
+
+| Case | Required result |
+|---|---|
+| Names given | Only those are launched, in the fixed order; without names nothing changes |
+| A name that is not an obs VM, is empty, or is given twice | Refused, zero multipass calls, no state directory created |
+| Another obs VM is foreign, unmarked, stopped or unhealthy | Refused, nothing launched: all three are classified in every run |
+| The named VM exists, owned and healthy | Zero mutating calls |
+
+Status: PASS (local, macOS, fake tools, 2026-12-31, [evidence](../../evidence/dev/2026-12-31-spec-001-t13a-local-checks.txt)). On real VMs: PENDING.
+
+Review on 2026-12-31, AC-001-11, AC-001-13 and AC-001-15 (local portions
+only) **PASS** with fake tools. The [review evidence](../../evidence/dev/2026-12-31-spec-001-t13a-engineering-review.txt)
+covers grouped names, ambiguous inventory, missing ownership, interrupted
+prepare, incomplete evidence and second-run changes. Real T13a is PENDING
+and requires separate approval. It cannot satisfy AC-001-16 to AC-001-18.
+
+The review found one more defect, in the interruption fix itself: a client
+that read the terminal suspended the run for ever. Fixed at 607379e with a
+regression test, and mutations for every review fix; local checks **PASS**
+with fake tools ([evidence](../../evidence/dev/2026-12-31-spec-001-t13a-terminal-input-local-checks.txt)).
+
 ### Amendment A4 (approved 2026-12-20): effect on AC-001-12
 
 The owner approved this change on 2026-12-20. AC-001-12 keeps its text and
@@ -61,6 +86,7 @@ closure) do not change.
 | The simulated install would download a package | Refused before the install |
 | The download check lists a local file that is not one of the five submitted files, including one of the same name in another directory (added 2026-12-30, final review F2) | Refused before the install; the real install is not run |
 | The download check prints a line that is not a well-formed record of a submitted file (indented, malformed, any other text), also after five valid records, or exits nonzero after valid output (added 2026-12-30, review of 2bf5bb0) | Refused before the install; the real install is not run. Empty output, or a warning on stderr only, is accepted; the warning is shown |
+| A download check record whose name holds whitespace of any kind (a tab), or records that cannot be read to the end (added 2026-12-31, review of 5ca52f5) | Refused, or stopped with an error, before the install; the real install is not run. A read error is never taken as the end of the records |
 | The simulated install configures a package outside the install, or one at another version (added 2026-12-22, review F3) | Refused before the install |
 | apt's archive directory holds an archive of the same name and size as a checked file, with other content (added 2026-12-22, review F1) | The checked file is the one installed: each attempt uses a new, empty archive directory for the simulation, the download check and the install |
 | `dpkg --audit`, `dpkg-query` or `apt-mark showhold` fails (added 2026-12-22, review F4) | The step stops with an error before any install; the failure is never read as "nothing unfinished" or "not installed" |
@@ -100,6 +126,7 @@ pins is in the table.
 | The cases added by the third review (2026-12-29): a reinstall cut off after an older install record, order of the logs and a clock behind the newest one, a log directory that cannot be listed, all six P8 inventory rows | Verified with fake tools only (2026-12-30, macOS, 86530d1): [evidence](../../evidence/dev/2026-12-30-spec-001-t11d-third-review-fixes-local-checks.txt). On real VMs: PENDING (T13) |
 | The cases added by the final review (2026-12-30): a local file that was not submitted in the download check, a removed package in the P8 inventory | Verified with fake tools only (2026-12-30, macOS, 9f40218): [evidence](../../evidence/dev/2026-12-30-spec-001-t11d-followup-local-checks.txt). On real VMs: PENDING (T13) |
 | The case added by the review of 2bf5bb0 (2026-12-30): download check output that is not a record of a submitted file, or a failing check after valid output | Verified with fake tools only (2026-12-30, macOS, 7293902): [evidence](../../evidence/dev/2026-12-30-spec-001-t11d-download-check-local-checks.txt). On real VMs: PENDING (T13) |
+| The case added by the review of 5ca52f5 (2026-12-31): whitespace in a record's name, records that cannot be read to the end | Verified with fake tools only (2026-12-31, macOS): [evidence](../../evidence/dev/2026-12-31-spec-001-t13a-local-checks.txt). On real VMs: PENDING (T13) |
 | From T11d: the signing key not requested by `make cluster-inputs`; no pkgs.k8s.io source, key or preferences in a VM; none of the four searched options that disable signature verification | Verified with fake tools (same evidence): `fetch-inputs.sh` refuses `OBS_K8S_APT_KEY` and does not request it by default; the fake VM roots have no `/etc/apt` entries from prepare and no pkgs.k8s.io source; none of the four options (`--allow-unauthenticated`, `trusted=yes`, `AllowUnauthenticated`, `allow-insecure`) in the argument logs or, since 2026-12-24, in any file of the fake VM roots. This covers the criterion only in part: the list is finite, and another way of disabling verification (for example `Acquire::AllowInsecureRepositories=true`) would not be detected |
 
 In the AC-001-16 evidence, results simulated with fakes and results executed
