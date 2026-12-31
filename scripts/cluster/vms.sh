@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # obs-lab VM lifecycle (SPEC-001 FR-007, FR-008, FR-010, FR-012).
 #
-# Usage: vms.sh create              launch the absent obs VMs from the pinned image
+# Usage: vms.sh create [VM...]      launch the absent obs VMs from the pinned
+#                                   image; with names, only those. All three
+#                                   are classified and must be usable either way
 #        vms.sh status              read-only: classification, health, IPv4
 #        vms.sh delete-own VM...    delete named obs VMs this installation owns;
 #                                   reads the confirmation "delete VM..." on stdin
@@ -34,20 +36,24 @@ shift || true
 case "$cmd" in
 # ------------------------------------------------------------------ create
 create)
-	(($# == 0)) || die "create takes no arguments"
 	lab_check_target_identity || die "nothing changed"
+	(($# == 0)) || lab_check_obs_names "$@" || die "nothing changed"
 	obs_state_init || die "nothing changed"
 	obs_lock_acquire || die "nothing changed"
 	# Pins before any multipass call (a missing pin or cached file: zero calls).
 	lab_check_host_closure || die "host closure failed: nothing changed"
 	obs_token_ensure || die "nothing changed"
 	lab_guard_bootstrap create || die "nothing changed"
-	if ((${#OBS_TO_LAUNCH[@]} == 0)); then
-		say "all three obs VMs are owned and healthy: nothing to do"
+	# The barrier recomputes OBS_TO_LAUNCH before each launch: keep the plan.
+	plan=()
+	for vm in ${OBS_TO_LAUNCH[@]+"${OBS_TO_LAUNCH[@]}"}; do
+		if (($# == 0)) || [[ " $* " == *" $vm "* ]]; then plan+=("$vm"); fi
+	done
+	if ((${#plan[@]} == 0)); then
+		if (($# == 0)); then say "all three obs VMs are owned and healthy: nothing to do"
+		else say "owned and healthy: $*: nothing to do"; fi
 		exit 0
 	fi
-	# The barrier recomputes OBS_TO_LAUNCH before each launch: keep the plan.
-	plan=("${OBS_TO_LAUNCH[@]}")
 	say "to launch: ${plan[*]}"
 	image="$(lab_cache_path OBS_IMAGE)"
 	work="$(mktemp -d)"
@@ -132,6 +138,6 @@ delete-own)
 	say "OK: deleted $*; other VMs unchanged"
 	;;
 *)
-	die "usage: vms.sh create | status | delete-own VM..."
+	die "usage: vms.sh create [VM...] | status | delete-own VM..."
 	;;
 esac

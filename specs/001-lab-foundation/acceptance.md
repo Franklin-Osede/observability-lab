@@ -40,6 +40,18 @@ least one test fail, recorded as a mutation → failing test table.
 | AC-001-18 | A repeated `make cluster-up` on the healthy cluster makes no change | Second run, separate evidence file; the command log shows no mutating call | PENDING (T13, obs) |
 | AC-001-19 | Node roles on obs-lab: obs-w1 `lab.io/pool=workload`, obs-w2 `lab.io/pool=platform` | `make label-nodes`, evidence file | PENDING (T14, obs) |
 
+### Creating named VMs (T13a prerequisite, approved 2026-12-31)
+
+`vms.sh create VM...` launches only the named VMs. AC-001-11, AC-001-13 and
+AC-001-15 apply to it unchanged:
+
+| Case | Required result |
+|---|---|
+| Names given | Only those are launched, in the fixed order; without names nothing changes |
+| A name that is not an obs VM, is empty, or is given twice | Refused, zero multipass calls, no state directory created |
+| Another obs VM is foreign, unmarked, stopped or unhealthy | Refused, nothing launched: all three are classified in every run |
+| The named VM exists, owned and healthy | Zero mutating calls |
+
 ### Amendment A4 (approved 2026-12-20): effect on AC-001-12
 
 The owner approved this change on 2026-12-20. AC-001-12 keeps its text and

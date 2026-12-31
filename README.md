@@ -120,7 +120,7 @@ from the T10b resolver runs and, for the five Kubernetes packages, from one
 run of the script behind `make cluster-inputs`; filling an empty cache with
 it has not been tried.
 `scripts/cluster/vms.sh` creates, checks and deletes only `obs-cp`, `obs-w1`
-and `obs-w2`, proves each VM belongs to this installation through a
+and `obs-w2` (`create` takes names, to launch only those), proves each VM belongs to this installation through a
 name-bound marker before touching it, and deletes only with a typed
 confirmation. Its cloud-init disables automatic upgrades and holds the
 running kernel and every installed kernel metapackage (tested with fake
