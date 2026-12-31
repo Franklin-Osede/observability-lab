@@ -54,6 +54,12 @@ AC-001-15 apply to it unchanged:
 
 Status: PASS (local, macOS, fake tools, 2026-12-31, [evidence](../../evidence/dev/2026-12-31-spec-001-t13a-local-checks.txt)). On real VMs: PENDING.
 
+Review on 2026-12-31, AC-001-11, AC-001-13 and AC-001-15 (local portions
+only) **PASS** with fake tools. The [review evidence](../../evidence/dev/2026-12-31-spec-001-t13a-engineering-review.txt)
+covers grouped names, ambiguous inventory, missing ownership, interrupted
+prepare, incomplete evidence and second-run changes. Real T13a is PENDING
+and requires separate approval. It cannot satisfy AC-001-16 to AC-001-18.
+
 ### Amendment A4 (approved 2026-12-20): effect on AC-001-12
 
 The owner approved this change on 2026-12-20. AC-001-12 keeps its text and
