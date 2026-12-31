@@ -153,6 +153,8 @@ their difference is recorded in file 68 and read in the review.
   within one second can escape detection.
 - Preserve a partial checksum manifest after a stop when storage permits.
   Retain all available files even if the manifest is missing.
+- `make check` took between 15 and 27 minutes on the macOS runner; the CI
+  limit is 30. Shorten it or raise the limit before adding much more.
 
 ## Approvals
 

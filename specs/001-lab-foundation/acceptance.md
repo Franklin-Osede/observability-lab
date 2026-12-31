@@ -60,6 +60,11 @@ covers grouped names, ambiguous inventory, missing ownership, interrupted
 prepare, incomplete evidence and second-run changes. Real T13a is PENDING
 and requires separate approval. It cannot satisfy AC-001-16 to AC-001-18.
 
+The review found one more defect, in the interruption fix itself: a client
+that read the terminal suspended the run for ever. Fixed at 607379e with a
+regression test, and mutations for every review fix; local checks **PASS**
+with fake tools ([evidence](../../evidence/dev/2026-12-31-spec-001-t13a-terminal-input-local-checks.txt)).
+
 ### Amendment A4 (approved 2026-12-20): effect on AC-001-12
 
 The owner approved this change on 2026-12-20. AC-001-12 keeps its text and
